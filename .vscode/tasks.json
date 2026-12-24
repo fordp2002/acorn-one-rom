@@ -38,6 +38,19 @@
 			"type": "shell",
 			"command": "../decode6502 --byte --machine=beeb --vecrst=78C000 -a -h -i -s --mem=00F \"${input:capture}\" > \"${input:capture}.txt\" && echo Written \"${input:capture}.txt\"",
 			"problemMatcher": []
+		},
+		{
+			"label": "Show VDU text in a capture",
+			"type": "shell",
+			"command": "python3 tools/vdu_text.py --machine=${input:machine} \"${input:capture}\"",
+			"problemMatcher": []
+		},
+		{
+			"label": "Self-test (VDU text)",
+			"type": "shell",
+			"command": "tools/selftest_vdu.sh",
+			"group": "test",
+			"problemMatcher": []
 		}
 	],
 	"inputs": [
@@ -45,6 +58,13 @@
 			"id": "capture",
 			"type": "promptString",
 			"description": "Capture .bin file (one byte per PHI2 cycle)"
+		},
+		{
+			"id": "machine",
+			"type": "pickString",
+			"description": "Machine the capture came from",
+			"options": ["master", "beeb"],
+			"default": "master"
 		}
 	]
 }
