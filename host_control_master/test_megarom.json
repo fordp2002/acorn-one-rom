@@ -1,0 +1,1 @@
+{"$schema":"onerom-config/schema.json","version":1,"addr_mon_min_cs_act_ns":150,"name":"MegaROM","description":"MegaROM test","rom_sets":[{"type":"single","roms":[{"file":"images/test/mr/a.rom","type":"231024","cs1":"active_low"}]}]}

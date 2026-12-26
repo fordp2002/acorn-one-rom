@@ -1,0 +1,307 @@
+diff --git a/plugins/user/host-control/Makefile b/plugins/user/host-control/Makefile
+index ec06a640..376cce45 100644
+--- a/plugins/user/host-control/Makefile
++++ b/plugins/user/host-control/Makefile
+@@ -40,6 +40,11 @@ BUILD_DIR := build
+ 
+ PLUGIN_PREFIX := host_control_plugin
+ 
++# An address line for the address monitor to watch instead of the chip select,
++# for a socket whose select is always active.  See monitor_select_line().
++MONITOR_SELECT_LINE ?=
++SELECT_DEFINE := $(if $(MONITOR_SELECT_LINE),-DMONITOR_SELECT_LINE=$(MONITOR_SELECT_LINE)u)
++
+ ELF := $(BUILD_DIR)/$(PLUGIN_PREFIX).elf
+ BIN := $(BUILD_DIR)/$(PLUGIN_PREFIX).bin
+ 
+@@ -56,7 +61,7 @@ CFLAGS := -mcpu=cortex-m33 -mthumb -mfloat-abi=hard -mfpu=fpv5-sp-d16 \
+           -MMD -MP \
+ 		  -DMAJOR_VERSION=$(MAJOR_VERSION) -DMINOR_VERSION=$(MINOR_VERSION) \
+ 		  -DPATCH_VERSION=$(PATCH_VERSION) -DBUILD_VERSION=$(BUILD_VERSION) \
+-		  -DNV_ERASE_FN_MAX=$(NV_ERASE_FN_MAX)u \
++		  -DNV_ERASE_FN_MAX=$(NV_ERASE_FN_MAX)u $(SELECT_DEFINE) \
+           $(ORA_INCLUDE) $(PLUGIN_INCLUDE) \
+ 		  -Iinclude
+ 
+@@ -107,7 +112,7 @@ HOST_CFLAGS := -DORA_HOST_TEST=1 -fshort-enums \
+                -O1 -g -Wall -Wextra -Werror \
+                -DMAJOR_VERSION=$(MAJOR_VERSION) -DMINOR_VERSION=$(MINOR_VERSION) \
+                -DPATCH_VERSION=$(PATCH_VERSION) -DBUILD_VERSION=$(BUILD_VERSION) \
+-               -DNV_ERASE_FN_MAX=$(NV_ERASE_FN_MAX)u \
++               -DNV_ERASE_FN_MAX=$(NV_ERASE_FN_MAX)u $(SELECT_DEFINE) \
+                $(ORA_INCLUDE) $(PLUGIN_INCLUDE) \
+                -Iinclude \
+                -MMD -MP $(HOST_EXTRA_CFLAGS)
+diff --git a/plugins/user/host-control/src/host_control_main.c b/plugins/user/host-control/src/host_control_main.c
+index d96c072a..77ab5f0f 100644
+--- a/plugins/user/host-control/src/host_control_main.c
++++ b/plugins/user/host-control/src/host_control_main.c
+@@ -3659,6 +3659,87 @@ __attribute__((noinline)) static void rbcp_setup(
+     }
+ }
+ 
++#if defined(MONITOR_SELECT_LINE)
++// A socket can have its chip select wired active, as the BBC Master 128's
++// MegaROM socket has.  The address monitor captures one address each time the
++// select becomes active, so there it would capture nothing.
++//
++// This has the monitor watch address line MONITOR_SELECT_LINE instead, low being
++// active.  Only reads at addresses with that line low are then captured, and
++// the host has to take the line high between them.  Serving is unchanged.
++//
++// It moves the input pin of the monitor's chip select state machine, which the
++// firmware has set up and not started.  The API doesn't say which one that is,
++// so this looks for it: of the state machines that aren't running, only that one
++// reads a single pin, and only the monitor's other one pushes automatically.
++// Unless there is exactly one of each, nothing is changed.
++
++// Fields in the PIO registers
++#define SHIFTCTRL_IN_COUNT(X)       ((X) & 0x1Fu)
++#define SHIFTCTRL_AUTOPUSH          (1u << 16)
++#define PINCTRL_IN_BASE_SHIFT       15u
++#define PINCTRL_IN_BASE(X)          (((X) >> PINCTRL_IN_BASE_SHIFT) & 0x1Fu)
++
++#define PIO_BLOCKS                  3u
++#define PIO_SMS                     4u
++
++#if defined(ORA_HOST_TEST)
++// The harness's copies of the registers
++bool rbcp_host_test_sm_enabled(uint32_t block, uint32_t sm);
++volatile uint32_t *rbcp_host_test_sm_shiftctrl(uint32_t block, uint32_t sm);
++volatile uint32_t *rbcp_host_test_sm_pinctrl(uint32_t block, uint32_t sm);
++#define SM_ENABLED(BLOCK, SM)       rbcp_host_test_sm_enabled(BLOCK, SM)
++#define SM_SHIFTCTRL(BLOCK, SM)     rbcp_host_test_sm_shiftctrl(BLOCK, SM)
++#define SM_PINCTRL(BLOCK, SM)       rbcp_host_test_sm_pinctrl(BLOCK, SM)
++#else
++#define PIO_REGS(BLOCK)             (0x50200000u + (BLOCK) * 0x100000u)
++#define SM_REGS(BLOCK, SM)          (PIO_REGS(BLOCK) + 0xC8u + (SM) * 0x18u)
++#define SM_ENABLED(BLOCK, SM)       ((*(volatile uint32_t *)PIO_REGS(BLOCK) >> (SM)) & 1u)
++#define SM_SHIFTCTRL(BLOCK, SM)     ((volatile uint32_t *)(SM_REGS(BLOCK, SM) + 0x08u))
++#define SM_PINCTRL(BLOCK, SM)       ((volatile uint32_t *)(SM_REGS(BLOCK, SM) + 0x14u))
++#endif
++
++__attribute__((noinline)) static bool monitor_select_line(void) {
++    volatile uint32_t *select = NULL;
++    volatile uint32_t *address = NULL;
++    for (uint32_t n = 0; n < PIO_BLOCKS * PIO_SMS; n++) {
++        uint32_t block = n / PIO_SMS;
++        uint32_t sm = n % PIO_SMS;
++        if (SM_ENABLED(block, sm)) {
++            continue;
++        }
++        uint32_t shiftctrl = *SM_SHIFTCTRL(block, sm);
++        if (SHIFTCTRL_IN_COUNT(shiftctrl) == 1u) {
++            if (select != NULL) {
++                return false;
++            }
++            select = SM_PINCTRL(block, sm);
++        } else if (shiftctrl & SHIFTCTRL_AUTOPUSH) {
++            if (address != NULL) {
++                return false;
++            }
++            address = SM_PINCTRL(block, sm);
++        }
++    }
++    if (select == NULL || address == NULL) {
++        return false;
++    }
++
++    // Where the line is in what the monitor captures.  Exactly one bit has to
++    // differ between two addresses that differ only in it.
++    uint32_t bit = s_map_addr_to_phys(0u) ^ s_map_addr_to_phys(1u << MONITOR_SELECT_LINE);
++    if (bit == 0u || (bit & (bit - 1u)) != 0u) {
++        return false;
++    }
++    uint32_t pin = PINCTRL_IN_BASE(*address) + (uint32_t)__builtin_ctz(bit);
++    if (pin > 31u) {
++        return false;
++    }
++    *select = (*select & ~(0x1Fu << PINCTRL_IN_BASE_SHIFT)) | (pin << PINCTRL_IN_BASE_SHIFT);
++    return true;
++}
++#endif // MONITOR_SELECT_LINE
++
+ // Called from rbcp_main so rbcp_setup's frame isn't on the stack while the
+ // firmware sets up the address monitor.
+ __attribute__((noinline)) static void rbcp_start_monitor(
+@@ -3707,6 +3788,13 @@ __attribute__((noinline)) static void rbcp_start_monitor(
+         return;
+     }
+ 
++#if defined(MONITOR_SELECT_LINE)
++    if (!monitor_select_line()) {
++        s_log("RBCP: can't watch address line %u", (unsigned)MONITOR_SELECT_LINE);
++        return;
++    }
++#endif
++
+     // Begin capturing address bus activity.
+     start_address_monitor();
+ }
+diff --git a/rust/rbcp-tester/build.rs b/rust/rbcp-tester/build.rs
+index 28921deb..9b2d0474 100644
+--- a/rust/rbcp-tester/build.rs
++++ b/rust/rbcp-tester/build.rs
+@@ -137,6 +137,9 @@ fn main() {
+         // The shim calls the plugin's own erase routine and shares its
+         // bootrom function-pointer types.
+         .arg(format!("-I{}", plugin_dir.join("src").display()))
++        // The shim gives the plugin the emulator's record of the PIO registers.
++        .arg("-DAPIO_EMULATION=1")
++        .arg(format!("-I{}", firmware.join("apio/include").display()))
+         .arg("-c")
+         .arg(manifest_dir.join("csrc/host_shim.c"))
+         .arg("-o")
+diff --git a/rust/rbcp-tester/csrc/host_shim.c b/rust/rbcp-tester/csrc/host_shim.c
+index 7a9bf42c..90bbb3f7 100644
+--- a/rust/rbcp-tester/csrc/host_shim.c
++++ b/rust/rbcp-tester/csrc/host_shim.c
+@@ -120,6 +120,21 @@ void *ora_host_test_sram_ptr(uint32_t addr) {
+     return sram_to_host(addr);
+ }
+ 
++// The PIO registers monitor_select_line() uses, in the emulator's record of them.
++#include <apio.h>
++
++bool rbcp_host_test_sm_enabled(uint32_t block, uint32_t sm) {
++    return (_apio_emulated_pio.enabled_sms[block] >> sm) & 1u;
++}
++
++volatile uint32_t *rbcp_host_test_sm_shiftctrl(uint32_t block, uint32_t sm) {
++    return (volatile uint32_t *)&_apio_emulated_pio.pio_sm_reg[block][sm].shiftctrl;
++}
++
++volatile uint32_t *rbcp_host_test_sm_pinctrl(uint32_t block, uint32_t sm) {
++    return (volatile uint32_t *)&_apio_emulated_pio.pio_sm_reg[block][sm].pinctrl;
++}
++
+ // ORA_TEST_YIELD.  Installed by the harness thread that runs the plugin; the
+ // plugin calls this from inside a busy-wait, and the hook hands control back
+ // so the emulation can be advanced.  A NULL hook means nothing is driving the
+diff --git a/rust/rbcp-tester/src/driver.rs b/rust/rbcp-tester/src/driver.rs
+index 99a43f49..236b2997 100644
+--- a/rust/rbcp-tester/src/driver.rs
++++ b/rust/rbcp-tester/src/driver.rs
+@@ -210,6 +210,44 @@ impl CsCycles {
+     };
+ }
+ 
++/// The bus of a BBC Master 128's MegaROM socket, whose chip select is wired
++/// active.  A 2 MHz cycle is 75 clocks at 150 MHz.  The address changes at the
++/// start of one, and the CPU takes the data at the end.
++#[derive(Debug, Clone, Copy)]
++struct AlwaysSelected {
++    /// Clocks the select line is behind the other address lines.
++    skew: i32,
++    /// RAM cycles between one ROM read and the next.
++    ram_cycles: u32,
++    /// Clocks the line goes low for in each RAM cycle.
++    glitch: u32,
++}
++
++impl AlwaysSelected {
++    const LINE: u32 = 16;
++    const CYCLE: u32 = 75;
++
++    /// Set by BUS_ALWAYS_SELECTED=skew,ram_cycles,glitch.
++    fn from_env() -> Option<Self> {
++        let set = std::env::var("BUS_ALWAYS_SELECTED").ok()?;
++        let n: Vec<i32> = set
++            .split(',')
++            .map(|s| s.parse().expect("BUS_ALWAYS_SELECTED is three numbers"))
++            .collect();
++        Some(Self {
++            skew: n[0],
++            ram_cycles: n[1] as u32,
++            glitch: n[2] as u32,
++        })
++    }
++
++    /// Any address in RAM, the same each time it is asked for.
++    fn ram_address(&self, read: u64, n: u32) -> u32 {
++        let mixed = (read as u32).wrapping_mul(0x9E37_79B1) ^ n.wrapping_mul(0x85EB_CA6B);
++        (1 << Self::LINE) | ((mixed >> 9) & 0x7FFF)
++    }
++}
++
+ /// Which step of the host polling sequence failed.
+ ///
+ /// The reference host distinguishes these because they mean different things:
+@@ -372,6 +410,8 @@ pub struct Bus<'a> {
+     cs_active: u32,
+     /// Cycles CS is inactive after a read, before the address moves on.
+     after_read: u32,
++    /// The bus of a machine whose select is always active, if it is that one.
++    always_selected: Option<AlwaysSelected>,
+     /// Every read performed, for diagnostics when a scenario fails.
+     pub reads: u64,
+ }
+@@ -404,10 +444,58 @@ impl<'a> Bus<'a> {
+             cs_to_data: CS_TO_DATA_CYCLES.max(runner::cs_to_data_cycles(chip_type, mode)),
+             cs_active: cs.active,
+             after_read: CYCLES_AFTER_READ.max(cs.inactive.saturating_sub(addr_before_cs)),
++            always_selected: AlwaysSelected::from_env(),
+             reads: 0,
+         }
+     }
+ 
++    /// Put an address on the bus for some clocks, with the ROM selected.
++    fn hold(&self, addr: u32, clocks: u32) {
++        let a = gpio::addr_mask(addr as usize, &self.cache.addr_gpios);
++        let cs_on = gpio::ctrl_mask(&self.cache.control_lines, true);
++        let pins = gpio::merge(gpio::merge(a, cs_on), self.background);
++        self.emu.drive_gpios(pins.0, pins.1);
++        self.emu.step_cycles(clocks);
++    }
++
++    /// Go from one address to the next, with the select line `skew` clocks
++    /// behind the others, or ahead of them if it is negative.
++    fn change(&self, bus: &AlwaysSelected, from: u32, to: u32) -> u32 {
++        let clocks = bus.skew.unsigned_abs();
++        if clocks != 0 {
++            let line = 1u32 << AlwaysSelected::LINE;
++            let halfway = if bus.skew > 0 {
++                (to & !line) | (from & line)
++            } else {
++                (from & !line) | (to & line)
++            };
++            self.hold(halfway, clocks);
++        }
++        clocks
++    }
++
++    /// One read by a program that runs from RAM.  RAM cycles have the line high.
++    fn read_always_selected(&mut self, bus: AlwaysSelected, byte_addr: u32) -> u8 {
++        let mut last = bus.ram_address(self.reads, bus.ram_cycles);
++        let used = self.change(&bus, last, byte_addr);
++        self.hold(byte_addr, AlwaysSelected::CYCLE - 5 - used);
++        let data = gpio::extract_byte(self.emu.read_pin_states(), &self.cache.data_gpios[..8]);
++        self.hold(byte_addr, 5);
++        self.reads += 1;
++        for n in 0..bus.ram_cycles {
++            let ram = bus.ram_address(self.reads, n + 1);
++            let mut used = self.change(&bus, if n == 0 { byte_addr } else { last }, ram);
++            if bus.glitch != 0 {
++                self.hold(ram, 10);
++                self.hold(ram & !(1 << AlwaysSelected::LINE), bus.glitch);
++                used += 10 + bus.glitch;
++            }
++            self.hold(ram, AlwaysSelected::CYCLE - used);
++            last = ram;
++        }
++        data
++    }
++
+     /// The byte address a host reads to signal `byte` on command page `page`.
+     ///
+     /// Command signalling lives in the *observed* address space; where the
+@@ -478,6 +566,9 @@ impl<'a> Bus<'a> {
+     /// than the device drains its ring will lose entries, exactly as on
+     /// hardware.  Every other caller wants [`Bus::read`].
+     pub fn read_without_resuming(&mut self, byte_addr: u32) -> u8 {
++        if let Some(bus) = self.always_selected {
++            return self.read_always_selected(bus, byte_addr);
++        }
+         // Word mode addresses the ROM by word, so the host drives the word
+         // index on the word address lines; byte mode drives the byte address
+         // on all of them.  See `addr_lo`.
