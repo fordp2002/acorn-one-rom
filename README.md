@@ -38,6 +38,7 @@ No further tests are added until these are proven on hardware.
 | `tools/selftest.sh` | Runs the checker against 21 synthetic captures |
 | `tools/vdu_text.py` | Shows the text a machine sent to its VDU |
 | `tools/selftest_vdu.sh` | Tests `vdu_text.py` against hoglet67's real reset captures |
+| `speed_test/run.sh` | Estimates whether the decoder could keep up with a live 6502 on an RP2350 |
 | `build.sh` | Builds the ROM |
 
 ## How the ROM keeps the trace predictable
