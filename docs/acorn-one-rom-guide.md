@@ -126,6 +126,7 @@ One ROM's Host Control plugin follows the [ROM Bus Control Protocol](https://git
 
 What could make it work, none of it tried:
 
+- **Use A16 (pin 22) as the select. The most promising.** The MegaROM has no output enable; A16 has that pin. The Master uses the same line, AA16, as the output enable of its ordinary ROM sockets. While a program ran only from RAM, using zero page, the stack and &3055, &5055 and &7055, A16 was high in all 49 samples. With reads of bank 10 added, it was low in 7 of 48, about the share of cycles that were those reads. So for a program in RAM, A16 seems to go low just for reads of the MOS and banks 9 to 11, whose offsets have A16 = 0. Commands would have to go through bank 10 or 11; the bank being replaced can be another. One ROM's monitor would have to watch that pin and not pin 20, which needs a change to its code. Whether A16 gives one clean pulse for each read isn't known.
 - One ROM could treat one page of the ROM as its select, capturing an address when the bus moves into that page. In the one case measured, reads of RAM put bank 12's address on the top lines and not bank 13's, so RAM reads may not disturb a page in bank 13. This needs a change to One ROM or a plugin of our own.
 - A lead to pin 20 doesn't look simple, as the signal that says "the CPU is reading the MegaROM" stays inside IC20.
 
@@ -269,7 +270,7 @@ Take these, with their tests:
 
 ## 12. Open questions
 
-- Can One ROM be made to hear the host when its chip select is always on? Does Host Control work in the Master's ordinary ROM sockets?
+- Can One ROM hear the host in the MegaROM socket by watching A16, and is that line clean enough? Does Host Control work in the Master's ordinary ROM sockets?
 - Does recording from a reset work on hardware, and can the RESET lead rescue a crashed Master?
 - Which MOS versions keep code in VIEW's bank?
 - Can several operating systems be stored and chosen from the Master, with a way back if one won't start?
