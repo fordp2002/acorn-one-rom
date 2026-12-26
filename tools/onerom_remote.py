@@ -118,9 +118,14 @@ def find_taken(bus: bytes):
 
 
 def look(link) -> bytes:
-	"""What is on the bus now. Polls are 10 ms apart, which is 20,000 cycles."""
-	record = link.command("capture reset=none hold=10 bytes=60000 phi2cycles=1", extra=1.0)
-	return link.fetch("samples", int(record["samples"]))
+	"""What is on the bus now. Polls are 10 ms apart, which is 20,000 cycles, but
+	one may be late: look for longer before deciding there are none."""
+	for cycles in (24000, 60000):
+		record = link.command("capture reset=none hold=10 bytes=%d phi2cycles=1" % cycles, extra=1.0)
+		bus = link.fetch("samples", int(record["samples"]))
+		if find_taken(bus) is not None:
+			break
+	return bus
 
 
 def taken(link):
@@ -129,16 +134,20 @@ def taken(link):
 
 def state_of(bus: bytes) -> int:
 	"""What the BBC is doing, from what it does over and over."""
+	def often(code: bytes, times: int) -> bool:
+		"""Is this on the bus more than so many times in 10,000 cycles?"""
+		return bus.count(code) * 10000 > times * len(bus)
+
 	# LDA signature, CMP #'O' in the ROM's park code
-	if bus.count(b"\xAD\x81\x81\x4F\xC9\x4F") > 100:
+	if often(b"\xAD\x81\x81\x4F\xC9\x4F", 16):
 		return PARKED
 	if find_taken(bus) is None:
 		return OFF
-	# JMP (KEYV): the MOS tests Shift about 240 times in this long at the end of a page
-	if bus.count(b"\x6C\x28\x02") > 50:
+	# JMP (KEYV): the MOS tests Shift about 40 times in 10,000 cycles at the end of a page
+	if often(b"\x6C\x28\x02", 8):
 		return SHIFT
-	# JMP (REMV): it looks in the keyboard buffer about 560 times while it waits for a key
-	if bus.count(b"\x6C\x2C\x02") > 100:
+	# JMP (REMV): it looks in the keyboard buffer about 93 times in 10,000 cycles while it waits for a key
+	if often(b"\x6C\x2C\x02", 16):
 		return INPUT
 	return BUSY
 
