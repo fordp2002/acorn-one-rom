@@ -27,6 +27,10 @@ Control a Master over USB, through a One ROM serving an RFS ROM.
 "run" and "type" send nothing unless the BBC is waiting for input. "run" holds
 Shift down, so that paged output doesn't stop.
 
+Remote control is off when the BBC is switched on. Type *REMOTE ON on its keyboard to
+use it, and *REMOTE OFF to stop. It stays on through resets. Only "state" and "files"
+work without it, and all of onerom_trace.py does.
+
 It works while the MOS's interrupts are running, so not on a crashed machine or
 in a program that turns interrupts off.
 
@@ -52,25 +56,25 @@ MAILBOX, MAILBOX_SIZE = 0x100, 128
 END = 0x180
 SIGNATURE = b"ONEROM REMOTE "
 # After it comes the version, a digit. 2 has Shift and parking, 3 reads memory,
-# 4 shadow memory too, 5 writes memory, 6 writes whole pages.
-OLDEST, READS_MEMORY, READS_SHADOW, WRITES_MEMORY, WRITES_PAGES = 2, 3, 4, 5, 6
+# 4 shadow memory too, 5 writes memory, 6 writes whole pages, 7 is off until *REMOTE ON.
+OLDEST, READS_MEMORY, READS_SHADOW, WRITES_MEMORY, WRITES_PAGES, HAS_SWITCH = 2, 3, 4, 5, 6, 7
 PEEK_COUNT, PEEK_ADDRESS, PEEK_SHADOW = 0x190, 0x191, 0x193
 WRITE_COUNT, WRITE_DATA = 0x194, 0x300
-PAGE_PLACE, FILES = 0x197, 0x400
-PAGES = 60						# from FILES to the end of the ROM
+PAGE_PLACE, REMOTE_ON = 0x197, 0x199
 FEWEST_PAGES = 4				# below this, small writes are as quick
 PEEK_MAX = 255
 CHECK_PAGE, COPY_PAGE, WRITE, SHIFT_UP, SHIFT_DOWN, PARK, BREAK, POWER_ON = range(0xF8, 0x100)
 ESCAPE = 27
 CHUNK = 64
 
-INPUT, SHIFT, BUSY, OFF, PARKED = range(5)
+INPUT, SHIFT, BUSY, OFF, PARKED, REMOTE_OFF = range(6)
 STATES = {
 	INPUT: "waiting for input",
 	SHIFT: "waiting for Shift, at the end of a page",
 	BUSY: "busy",
 	OFF: "not polling the One ROM: it has crashed, or interrupts are off. It needs Ctrl-Break by hand",
 	PARKED: "parked, waiting for the One ROM to be programmed",
+	REMOTE_OFF: "running, but remote control is off: type *REMOTE ON on its keyboard",
 }
 
 
@@ -120,6 +124,11 @@ def version_of(data: bytes) -> int:
 	return int(digit) if data[1:1 + len(SIGNATURE)] == SIGNATURE and digit.isdigit() else 0
 
 
+def files_at(version: int) -> int:
+	"""Where the files start in the ROM."""
+	return 0x500 if version >= HAS_SWITCH else 0x400
+
+
 def mailbox_end(needed: int = OLDEST) -> int:
 	data = peek(END, 2 + len(SIGNATURE))
 	if data[0] >= MAILBOX_SIZE or version_of(data) < OLDEST:
@@ -145,10 +154,14 @@ def open_trace():
 
 
 def find_taken(bus: bytes):
-	"""Find the ROM's poll on the bus: LDY &0DF0,X then CPY &8180. Returns the
-	BBC's place in the mailbox, or None."""
+	"""Find the ROM's poll on the bus: LDA &0DF0,X then AND #&7F, TAY and CPY &8180.
+	Before version 7 it was LDY &0DF0,X then CPY &8180. Returns the BBC's place in the
+	mailbox, or None."""
 	at = bus.rfind(b"\xCC\x80\x81")
 	while at >= 0:
+		# TAY takes a second cycle, which reads the CPY that comes next.
+		if at >= 8 and bus[at - 8:at - 5] == b"\xBD\xF0\x0D" and bus[at - 4:at] == b"\x29\x7F\xA8\xCC":
+			return bus[at - 5] & (MAILBOX_SIZE - 1)
 		if at >= 4 and bus[at - 4:at - 1] == b"\xBC\xF0\x0D":
 			return bus[at - 1]
 		at = bus.rfind(b"\xCC\x80\x81", 0, at)
@@ -170,28 +183,47 @@ def taken(link):
 	return find_taken(look(link))
 
 
+def often(bus: bytes, code: bytes, times: int) -> bool:
+	"""Is this on the bus more than so many times in 10,000 cycles?"""
+	return bus.count(code) * 10000 > times * len(bus)
+
+
+def wants_key(bus: bytes) -> bool:
+	"""JMP (REMV): the MOS looks in the keyboard buffer about 93 times in 10,000 cycles
+	while it waits for a key."""
+	return often(bus, b"\x6C\x2C\x02", 16)
+
+
 def state_of(bus: bytes) -> int:
 	"""What the BBC is doing, from what it does over and over."""
-	def often(code: bytes, times: int) -> bool:
-		"""Is this on the bus more than so many times in 10,000 cycles?"""
-		return bus.count(code) * 10000 > times * len(bus)
-
 	# LDA signature, CMP #'O' in the ROM's park code
-	if often(b"\xAD\x81\x81\x4F\xC9\x4F", 16):
+	if often(bus, b"\xAD\x81\x81\x4F\xC9\x4F", 16):
 		return PARKED
 	if find_taken(bus) is None:
 		return OFF
 	# JMP (KEYV): the MOS tests Shift about 40 times in 10,000 cycles at the end of a page
-	if often(b"\x6C\x28\x02", 8):
+	if often(bus, b"\x6C\x28\x02", 8):
 		return SHIFT
-	# JMP (REMV): it looks in the keyboard buffer about 93 times in 10,000 cycles while it waits for a key
-	if often(b"\x6C\x2C\x02", 16):
+	if wants_key(bus):
 		return INPUT
 	return BUSY
 
 
+def interrupted(link) -> bool:
+	"""Is the BBC still answering its interrupts? There are 100 a second at least."""
+	record = link.command("decode ms=100", extra=1.0)
+	return record.get("in_step") == "1" and int(record["interrupts"]) > 0
+
+
+def full_state(link, bus: bytes) -> int:
+	"""As state_of, but tells a BBC that doesn't poll the One ROM from one that has
+	stopped. If the MOS is running and doesn't poll, nothing has asked it to."""
+	now = state_of(bus)
+	return REMOTE_OFF if now == OFF and (wants_key(bus) or interrupted(link)) else now
+
+
 def state(link) -> int:
-	return state_of(look(link))
+	return full_state(link, look(link))
 
 
 def find_peek(bus: bytes, address: int, count: int):
@@ -282,23 +314,23 @@ def pages(link, command: int, count: int):
 	raise RemoteError("the BBC stopped after %d pages of %d" % (page, count))
 
 
-def write_pages(link, address: int, data: bytes, shadow: bool):
+def write_pages(link, address: int, data: bytes, shadow: bool, files_start: int):
 	"""Write whole pages, by way of the part of the ROM that holds the files. The
 	files are put back afterwards."""
-	if taken(link) != mailbox_end():
-		raise RemoteError("the BBC isn't listening, or is still busy with the last thing sent")
-	files_there = peek(FILES, PAGES * 256)
+	need_listening(link, mailbox_end())
+	size = ROM_SIZE - files_start
+	files_there = peek(files_start, size)
 	try:
 		poke(PEEK_SHADOW, b"\x04" if shadow else b"\0")
-		for i in range(0, len(data), PAGES * 256):
-			part = data[i:i + PAGES * 256]
-			poke(FILES, part)
+		for i in range(0, len(data), size):
+			part = data[i:i + size]
+			poke(files_start, part)
 			poke(PAGE_PLACE + 1, bytes([(address + i) >> 8]))
 			# Check after all are written, in case one spoils another.
 			pages(link, COPY_PAGE, len(part) // 256)
 			pages(link, CHECK_PAGE, len(part) // 256)
 	finally:
-		poke(FILES, files_there)
+		poke(files_start, files_there)
 		poke(PEEK_SHADOW, b"\0")
 
 
@@ -313,8 +345,9 @@ def write_memory(link, address: int, data: bytes, shadow: bool = False):
 			raise RemoteError("nothing was written: %s" % why)
 	mailbox_end(WRITES_MEMORY)
 	first, last = -(-address // 256) * 256, end // 256 * 256
-	if last - first >= FEWEST_PAGES * 256 and version_of(peek(END, 2 + len(SIGNATURE))) >= WRITES_PAGES:
-		write_pages(link, first, data[first - address:last - address], shadow)
+	version = version_of(peek(END, 2 + len(SIGNATURE)))
+	if last - first >= FEWEST_PAGES * 256 and version >= WRITES_PAGES:
+		write_pages(link, first, data[first - address:last - address], shadow, files_at(version))
 		for start, part in ((address, data[:first - address]), (last, data[last - address:])):
 			if part:
 				write_bytes(link, start, part, shadow)
@@ -386,6 +419,15 @@ def wait_taken(link, end: int, seconds: float) -> bool:
 			return False
 
 
+def need_listening(link, end: int):
+	bus = look(link)
+	place = find_taken(bus)
+	if place is None:
+		raise RemoteError("nothing was sent, because the BBC is %s" % STATES[full_state(link, bus)])
+	if place != end:
+		raise RemoteError("the BBC is still busy with the last thing sent")
+
+
 def post(keys: bytes, end: int) -> int:
 	"""Put keys in the mailbox after the place given. Returns the new end."""
 	room = MAILBOX_SIZE - end
@@ -401,8 +443,8 @@ def post(keys: bytes, end: int) -> int:
 def send(keys: bytes, wait: float, link=None):
 	link = link or open_trace()
 	end = mailbox_end()
-	if link and taken(link) != end:
-		raise RemoteError("the BBC isn't listening, or is still busy with the last thing sent")
+	if link:
+		need_listening(link, end)
 	if not link and len(keys) >= MAILBOX_SIZE:
 		raise RemoteError("more than %d characters needs the trace plugin and PHI2 lead" % (MAILBOX_SIZE - 1))
 	size = CHUNK if link else MAILBOX_SIZE
@@ -483,13 +525,13 @@ def press_return(link, quiet: float, timeout: float, on_bytes) -> bytes:
 def need_input(link):
 	now = state(link)
 	if now != INPUT:
-		raise RemoteError("nothing was sent, because the BBC is %s%s" % (STATES[now], "" if now in (OFF, PARKED) else ". \"prompt\" gets it back to BASIC"))
+		raise RemoteError("nothing was sent, because the BBC is %s%s" % (STATES[now], "" if now in (OFF, PARKED, REMOTE_OFF) else ". \"prompt\" gets it back to BASIC"))
 
 
 def prompt(link):
 	"""Get back to BASIC's prompt from whatever the BBC is doing, short of a reset."""
 	now = state(link)
-	if now in (OFF, PARKED):
+	if now in (OFF, PARKED, REMOTE_OFF):
 		raise RemoteError("the BBC is %s" % STATES[now])
 	# Escape also ends a wait for Shift, and clears a part-typed line.
 	send(bytes([SHIFT_UP, ESCAPE]), 10, link)
@@ -534,24 +576,35 @@ def program(name: str):
 		onerom("program", "--board", "fire-28-a", "--firmware", name, timeout=180)
 	except (RemoteError, subprocess.TimeoutExpired) as e:
 		raise RemoteError("%s. The BBC stays parked until the One ROM is programmed, or Ctrl-Break" % e)
-	link = wait_back(30)
+	link, now = wait_back(30)
+	if now == REMOTE_OFF:
+		print("Programmed, and the BBC has been reset. It is %s" % STATES[now])
+		return
 	prompt(link)
 	print("Programmed, and the BBC is at BASIC's prompt")
 
 
 def wait_back(seconds: float):
-	"""Wait for the One ROM to answer again and the BBC to be reset."""
+	"""Wait for the One ROM to answer again and the BBC to be reset. Remote control
+	stays on, unless it was a ROM without *REMOTE ON that parked the BBC."""
 	deadline = time.monotonic() + seconds
 	now = None
 	while time.monotonic() < deadline:
 		time.sleep(0.5)
 		try:
 			link = open_trace()
-			now = state(link) if link else None
+			if not link:
+				now = None
+				continue
+			bus = look(link)
+			now = state_of(bus)
 		except (RemoteError, TraceError, NoReply, OSError):
 			continue
 		if now == INPUT:
-			return link
+			return link, now
+		# A BBC still starting up doesn't wait for a key.
+		if now == OFF and wants_key(bus):
+			return link, REMOTE_OFF
 	raise RemoteError("the One ROM was programmed, but the BBC is %s" % (STATES[now] if now is not None else "out of sight"))
 
 
@@ -560,7 +613,26 @@ def hex_number(text: str) -> int:
 
 
 def report(link):
-	print("Done: the BBC has taken it" if link else "Sent. Without PHI2 there is no way to see whether the BBC took it")
+	print("Done: the BBC has taken it" if link else "Sent. Without PHI2 there is no way to see whether the BBC took it. It won't until *REMOTE ON has been typed on it")
+
+
+def power_on():
+	"""Reset as at power-on, which would turn remote control off: have the ROM turn it
+	on again, just this once."""
+	link = open_trace()
+	mailbox_end()
+	has_switch = version_of(peek(END, 2 + len(SIGNATURE))) >= HAS_SWITCH
+	before = peek(REMOTE_ON, 1) if has_switch else b""
+	try:
+		if has_switch:
+			poke(REMOTE_ON, b"\1")
+		send(bytes([POWER_ON]), 10, link)
+		if not link:
+			time.sleep(5)
+	finally:
+		if has_switch:
+			poke(REMOTE_ON, before)
+	return link
 
 
 def files(name: str):
@@ -568,12 +640,16 @@ def files(name: str):
 	if len(image) != ROM_SIZE or version_of(image[END:END + 2 + len(SIGNATURE)]) < OLDEST:
 		raise RemoteError("%s is not a 16 KB ROM from this version of rfs_rom.py" % name)
 	mailbox_end()
-	# The BBC runs the start of the ROM 100 times a second, so that can't change.
-	for first, last in ((0, MAILBOX), (END + 1, PEEK_COUNT), (PAGE_PLACE + 2, WRITE_DATA)):
+	version = version_of(image[END:END + 2 + len(SIGNATURE)])
+	has_switch = version >= HAS_SWITCH
+	# The BBC may run the start of the ROM 100 times a second, so that can't change.
+	for first, last in ((0, MAILBOX), (END + 1, PEEK_COUNT), (REMOTE_ON + has_switch, WRITE_DATA), (WRITE_DATA + 256, files_at(version))):
 		if image[first:last] != peek(first, last - first):
 			raise RemoteError("%s has another version of remote control: program it instead" % name)
 	# Keep the mailbox as it is, or the BBC would type what it found there.
 	image[MAILBOX:END + 1] = peek(MAILBOX, MAILBOX_SIZE + 1)
+	if has_switch:
+		image[REMOTE_ON:REMOTE_ON + 1] = peek(REMOTE_ON, 1)
 	poke(0, bytes(image))
 	if peek(0, ROM_SIZE) != bytes(image):
 		raise RemoteError("the ROM did not read back correctly: send it again")
@@ -587,7 +663,7 @@ def show_state():
 		print("The ROM has remote control. Without PHI2 there is no way to see the BBC")
 		return
 	bus = look(link)
-	now = state_of(bus)
+	now = full_state(link, bus)
 	place = find_taken(bus)
 	waiting = 0 if place is None else (end - place) % MAILBOX_SIZE
 	print("The BBC is %s%s" % (STATES[now], ", with %d characters still to take" % waiting if waiting else ""))
@@ -693,8 +769,10 @@ def main() -> int:
 				raise RemoteError("the BBC isn't waiting for Shift")
 			send(bytes([SHIFT_DOWN, SHIFT_UP]), 10, link)
 			print("Done: the BBC is %s" % STATES[wait_state(link, (INPUT, SHIFT), 2)])
+		elif args.command == "power-on":
+			report(power_on())
 		else:
-			report(send(bytes([{"escape": ESCAPE, "break": BREAK, "power-on": POWER_ON}[args.command]]), 10))
+			report(send(bytes([{"escape": ESCAPE, "break": BREAK}[args.command]]), 10))
 	except (RemoteError, TraceError, NoReply, OSError, subprocess.TimeoutExpired) as e:
 		print("Error: %s" % e, file=sys.stderr)
 		return 1

@@ -11,9 +11,12 @@
 \   14  read a byte: returned in Y
 \ Works on OS 1.20 and later, and on the Master.
 \
-\ On a Master it also lets the PC control the BBC (tools/onerom_remote.py). The PC writes
-\ into the mailbox below, in the One ROM's copy of this ROM. The MOS polls this
-\ ROM 100 times a second, and each time it takes one byte from the mailbox:
+\ On a Master it also lets the PC control the BBC (tools/onerom_remote.py), once
+\ somebody has typed *REMOTE ON. *REMOTE OFF stops it. Until then the ROM asks for no
+\ polls, and tracing needs nothing from it. It stays on through resets, but not
+\ power-on, unless remote_on below isn't 0: then it is on after every reset.
+\ The PC writes into the mailbox below, in the One ROM's copy of this ROM. The MOS polls
+\ this ROM 100 times a second, and each time it takes one byte from the mailbox:
 \   0        ignored
 \   &F9      copy a page to memory from where the files are, which the PC has
 \            borrowed. The nth place in the mailbox after page_place is for the
@@ -36,11 +39,13 @@
 CPU 0						\ NMOS 6502 instructions only
 
 THISROM	= &F4				\ number of the ROM paged in
+COMMAND	= &F2				\ address of the * command, with Y
 ROMNO	= &F5				\ 15 - number of the ROM being read
 ROMPTR	= &F6				\ address of the next byte to read
 PAGE_TO	= &F8				\ put back after use, like ROMPTR
 
-TAKEN	= &0DF0			\ + ROM number: place of the next mailbox byte to take
+TAKEN	= &0DF0			\ + ROM number: place of the next mailbox byte to take, + REMOTE_ON
+REMOTE_ON	= &80			\ polls wanted. The MOS's own polls may be going on for other ROMs
 SYSTEM_VIA_IER	= &FE4E
 ACCCON		= &FE34
 SHADOW		= &04				\ in ACCCON: &3000-&7FFF is the shadow memory
@@ -50,7 +55,10 @@ KEYV_EXTENDED	= &FF3C			\ where KEYV points when a ROM has it
 KEYV_ROM	= &0DDB				\ address and ROM number for that
 OLD_KEYV	= &0DED				\ the same for IND3V, which nothing uses
 STACK_TOP	= &0200
+OSASCI	= &FFE3
 OSBYTE	= &FFF4
+OS_MASTER	= 3				\ from OSBYTE 0, and later machines are higher
+RESET_POWER_ON	= 1			\ from OSBYTE 253
 
 MAILBOX_SIZE	= 128			\ a power of 2
 KEYS_FIRST		= &F8			\ this and above aren't typed
@@ -65,6 +73,7 @@ KEYS_POWER_ON	= &FF
 
 SERVICE_RESET	= 39			\ Master only, at every reset
 SERVICE_POLL	= 21
+SERVICE_COMMAND	= 4			\ a * command that the MOS doesn't know
 SERVICE_START	= 13
 SERVICE_BYTE	= 14
 
@@ -89,9 +98,7 @@ ORG &8000
 	BEQ read_byte
 	CMP #SERVICE_POLL
 	BEQ poll
-	CMP #SERVICE_RESET
-	BEQ reset
-	RTS
+	JMP other_service
 
 .start_reading
 	PHA
@@ -130,23 +137,15 @@ ORG &8000
 	PLA
 	RTS
 
-\ At every reset: forget anything waiting, and ask to be polled.
-.reset
-	PHA
-	TYA
-	PHA
-	LDA mailbox_end
-	STA TAKEN, X
-	LDA #22					\ add one to the count of ROMs wanting polls
-	JSR OSBYTE
-	LDX THISROM
-	PLA
-	TAY
-	PLA
+\ Y = ROMs still to be polled. The last one claims the call. If the polls are for
+\ other ROMs, this one isn't counted and must leave the call as it is.
+.poll
+	LDA TAKEN, X
+	BMI wanted_poll
+	LDA #SERVICE_POLL
 	RTS
 
-\ Y = ROMs still to be polled. The last one claims the call.
-.poll
+.wanted_poll
 	TYA
 	PHA
 	LDX peek_count
@@ -155,7 +154,9 @@ ORG &8000
 
 .no_peek
 	LDX THISROM
-	LDY TAKEN, X
+	LDA TAKEN, X
+	AND #MAILBOX_SIZE - 1
+	TAY						\ onerom_remote.py knows what this puts on the bus
 	CPY mailbox_end
 	BEQ polled
 	LDA mailbox, Y
@@ -173,7 +174,7 @@ ORG &8000
 	LDA TAKEN, X
 	CLC
 	ADC #1
-	AND #MAILBOX_SIZE - 1
+	ORA #REMOTE_ON			\ also when it goes round to 0
 	STA TAKEN, X
 
 .polled
@@ -222,6 +223,9 @@ ORG &8000
 .jump_reset
 	JMP (RESET_VECTOR)
 
+.name
+	EQUS "REMOTE", 0
+
 ASSERT P% <= &8100
 SKIPTO &8100
 
@@ -231,7 +235,7 @@ SKIPTO &8100
 .mailbox_end				\ place after the last byte the PC has put in
 	EQUB 0
 .signature
-	EQUS "ONEROM REMOTE 6"
+	EQUS "ONEROM REMOTE 7"
 
 .peek_count					\ write this last
 	EQUB 0
@@ -252,6 +256,9 @@ SKIPTO &8100
 	EQUB 0
 
 .page_to					\ and the high byte of where it goes
+	EQUB 0
+
+.remote_on					\ not 0: remote control is on after every reset
 	EQUB 0
 
 \ X = how many, read only once: if the PC could change it on the way, this might
@@ -321,6 +328,8 @@ SKIPTO &8100
 ASSERT peek_count = &8190
 ASSERT write_count = &8194
 ASSERT page_place = &8197
+ASSERT remote_on = &8199
+ASSERT on_text = texts
 ASSERT HI(peek_byte) = HI(P%)
 
 \ A = KEYS_PAGE or KEYS_CHECK, Y = its place in the mailbox. A page takes 2 ms.
@@ -486,14 +495,175 @@ ASSERT HI(peek_byte) = HI(P%)
 
 PARK = STACK_TOP - (park_end - park_code)
 
+\ Forget anything waiting, and add one to the count of ROMs wanting polls.
+.want_polls
+	LDX THISROM
+	LDA mailbox_end
+	ORA #REMOTE_ON
+	STA TAKEN, X
+	LDA #22
+	JMP OSBYTE
+
 ASSERT P% <= &8300
 SKIPTO &8300
 
 .write_data
 	SKIP 256
 
+.other_service
+	CMP #SERVICE_COMMAND
+	BEQ command
+	CMP #SERVICE_RESET
+	BEQ reset
+	RTS
+
+\ At every reset the MOS forgets who wanted polls. Ask again if remote control was on.
+\ At power-on, what is in TAKEN means nothing.
+.reset
+	PHA
+	TYA
+	PHA
+	LDA remote_on
+	BNE reset_on
+	LDA #253				\ what kind of reset?
+	LDX #0
+	LDY #&FF
+	JSR OSBYTE
+	CPX #RESET_POWER_ON
+	BEQ reset_off
+	LDX THISROM
+	LDA TAKEN, X
+	BMI reset_on
+
+.reset_off
+	LDX THISROM
+	LDA #0
+	STA TAKEN, X
+	BEQ reset_done
+
+.reset_on
+	JSR want_polls
+
+.reset_done
+.not_remote
+	LDX THISROM
+	PLA
+	TAY
+	PLA
+	RTS
+
+\ *REMOTE ON and *REMOTE OFF, in capitals or not. Anything else is left for others.
+.command
+	PHA
+	TYA
+	PHA
+	LDX #0
+
+.match_name
+	LDA name, X
+	BEQ name_matched
+	EOR (COMMAND), Y
+	AND #&DF
+	BNE not_remote
+	INX
+	INY
+	BNE match_name
+
+.name_matched
+	LDA (COMMAND), Y
+	CMP #' '
+	BNE not_remote
+
+.skip_spaces
+	INY
+	LDA (COMMAND), Y
+	CMP #' '
+	BEQ skip_spaces
+	LDX #0					\ 0 = on
+	AND #&DF
+	CMP #'O'
+	BNE not_remote
+	INY
+	LDA (COMMAND), Y
+	AND #&DF
+	CMP #'N'
+	BEQ to_end
+	CMP #'F'
+	BNE not_remote
+	INY
+	LDA (COMMAND), Y
+	AND #&DF
+	CMP #'F'
+	BNE not_remote
+	INX
+
+.to_end
+	INY
+	LDA (COMMAND), Y
+	CMP #' '
+	BEQ to_end
+	CMP #13
+	BNE not_remote
+	TXA
+	PHA
+	LDA #0					\ which machine?
+	LDX #1
+	JSR OSBYTE
+	PLA
+	CPX #OS_MASTER
+	BCC not_remote			\ it has no polls
+	LDX THISROM
+	TAY
+	BNE turn_off
+	LDA TAKEN, X
+	BMI say_on
+	JSR want_polls
+
+.say_on
+	LDX #on_text - texts
+	BEQ say
+
+.turn_off
+	LDA TAKEN, X
+	BPL say_off
+	PHP
+	SEI
+	LDA #KEYS_SHIFT_UP
+	JSR shift
+	LDX THISROM
+	LDA #0
+	STA TAKEN, X
+	PLP
+	LDA #23					\ one fewer ROM wants polls
+	JSR OSBYTE
+
+.say_off
+	LDX #off_text - texts
+
+.say
+	LDA texts, X
+	JSR OSASCI
+	INX
+	CMP #13
+	BNE say
+	LDX THISROM
+	PLA
+	TAY
+	PLA
+	LDA #0
+	RTS
+
+.texts
+.on_text
+	EQUS "Remote control is on", 13
+.off_text
+	EQUS "Remote control is off", 13
+
+ASSERT P% <= &8500
+SKIPTO &8500
+
 .files
 
-ASSERT LO(files) = 0
+ASSERT files = &8500		\ onerom_remote.py and selftest_rfs.mjs know this
 
 SAVE "rfs_header.bin", start, files

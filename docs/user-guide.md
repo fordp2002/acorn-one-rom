@@ -4,14 +4,16 @@
 
 Put a One ROM in a spare ROM socket of a BBC Master 128, connect it to a PC by USB, and you can:
 
-- load files on the Master with no disc
-- type on it from the PC
-- read its screen and memory from the PC
 - find out which instruction changed a byte, or how the program got somewhere, without stopping it
+- see what the Master prints, on the PC
+- load files on the Master with no disc
+- if you want, control it from the PC: type on it, and read its screen and memory
 
-The first two need no wiring. The others need one extra wire, and on some One ROMs two resistors.
+Loading files needs no wiring. The others need one extra wire, and on some One ROMs two resistors.
 
-**Contents:** [What you need](#1-what-you-need) · [Set up the PC](#2-set-up-the-pc) · [Make the ROM](#3-make-the-rom) · [Program and fit it](#4-program-the-one-rom-and-fit-it) · [First success](#5-first-success-files-and-typing) · [Fit the PHI2 lead](#6-fit-the-phi2-lead) · [Control the Master](#7-control-the-master-from-the-pc) · [Find a bug](#8-find-a-bug) · [Reading the results](#9-reading-the-results) · [When it goes wrong](#10-when-it-goes-wrong) · [Commands](#11-commands-on-one-page)
+**Tracing only watches.** You use the Master's own keyboard as usual, and the One ROM runs nothing on it. Remote control is separate, and is off until you type `*REMOTE ON` on the Master (section 9).
+
+**Contents:** [What you need](#1-what-you-need) · [Set up the PC](#2-set-up-the-pc) · [Make the ROM](#3-make-the-rom) · [Program and fit it](#4-program-the-one-rom-and-fit-it) · [Load files](#5-first-success-load-files) · [Fit the PHI2 lead](#6-fit-the-phi2-lead) · [Find a bug](#7-find-a-bug) · [Reading the results](#8-reading-the-results) · [Remote control](#9-remote-control-if-you-want-it) · [When it goes wrong](#10-when-it-goes-wrong) · [Commands](#11-commands-on-one-page)
 
 ## 1. What you need
 
@@ -67,7 +69,7 @@ export ONEROM=onerom
 
 ## 3. Make the ROM
 
-The One ROM serves a 16 KB ROM that holds your files and the remote control. We'll put in one example, `examples/BUG`, a short BASIC program with a bug to find later. It is plain text, and the Master wants a different end of line, so convert it first:
+The One ROM serves a 16 KB ROM that holds your files. We'll put in one example, `examples/BUG`, a short BASIC program with a bug to find later. It is plain text, and the Master wants a different end of line, so convert it first:
 
 ```
 tr '\n' '\r' < examples/BUG > BUG
@@ -87,7 +89,7 @@ For another revision, change `fire-28-a`. For C and D, also use `--reserve-pin x
 
 ## 4. Program the One ROM and fit it
 
-> **Never use `onerom program` on a One ROM in a Master that is switched on.** The Master crashes as its ROM disappears. Do the first one on the desk. After that, `tools/onerom_remote.py program` does it safely in place (section 7).
+> **Never use `onerom program` on a One ROM in a Master that is switched on.** The Master crashes as its ROM disappears. Do the first one on the desk. After that, `tools/onerom_remote.py program` does it safely in place (section 9).
 
 **1.** With the One ROM **out of the Master**, connect it to the PC and check the revision:
 
@@ -120,7 +122,7 @@ ROM 6 ?
 
 **It isn't there?** Some of the Master's sockets share their banks with its sideways RAM, and a link on the board chooses between them. If the list says `RAM` for the socket's banks, that link needs moving. Check your Master's manual for which one.
 
-## 5. First success: files and typing
+## 5. First success: load files
 
 On the Master, choose the ROM Filing System and look:
 
@@ -129,24 +131,23 @@ On the Master, choose the ROM Filing System and look:
 *CAT
 ```
 
-It lists `*ONEROM*` and `BUG`. Now type from the PC, and watch the Master:
+It lists `*ONEROM*` and `BUG`.
 
-```
-tools/onerom_remote.py type 'PRINT "Hello from the PC"'
-```
-
-The Master must be at its prompt, waiting for you to type.
-
-**To change the files,** you needn't program anything. Make another ROM and swap it in while the Master runs:
+**To change the files,** you needn't program anything. On the PC, make another ROM and swap it in while the Master runs:
 
 ```
 printf 'PRINT "Swapped in with no Break"\r' > SWAP
 tools/rfs_rom.py two.rom BUG SWAP
 tools/onerom_remote.py files two.rom
-tools/onerom_remote.py type '*EXEC SWAP'
 ```
 
-That lasts until the One ROM loses power. Then it goes back to the files it was programmed with.
+Then on the Master:
+
+```
+*EXEC SWAP
+```
+
+That lasts until the One ROM loses power. Then it goes back to the files it was programmed with. Don't swap while the Master is loading a file.
 
 | File | How to use it on the Master |
 | --- | --- |
@@ -154,11 +155,11 @@ That lasts until the One ROM loses power. Then it goes back to the files it was 
 | A BASIC program that the Master saved | `CHAIN "NAME"` |
 | Machine code | `*RUN NAME`. Give its addresses in hex when you pack it: `tools/rfs_rom.py my.rom GAME,GAME,3000,3000` |
 
-There is room for about 16,000 bytes. `*DISC` or `*ADFS` goes back to your discs.
+There is room for about 14,800 bytes. `*DISC` or `*ADFS` goes back to your discs.
 
 ## 6. Fit the PHI2 lead
 
-PHI2 is the processor's clock. With it the One ROM can follow every instruction the Master runs, and the PC can see what the Master is doing.
+PHI2 is the processor's clock. With it the One ROM can follow every instruction the Master runs.
 
 It comes from **pin 39 of the processor**, a 40-pin chip marked 65C12 or similar. Pin 40 is at the notched end, opposite pin 1, and pin 39 is next to it. An ordinary clip lead won't hold on to it: use an SMD grabber. Keep the lead short, and fit it with the Master **off**.
 
@@ -200,51 +201,28 @@ Seen from the solder side, which faces up when it is fitted:
 
 ### Try it
 
-Switch the Master on, and at its prompt:
+Switch the Master on, and on the PC:
 
 ```
-tools/onerom_remote.py state
 tools/onerom_trace.py decode --seconds 2
 ```
 
-You want `The BBC is waiting for input`, and `Result: PASS` at the end of the second.
+You want `Result: PASS` at the end.
 
-## 7. Control the Master from the PC
-
-`run` types a line and shows what the Master prints:
+To see on the PC whatever the Master prints, run this and use the Master. Ctrl-C stops it:
 
 ```
-$ tools/onerom_remote.py run 'PRINT 6*7'
-
-        42
->
+tools/onerom_trace.py vdu
 ```
 
-It holds Shift down for you, so long lists don't stop part way. The others you'll use most:
+## 7. Find a bug
 
-| Command | Does |
-| --- | --- |
-| `prompt` | Gets the Master back to BASIC's prompt, and checks. Start with this |
-| `state` | Says what it is doing: waiting for input, waiting for Shift, or busy |
-| `screen` | Shows the text on a mode 7 screen |
-| `read 5000 10` | Shows memory: address and length in hex |
-| `write 5000 41 42` | Changes memory, up to &7FFF |
-| `load FILE 5000` | Puts a file from the PC in the Master's memory: 16 KB in about 7 seconds |
-| `escape`, `shift`, `break` | Press that key |
-| `program NEW.bin` | Programs the One ROM in place, in about 13 seconds. The Master is reset, so save your work first |
-
-To watch what a program prints, as it prints it, run `tools/onerom_trace.py vdu`. Ctrl-C stops it.
-
-**One command at a time.** The One ROM can't watch the Master for you and type on it at once. So to catch something that you start yourself, give yourself a few seconds: have the program wait first, as the example below does, or press the key on the Master.
-
-## 8. Find a bug
-
-`BUG` puts 42 at &80, waits five seconds, calls a small machine code routine, and prints what is at &80 now. Load it and run it:
+`BUG` puts 42 at &80, waits five seconds, calls a small machine code routine, and prints what is at &80 now. Load it and run it on the Master:
 
 ```
-tools/onerom_remote.py run '*ROM'
-tools/onerom_remote.py run '*EXEC BUG'
-tools/onerom_remote.py run RUN
+*ROM
+*EXEC BUG
+RUN
 ```
 
 ```
@@ -257,12 +235,13 @@ The 42 has gone. `clear` is only meant to clear the 16 bytes from &70 to &7F. Th
 
 ### Who changed this byte?
 
-Run it again, and within five seconds start waiting for a write of 0 to &80:
+On the PC, start waiting for a write of 0 to &80:
 
 ```
-tools/onerom_remote.py type RUN
 tools/onerom_trace.py trigger 80 who --on write --value 0
 ```
+
+Then type `RUN` on the Master. Five seconds later the PC shows:
 
 ```
 &0080: the instruction at &0F15 wrote &00
@@ -280,10 +259,9 @@ There it is. `STA &70,X` ran with X=&10, and &70 + &10 is &80. The loop goes fro
 
 ### How did we get here, and what was in memory?
 
-Wait for the program to reach an address instead, here the start of `clear`, and keep a copy of zero page:
+Wait for the program to reach an address instead, here the start of `clear`, and keep a copy of zero page. Start this, then `RUN` on the Master:
 
 ```
-tools/onerom_remote.py type RUN
 tools/onerom_trace.py trigger F11 how --cache 256
 ```
 
@@ -305,10 +283,9 @@ clear = &F11
 loop = &F15
 ```
 
-Then stop at the 17th pass of the loop after `clear` starts, the one that shouldn't be there:
+Then stop at the 17th pass of the loop after `clear` starts, the one that shouldn't be there. Again, start this and then `RUN`:
 
 ```
-tools/onerom_remote.py type RUN
 tools/onerom_trace.py trigger loop nth --labels my.labels --first clear --count 17
 ```
 
@@ -320,9 +297,11 @@ Registers before that instruction: PC=0F15 A=00 X=00 Y=00 S=?? nvdiZC
 
 ### Check the fix
 
+On the Master:
+
 ```
-tools/onerom_remote.py run '50 .clear LDA #0:LDX #15'
-tools/onerom_remote.py run RUN
+50 .clear LDA #0:LDX #15
+RUN
 ```
 
 Now it ends with `Now it holds 42`.
@@ -337,7 +316,7 @@ Now it ends with `Now it holds 42`.
 | What changes the ROM bank? | `trigger ROMSEL NAME --on write` |
 | Has it gone wrong just now? | Start `trigger` with an address it never runs, and press Ctrl-C when it goes wrong: you get the last 0.2 seconds |
 
-## 9. Reading the results
+## 8. Reading the results
 
 Each `trigger` writes `NAME.bin`, the recording, `NAME.txt`, the details, and with `--cache` also `NAME.ram`.
 
@@ -363,19 +342,64 @@ Each `trigger` writes `NAME.bin`, the recording, `NAME.txt`, the details, and wi
 
 The decoder joins in the middle of a program, so take no notice of the first few hundred lines, or of failures it reports there.
 
+## 9. Remote control, if you want it
+
+You can also type on the Master from the PC, and read its screen and memory. Nothing above needs this. It suits a Master in another room, or a script that runs tests. It needs the PHI2 lead, except for `type`.
+
+On the Master, type:
+
+```
+*REMOTE ON
+```
+
+It answers `Remote control is on`. It stays on through Break, Ctrl-Break and any reset from the PC, until the Master is switched off. `*REMOTE OFF` stops it sooner. While it is on, the Master looks for something from the PC 100 times a second, which takes about 2% of its time.
+
+`run` types a line and shows what the Master prints:
+
+```
+$ tools/onerom_remote.py run 'PRINT 6*7'
+
+        42
+>
+```
+
+It holds Shift down for you, so long lists don't stop part way. The others you'll use most:
+
+| Command | Does |
+| --- | --- |
+| `prompt` | Gets the Master back to BASIC's prompt, and checks. Start with this |
+| `state` | Says what it is doing: waiting for input, waiting for Shift, or busy |
+| `screen` | Shows the text on a mode 7 screen |
+| `read 5000 10` | Shows memory: address and length in hex |
+| `write 5000 41 42` | Changes memory, up to &7FFF |
+| `load FILE 5000` | Puts a file from the PC in the Master's memory: 16 KB in about 7 seconds |
+| `escape`, `shift`, `break` | Press that key |
+| `program NEW.bin` | Programs the One ROM in place, in about 13 seconds. The Master is reset, so save your work first |
+
+**One command at a time.** The One ROM can't watch the Master for you and type on it at once. So to catch something that you start from the PC, have the program wait first, as `BUG` does, and start the trigger while it waits:
+
+```
+tools/onerom_remote.py type RUN
+tools/onerom_trace.py trigger 80 who --on write --value 0
+```
+
+**To have it on from the start,** say if nobody will be at the Master, make the ROM with `tools/rfs_rom.py --remote-on` and program the One ROM with that.
+
 ## 10. When it goes wrong
 
 | What you see | What to do |
 | --- | --- |
 | `*ROMS` doesn't show it | See the end of section 4 |
+| `remote control is off` | Only remote control needs it. To use it, type `*REMOTE ON` on the Master |
+| `*REMOTE ON` says `Bad command` | The Master can't see the ROM, or the ROM is from before version 7. Make it again with `tools/rfs_rom.py` |
 | `the BBC is waiting for Shift` | A long list has stopped at the end of a page. `tools/onerom_remote.py shift`, or `prompt` to give up on it |
 | `nothing was sent, because the BBC is busy` | A program is running. `prompt` presses Escape. If that doesn't do it, `break` |
 | `another command is using the One ROM` | Another of these tools is still running, perhaps in another window |
 | `this needs the trace plugin and its PHI2 lead` | No clock is arriving. Check the grabber on pin 39, that the Master is on, and that you built the image with the plugin |
-| `There was no instruction at &3000: time is up` | It never ran, or ran before you started waiting. If a program waits first, start the trigger sooner |
+| `There was no instruction at &3000: time is up` | It never ran, or ran before you started waiting. Start the trigger before the program |
 | Wrong address | Addresses are in hex, but `--count`, `--seconds`, `--show` and `--cache` are ordinary numbers |
 | `The program hasn't set S` | Normal. The One ROM learns the stack pointer only if the program sets it with `TXS` while it is watching |
-| Text on the screen isn't in the copy at &7C00 | The screen may be in shadow RAM, which `--cache` leaves out. Use `onerom_remote.py screen` |
+| Text on the screen isn't in the copy at &7C00 | The screen may be in shadow RAM, which `--cache` leaves out. `onerom_remote.py screen` shows it, with remote control on |
 | `Warning: the One ROM fell too far behind` | It had too much to do. Watch fewer addresses, or leave out `--cache` or `--value` |
 | The Master has crashed | Ctrl-Break on its keyboard. The PC can't rescue it, because the remote control needs the MOS to be running |
 
@@ -385,7 +409,16 @@ Don't switch the Master off and on as a habit. Ctrl-Break does the same job and 
 
 ```
 tools/rfs_rom.py OUT.rom FILE ...            pack files in a ROM
+tools/onerom_remote.py files NEW.rom         swap the files in a running Master
 
+tools/onerom_trace.py  decode --seconds 2    check that it can follow the Master
+                       vdu                   show what the Master prints
+                       trigger ADDR NAME     record what leads up to ADDR being run
+```
+
+With `*REMOTE ON` typed on the Master:
+
+```
 tools/onerom_remote.py state                 what is the Master doing?
                        prompt                get to BASIC's prompt
                        run 'TEXT'            type it and show the reply
@@ -395,12 +428,7 @@ tools/onerom_remote.py state                 what is the Master doing?
                        write ADDR BYTE ...   change memory
                        load FILE ADDR        put a file in memory
                        shift | escape | break
-                       files NEW.rom         swap the files
                        program NEW.bin       program the One ROM in place
-
-tools/onerom_trace.py  decode --seconds 2    check that it can follow the Master
-                       vdu                   show what the Master prints
-                       trigger ADDR NAME     record what leads up to ADDR being run
 ```
 
 Options for `trigger`:

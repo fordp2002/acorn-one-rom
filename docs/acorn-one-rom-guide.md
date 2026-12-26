@@ -188,13 +188,22 @@ tools/rfs_rom.py OUT.rom FILE[,NAME[,LOAD[,EXEC]]] ...
 
 On the machine: `*ROM`, then `*CAT`, `CHAIN "NAME"`, `*LOAD`, `*RUN` or `*EXEC`.
 
-- About 16,000 bytes fit. Names are 1 to 10 characters. BASIC programs must be tokenised.
+- About 14,800 bytes fit. Names are 1 to 10 characters. BASIC programs must be tokenised.
 - It loads at about 1.4 KB a second, which suits small files.
-- `tools/onerom_remote.py files OUT.rom` swaps the files in a running Master, until the One ROM restarts.
+- `tools/onerom_remote.py files OUT.rom` swaps the files in a running Master, until the One ROM restarts. Remote control can be off.
 
 ## 7. Remote control
 
-Every ROM from `rfs_rom.py` also lets a PC control a Master.
+Every ROM from `rfs_rom.py` also lets a PC control a Master, **once `*REMOTE ON` has been typed on it.** Tracing doesn't need it, so it is off at startup.
+
+| | Remote control |
+| --- | --- |
+| Power-on | Off |
+| `*REMOTE ON`, `*REMOTE OFF` | On, off |
+| Break, Ctrl-Break, `break`, `power-on` and `program` from the PC | Stays as it was |
+| A ROM made with `rfs_rom.py --remote-on` | On after every reset |
+
+The switch is new in version 7 of the ROM, and tested in an emulator only (MOS 3.20 and 3.50). Before that it was always on.
 
 ```
 tools/onerom_remote.py state            # what is it doing?
@@ -209,10 +218,13 @@ tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDR
 **How it works.**
 
 - *PC to Master:* the PC writes to a mailbox in the One ROM's copy of the ROM, over USB. The Master's MOS polls its ROMs 100 times a second (service call 21), and the ROM takes a byte each time. Source: `rom/rfs_header.6502`.
+- *The switch:* the ROM asks for polls with OSBYTE 22 and gives them up with OSBYTE 23. The MOS forgets who asked at every reset, so the ROM asks again (service call 39) if it was on. It keeps that in bit 7 of its byte at &DF0 + bank, which the MOS leaves alone at Break and Ctrl-Break. After a real power-on that byte could be anything, so there it goes by the kind of reset, from OSBYTE 253. The PC's `power-on` sets a byte in the ROM for as long as the reset takes.
+- *Polls for somebody else:* the MOS polls every ROM if any one asks. A ROM that hasn't asked isn't in the count in Y, so it must pass the call on untouched.
+- *Off, or crashed?* Neither polls. If the Master still answers its interrupts, it is only off.
 - *Master to PC:* the trace plugin decodes the bus and sends what goes through OSWRCH. The PC can also see that each byte was taken.
 - *Shift* is a hook on the MOS's KEYV, so that paged output such as `*HELP MOS` doesn't stop.
 - *Reading memory:* the ROM reads the bytes and the PC takes them from the bus, with their addresses to check them by. About 700 bytes a second.
-- *Writing memory:* the PC borrows the part of the ROM that holds the files, 15 KB, and the Master copies a page of it at each poll. Then it compares every page, and won't go past one that is different. 16 KB takes 7 seconds, where 255 bytes at a time took nearly 2 minutes. **USB commands are slow to start (0.2 s) and fast once going (15 KB in 0.4 s), so send a lot in each.**
+- *Writing memory:* the PC borrows the part of the ROM that holds the files, 14.75 KB, and the Master copies a page of it at each poll. Then it compares every page, and won't go past one that is different. 16 KB takes 7 seconds, where 255 bytes at a time took nearly 2 minutes. **USB commands are slow to start (0.2 s) and fast once going (15 KB in 0.4 s), so send a lot in each.**
 - `files` changes the ROM while the Master is using it, so it refuses one whose code is different. Program that instead.
 
 `break` is a plain Break, so the MOS doesn't look for new ROMs. `power-on` does make it look, but clears memory and sideways RAM.
@@ -295,7 +307,7 @@ Take these, with their tests:
 
 | For | Files |
 | --- | --- |
-| Files and remote control | `rom/rfs_header.6502`, `tools/rfs_rom.py`, `tools/onerom_remote.py`, `tools/onerom_trace.py`, `tools/vdu_text.py`, `tools/selftest_rfs.mjs` |
+| Files and remote control | `rom/rfs_header.6502`, `tools/rfs_rom.py`, `tools/onerom_remote.py`, `tools/onerom_trace.py`, `tools/vdu_text.py`, `tools/selftest_rfs.mjs`, `tools/selftest_remote.py` |
 | The MegaROM | `rom/megarom_reader.6502`, `rom/mega_wait.6502`, `rom/mega_put.6502`, `rom/hello_rom.6502`, `tools/read_megarom.py`, `tools/program_megarom.py`, `tools/change_megarom.py`, `tools/selftest_mega*.mjs`, `tools/selftest_change_megarom.py` |
 | Changing ROMs from the Master | `host_control_master/`. Works on a real Master |
 | Tracing | `plugin/`, and `decode6502` from 6502Decoder |
@@ -314,12 +326,14 @@ Take these, with their tests:
 - Which MOS versions keep code in VIEW's bank?
 - Can several operating systems be stored and chosen from the Master, with a way back if one won't start?
 - Can a One ROM serve as sideways RAM that survives the power-on clear?
-- Live decoding for the Model B, and breakpoints and watchpoints.
+- Live decoding for the Model B.
+- Does `*REMOTE ON` behave on a real Master as it does in the emulator?
 
 ## 13. Changes
 
 | Date | What |
 | --- | --- |
+| 26 December 2026 | Remote control is off until `*REMOTE ON`, and the user guide starts with tracing. Emulated only |
 | 26 December 2026 | [User guide](user-guide.md), with every example run on a Master. `*EXEC` from a ROM proven |
 | 26 December 2026 | A trigger can keep a copy of the Master's RAM |
 | 26 December 2026 | Triggers count, follow a sequence, take names and see the stack. The live decoder runs wholly from RAM |

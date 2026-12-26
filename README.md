@@ -76,7 +76,8 @@ No further tests are added until these are proven on hardware.
 | `rom/rfs_header.6502` | Service code for a ROM Filing System ROM |
 | `rom/rfs_demo.rom` | Demo ROM with five files in it |
 | `tools/rfs_rom.py` | Packs files into a ROM Filing System ROM |
-| `tools/onerom_remote.py` | Types on a Master and resets it, over USB |
+| `tools/onerom_remote.py` | Types on a Master and resets it, over USB, once `*REMOTE ON` has been typed there |
+| `tools/selftest_remote.py` | Tests it with a made-up Master |
 | `tools/read_megarom.py` | Reads a Master's MegaROM by remote control |
 | `rom/megarom_reader.6502` | The program it runs on the Master |
 | `tools/selftest_megarom.mjs` | Tests both on an emulated Master |
@@ -105,7 +106,7 @@ No further tests are added until these are proven on hardware.
 tools/rfs_rom.py OUT.rom FILE[,NAME[,LOAD[,EXEC]]] ...
 ```
 
-Names are 1 to 10 characters, addresses are hex. The largest single file is about 16,000 bytes; files that don't fit are refused.
+Names are 1 to 10 characters, addresses are hex. The largest single file is about 14,800 bytes; files that don't fit are refused.
 
 With `rom/rfs_demo.rom` in a sideways ROM socket (not the OS socket), type:
 
@@ -124,6 +125,8 @@ With `rom/rfs_demo.rom` in a sideways ROM socket (not the OS socket), type:
 
 Every ROM made by `rfs_rom.py` also lets the PC control a Master over USB. It needs no RESET lead.
 
+**It is off until you type `*REMOTE ON` on the Master.** `*REMOTE OFF` stops it. It stays on through Break, Ctrl-Break and resets from the PC, and is off again at power-on. Tracing, and swapping the files with `files`, never need it. `rfs_rom.py --remote-on` makes a ROM that has it on from the start. Tested in an emulator with MOS 3.20 and 3.50, not yet on a real Master.
+
 ```
 tools/onerom_remote.py state               # what is the BBC doing?
 tools/onerom_remote.py prompt              # get back to BASIC's prompt, and check it is there
@@ -140,11 +143,11 @@ tools/onerom_remote.py files NEW.rom       # swap in other files, until the One 
 tools/onerom_remote.py program NEW.bin     # program the One ROM, keeping the BBC safe meanwhile
 ```
 
-The PC writes to a mailbox in the One ROM's copy of the ROM, and the MOS polls the ROM 100 times a second. With the trace plugin and its PHI2 lead, the PC also watches the bus to see that the BBC took each byte.
+The PC writes to a mailbox in the One ROM's copy of the ROM, and while remote control is on the MOS polls the ROM 100 times a second. With the trace plugin and its PHI2 lead, the PC also watches the bus to see that the BBC took each byte.
 
 `run` needs the plugin and PHI2. It types a line, collects what the Master prints through live decoding, and stops when BASIC's prompt comes back. It holds Shift down meanwhile, so paged output such as `*HELP MOS` doesn't stop. If the line never finishes, it is stopped with Escape.
 
-`run` and `type` send nothing unless the Master is waiting for input. `state` tells these apart from the bus: waiting for input, waiting for Shift, busy, parked, or not polling the ROM.
+`run` and `type` send nothing unless the Master is waiting for input. `state` tells these apart from the bus: waiting for input, waiting for Shift, busy, parked, running with remote control off, or crashed.
 
 `read` works while a program runs, at about 700 bytes a second. The ROM reads the bytes on each poll, and the PC takes them from the bus, with their addresses to check them by. It refuses &FC00 to &FEFF, where reading can change the hardware, and &8000 to &BFFF, where it would only see its own ROM. 7 KB of the MOS read this way from a real Master was right in every byte.
 

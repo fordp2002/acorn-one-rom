@@ -22,6 +22,8 @@ console.log = () => {};
 
 const rom = fs.readFileSync(path.join(here, "../rom/rfs_demo.rom"));
 const BANK = 0x4000;
+const FILES = 0x500;
+const PAGES = 59;
 const machines = {
 	b: { model: "B-DFS1.2", bank: 3 },
 	mos320: { model: "Master", bank: 8 },		// bank 8 is IC27
@@ -97,18 +99,95 @@ async function test(name) {
 			if (!got.includes(wanted)) {
 				throw new Error(`remote: expected "${wanted}", got "${got}"`);
 			}
-			if (m.readbyte(0xdf0 + bank) !== cpu.ramRomOs[base + 0x180]) {
+			if (m.readbyte(0xdf0 + bank) !== (cpu.ramRomOs[base + 0x180] | 0x80)) {
 				throw new Error("remote: the mailbox was not emptied");
 			}
 		};
 		const chars = (text) => [...text].map((ch) => ch.charCodeAt(0));
+		// How often the MOS runs any of this ROM in a quarter of a second at the prompt
+		const runs = async () => {
+			let count = 0;
+			let inside = false;
+			const watch = cpu.debugInstruction.add((pc) => {
+				const now = pc >= 0x8000 && pc < 0xc000 && (cpu.romsel & 15) === bank;
+				count += now && !inside;
+				inside = now;
+				return false;
+			});
+			await m.runFor(500_000);
+			watch.remove();
+			return count;
+		};
+		const expect = async (on, when) => {
+			const count = await runs();
+			if (on ? count < 20 || count > 30 : count) {
+				throw new Error(`remote control should be ${on ? "on" : "off"} ${when}, but the ROM ran ${count} times`);
+			}
+			if (!on) {
+				// A program or another ROM may have the polls going. Leave them alone.
+				await command("*FX22", 1, [">"]);
+				post(chars("P.6*7\r"));
+				await m.runFor(1_000_000);
+				const got = m.drainText();
+				if (got) {
+					throw new Error(`typed ${when}, though remote control is off: ${got}`);
+				}
+				await command("*FX23", 1, [">"]);
+			}
+		};
+		const restart = async (type, when, on) => {
+			if (type === "power-on") {
+				// What is left in memory then could be anything
+				m.writebyte(0xdf0 + bank, 0xff);
+				m.writebyte(0xfe4e, 0x7f);
+			} else if (type === "ctrl-break") {
+				m.keyDown("ControlLeft");
+			}
+			cpu.reset(false);
+			await m.runFor(6_000_000);
+			m.keyUp("ControlLeft");
+			if (!m.drainText().includes("BASIC")) {
+				throw new Error(`no reset ${when}`);
+			}
+			const wanted = { break: 0, "power-on": 1, "ctrl-break": 2 }[type];
+			if (m.readbyte(0x28d) !== wanted) {
+				throw new Error(`${type} was reset type ${m.readbyte(0x28d)}`);
+			}
+			await expect(on, `after ${type} ${when}`);
+		};
+		const ON = "Remote control is on";
+		const OFF = "Remote control is off";
+		await expect(false, "at startup");
+		await restart("break", "when off", false);
+		for (const text of ["*REMOTE", "*REMOTE O", "*REMOTE ONE", "*REMOTE OFFS", "*REMOTEON", "*REMOT ON", "*REMOTE ON OFF"]) {
+			await command(text, 1, ["Bad command"]);
+		}
+		await command("*REMOTE OFF", 1, [OFF]);
+		await expect(false, "after OFF when off");
+		await command("*REMOTE ON", 1, [ON]);
+		await expect(true, "after ON");
+		await command("*remote  on ", 1, [ON]);
+		await expect(true, "after ON twice");
+		await command("*REMOTE OFF", 1, [OFF]);
+		await expect(false, "after OFF");
+		await command("*Remote On", 1, [ON]);
+		await restart("break", "when on", true);
+		await restart("ctrl-break", "when on", true);
+		await restart("power-on", "when on", false);
+		cpu.ramRomOs[base + 0x199] = 1;
+		await restart("power-on", "with remote_on", true);
+		cpu.ramRomOs[base + 0x199] = 0;
+		await restart("break", "after that", true);
 		m.drainText();
 		await remote(chars('FORI%=1TO9999:NEXT:P."done"\rP."typed while busy, longer than the buffer"\r'), 8, "\ntyped while busy, longer than the buffer\n");
 		await remote(chars("10GOTO10\rRUN\r"), 1, "RUN");
 		await remote([27], 1, "Escape at line 10");
 		await remote([0xfe], 4, "BASIC");
 		await remote(chars("P.?&28D+70\r"), 1, "70\n");
+		// What onerom_remote.py does for "power-on"
+		cpu.ramRomOs[base + 0x199] = 1;
 		await remote([0xff], 4, "BASIC");
+		cpu.ramRomOs[base + 0x199] = 0;
 		await remote(chars("P.?&28D+70\r"), 1, "71\n");
 		await remote(chars('*ROM\rCHAIN "HELLO"\r'), 6, "Hello from a One ROM");
 		// Swap the ROM while running, keeping the mailbox, then use it.
@@ -141,6 +220,13 @@ async function test(name) {
 			throw new Error("Shift: KEYV was not put back");
 		}
 		await remote([27], 1, "Escape");
+		// Turning it off lets go of Shift
+		post([SHIFT_DOWN, ...chars("*REMOTE OFF\r")]);
+		await m.runFor(2_000_000);
+		if (word(0x228) !== keyv || !m.drainText().includes(OFF)) {
+			throw new Error("Shift: still held after *REMOTE OFF");
+		}
+		await command("*REMOTE ON", 1, [ON]);
 		await remote([SHIFT_DOWN, SHIFT_DOWN, SHIFT_UP, ...chars("VDU15:P.6*7\r")], 1, "42\n");
 		if (word(0x228) !== keyv) {
 			throw new Error("Shift: KEYV was not put back after pressing it twice");
@@ -229,12 +315,12 @@ async function test(name) {
 		}
 		// Whole pages, by way of the files. The places in the mailbox go round, and the
 		// last page checked is different until it is put right.
-		const files = cpu.ramRomOs.slice(base + 0x400, base + BANK);
+		const files = cpu.ramRomOs.slice(base + FILES, base + BANK);
 		const pageAt = (n) => (n * 7 + 1) & 255;
-		for (const [shadow, to, count] of [[0, 0x30, 60], [4, 0x30, 60], [0, 0x20, 1]]) {
+		for (const [shadow, to, count] of [[0, 0x30, PAGES], [4, 0x30, PAGES], [0, 0x20, 1]]) {
 			const pointers = [word(0xf6), word(0xf8)];
 			for (let i = 0; i < count * 256; i++) {
-				cpu.ramRomOs[base + 0x400 + i] = (i + pageAt(i >> 8) + shadow) & 255;
+				cpu.ramRomOs[base + FILES + i] = (i + pageAt(i >> 8) + shadow) & 255;
 			}
 			cpu.ramRomOs[base + 0x193] = shadow;
 			cpu.ramRomOs[base + 0x198] = to;
@@ -281,7 +367,7 @@ async function test(name) {
 				throw new Error("pages: &F6, &F8 or ACCCON was changed");
 			}
 		}
-		cpu.ramRomOs.set(files, base + 0x400);
+		cpu.ramRomOs.set(files, base + FILES);
 		cpu.ramRomOs[base + 0x193] = 0;
 		watching?.remove?.();
 		await remote(chars("P.6*7\r"), 1, "42\n");
@@ -317,6 +403,11 @@ async function test(name) {
 			throw new Error("park: KEYV is wrong after the reset");
 		}
 		await remote(chars("*ROM\r"), 1, "");
+	}
+
+	else {
+		// OS 1.20 can't poll the ROM
+		await command("*REMOTE ON", 1, ["Bad command"]);
 	}
 
 	// LOOP never ends. Record what it puts on zero page and check it counts.
