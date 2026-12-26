@@ -58,6 +58,7 @@ No further tests are added until these are proven on hardware.
 | `tools/check_loop.py` | Checks a capture of the demo ROM's `LOOP` program |
 | `tools/selftest_rfs.mjs` | Runs the demo ROM on emulated machines |
 | `captures/` | Recordings from a real Master: at the BASIC prompt, running `LOOP`, and repeating `*ROMS`. It has MOS 3.53, although the first two are named for MOS 3.50 |
+| `docs/acorn-one-rom-guide.md` | What we know about One ROM on Acorn machines, for new projects. Keep it up to date |
 | `docs/` | Design documents |
 | `HANDOVER.md` | Where the project stands and what comes next |
 | `build.sh` | Builds the ROMs |
