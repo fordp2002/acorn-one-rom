@@ -7,6 +7,9 @@
 //   decode_file FILE [-v] [-w] [START]
 // With --invent it writes a file of CYCLES of random instructions instead.
 //   decode_file --invent FILE CYCLES SEED
+// With --starts it starts at every STEPth byte and counts the starts that went
+// wrong after the decoder was sure of its place.
+//   decode_file --starts FILE STEP
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,7 +48,7 @@ static uint32_t random_number(void)
 // itself says what the CPU would have written: the values it accepts.
 static int invent(const char *name, uint32_t len, uint32_t seed)
 {
-	static const uint8_t start[] = { 0xA9, 0x01, 0x20, 0x00, 0x5A, 0x40, 0x04, 0x41, 0x20, 0x00, 0x5A, 0x41, 0x02, 0x42, 0x20, 0x00, 0x5A, 0x42, 0x02, 0x43, 0x20, 0x00, 0x5A, 0x43, 0x02, 0x44, 0x20, 0x00, 0x5A, 0x44, 0x02, 0x45, 0x20, 0x00, 0x5A, 0x45, 0x02, 0x46, 0x28, 0x5A, 0x5A, 0x30 };
+	static const uint8_t start[] = { 0xA9, 0x01, 0x20, 0x00, 0x5A, 0x40, 0x04, 0x41, 0x20, 0x00, 0x5A, 0x41, 0x02, 0x42, 0x20, 0x00, 0x5A, 0x42, 0x02, 0x43, 0x20, 0x00, 0x5A, 0x43, 0x02, 0x44, 0x20, 0x00, 0x5A, 0x44, 0x02, 0x45, 0x20, 0x00, 0x5A, 0x45, 0x02, 0x46, 0x20, 0x00, 0x5A, 0x46, 0x02, 0x47, 0x20, 0x00, 0x5A, 0x47, 0x02, 0x48, 0x20, 0x00, 0x5A, 0x48, 0x02, 0x49, 0x20, 0x00, 0x5A, 0x49, 0x02, 0x4A, 0x20, 0x00, 0x5A, 0x4A, 0x02, 0x4B, 0x28, 0x5A, 0x5A, 0x30 };
 	Decoder d = { 0 };
 	FILE *f;
 
@@ -137,6 +140,43 @@ static int invent(const char *name, uint32_t len, uint32_t seed)
 	return 0;
 }
 
+static int try_starts(uint32_t len, uint32_t step)
+{
+	// Three interrupts' worth, as they check the most.
+	const uint32_t cycles = 60000;
+	uint32_t starts = 0;
+	uint32_t slips = 0;
+	uint32_t lost = 0;
+	uint32_t slowest = 0;
+
+	for (uint32_t start = 0; start + cycles + DECODE_LOOKAHEAD <= len; start += step)
+	{
+		Decoder d = { 0 };
+		d.ring = data;
+		d.order = order;
+		d.table = decode_table;
+		d.mask = FILE_MAX - 1u;
+		decode_restart(&d, start);
+		while (!d.in_step && (d.pos < start + cycles))
+		{
+			(void)decode_run(&d, start + cycles, 1);
+		}
+		starts++;
+		lost += !d.in_step;
+		if (d.pos - start > slowest)
+		{
+			slowest = d.pos - start;
+		}
+		while ((d.mismatches == 0) && (d.pos < start + cycles))
+		{
+			(void)decode_run(&d, start + cycles, 1000);
+		}
+		slips += (d.mismatches != 0);
+	}
+	printf("starts=%u slips=%u lost=%u slowest=%u\n", starts, slips, lost, slowest);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	Decoder d = { 0 };
@@ -153,6 +193,18 @@ int main(int argc, char **argv)
 	if ((argc == 5) && (strcmp(argv[1], "--invent") == 0))
 	{
 		return invent(argv[2], (uint32_t)atoi(argv[3]), (uint32_t)atoi(argv[4]));
+	}
+	if ((argc == 4) && (strcmp(argv[1], "--starts") == 0) && (atoi(argv[3]) > 0))
+	{
+		f = fopen(argv[2], "rb");
+		if (f == NULL)
+		{
+			fprintf(stderr, "Can't open the file\n");
+			return 2;
+		}
+		len = (uint32_t)fread(data, 1, sizeof(data), f);
+		fclose(f);
+		return try_starts(len, (uint32_t)atoi(argv[3]));
 	}
 	for (int i = 2; i < argc; i++)
 	{

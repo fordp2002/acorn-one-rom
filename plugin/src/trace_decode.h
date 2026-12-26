@@ -77,6 +77,9 @@ struct Decoder
 	uint32_t checks;
 	uint32_t mismatches;
 	uint32_t unsure_cycles;
+
+	// It has found its place once, and forgotten what it learned before that.
+	uint32_t settled;
 };
 
 // Start again at pos, knowing nothing. The counts are kept.

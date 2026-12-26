@@ -258,6 +258,14 @@ def decode_recordings(folder, bus):
 		expect(status == 0 and got["instructions"] == instructions and got["interrupts"] == interrupts, name, str(got))
 
 
+def decode_starts(folder, bus):
+	"""Wherever it starts, once it is sure of its place it must be right."""
+	for name, step in ((PROMPT, 11), (ROMS_BIN, 7), (LOOP_BIN, 101)):
+		p = subprocess.run([DECODE, "--starts", name, str(step)], capture_output=True, text=True, timeout=100)
+		got = dict(part.split("=") for part in p.stdout.split())
+		expect(p.returncode == 0 and got["slips"] == "0" and got["lost"] == "0", "%s: %s" % (os.path.basename(name), p.stdout.strip()))
+
+
 def vdu_bus(text, at=0x3000):
 	"""The bus while a loop prints text: LDA #c, JSR &FFEE for each, then JMP back."""
 	bus = b""
@@ -296,7 +304,7 @@ def vdu(folder, bus):
 		expect(p.returncode == 0 and b"VDU bytes" in err, "stopping with Ctrl-C", err.decode())
 
 
-CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc, decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, vdu]
+CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc, decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, vdu]
 
 
 def main() -> int:

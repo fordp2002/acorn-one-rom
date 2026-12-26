@@ -193,21 +193,27 @@ static INLINE uint32_t bus(const Decoder *d, uint32_t i)
 	return d->order[d->ring[(d->pos + i) & d->mask]];
 }
 
-static INLINE void forget(Decoder *d)
+static INLINE void forget_registers(Decoder *d)
 {
 	d->a = DECODE_UNKNOWN;
 	d->x = DECODE_UNKNOWN;
 	d->y = DECODE_UNKNOWN;
 	d->s = DECODE_UNKNOWN;
-	d->pc = DECODE_UNKNOWN;
 	d->n = DECODE_UNKNOWN;
 	d->v = DECODE_UNKNOWN;
 	d->d = DECODE_UNKNOWN;
 	d->i = DECODE_UNKNOWN;
 	d->z = DECODE_UNKNOWN;
 	d->c = DECODE_UNKNOWN;
+}
+
+static INLINE void forget(Decoder *d)
+{
+	forget_registers(d);
+	d->pc = DECODE_UNKNOWN;
 	d->evidence = 0;
 	d->in_step = 0;
+	d->settled = 0;
 	d->unsure = 0;
 	d->phase_known = 0;
 }
@@ -238,7 +244,18 @@ static INLINE void passed(Decoder *d, uint32_t worth)
 	if (!d->in_step && (d->pc >= 0))
 	{
 		d->evidence += worth;
-		d->in_step = (d->evidence >= IN_STEP);
+		if (d->evidence >= IN_STEP)
+		{
+			d->in_step = d->settled;
+			if (!d->settled)
+			{
+				// It may have learned wrong values while it was out of step, and
+				// not come to check them for a long time. Prove it again without.
+				forget_registers(d);
+				d->evidence = 0;
+				d->settled = 1;
+			}
+		}
 	}
 }
 
