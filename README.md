@@ -15,7 +15,9 @@ Tools for using [One ROM](https://github.com/piersfinlayson/one-rom), Piers Finl
 | Record and decode what a Master's 6502 does | Works on a real Master. Recording from a reset is tested in an emulator only |
 | Test ROM to diagnose a broken Model B | Tested on made-up captures only |
 
-**Start with [the guide](docs/acorn-one-rom-guide.md).** It has the hardware facts, how each part works and what went wrong on the way. This page describes the tools.
+**To use it, start with [the user guide](docs/user-guide.md):** setting up, wiring, and finding a bug in a program on a Master.
+
+**To build on it, see [the project guide](docs/acorn-one-rom-guide.md).** It has the hardware facts, how each part works and what went wrong on the way. This page describes the tools.
 
 **Take care with a real machine.** Reprogramming a One ROM that a running computer is using crashes it, unless the computer is waiting in RAM. The guide's section 10 has the rules.
 
@@ -90,6 +92,8 @@ No further tests are added until these are proven on hardware.
 | `tools/make_rfs_demo.py` | Makes the demo ROM |
 | `tools/check_loop.py` | Checks a capture of the demo ROM's `LOOP` program |
 | `tools/selftest_rfs.mjs` | Runs the demo ROM on emulated machines |
+| `docs/user-guide.md` | How to set it up and use it on a Master |
+| `examples/BUG` | The BASIC program with a bug that the user guide finds |
 | `docs/acorn-one-rom-guide.md` | What we know about One ROM on Acorn machines, for new projects. Keep it up to date |
 | `build.sh` | Builds the ROMs |
 

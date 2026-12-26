@@ -1,0 +1,15 @@
+NEW
+10 REM Something changes the 42 at &80
+20 DIM C% 100
+30 P%=C%
+40 [OPT 0
+50 .clear LDA #0:LDX #16
+60 .loop STA &70,X:DEX:BPL loop
+70 RTS
+80 ]
+90 ?&80=42
+100 PRINT "&80 holds ";?&80
+110 PRINT "clear is at &";~clear
+120 T%=TIME:REPEAT UNTIL TIME>T%+500
+130 CALL clear
+140 PRINT "Now it holds ";?&80

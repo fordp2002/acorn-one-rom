@@ -320,6 +320,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 26 December 2026 | [User guide](user-guide.md), with every example run on a Master. `*EXEC` from a ROM proven |
 | 26 December 2026 | A trigger can keep a copy of the Master's RAM |
 | 26 December 2026 | Triggers count, follow a sequence, take names and see the stack. The live decoder runs wholly from RAM |
 | 26 December 2026 | One command to put a ROM in a MegaROM bank, proven |
