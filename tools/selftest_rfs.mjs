@@ -196,6 +196,37 @@ async function test(name) {
 				throw new Error(`peek with shadow ${shadow}: ${loaded}, ACCCON ${cpu.acccon} was ${acccon}`);
 			}
 		}
+		// Write, to both kinds of memory and across a page, and only once.
+		for (const [shadow, at, count] of [[0, 0x2ff0, 255], [4, 0x5ff0, 100], [0, 0x5ff0, 1]]) {
+			const pointer = word(0xf6);
+			cpu.writeAcccon(acccon | shadow);
+			m.writebyte(at + count, 0x77);
+			cpu.writeAcccon(acccon);
+			for (let i = 0; i < 256; i++) {
+				cpu.ramRomOs[base + 0x300 + i] = (i * 13 + at + shadow) & 255;
+			}
+			cpu.ramRomOs.set([shadow, count, at & 255, at >> 8], base + 0x193);
+			post([0xfa]);
+			await m.runFor(100_000);
+			cpu.writeAcccon(acccon | shadow);
+			for (let i = 0; i < count; i++) {
+				if (m.readbyte(at + i) !== ((i * 13 + at + shadow) & 255)) {
+					throw new Error(`write at ${(at + i).toString(16)}, shadow ${shadow}`);
+				}
+			}
+			if (m.readbyte(at + count) !== 0x77) {
+				throw new Error("write: it went on too far");
+			}
+			m.writebyte(at, 0x99);
+			await m.runFor(100_000);
+			if (m.readbyte(at) !== 0x99) {
+				throw new Error("write: done more than once");
+			}
+			cpu.writeAcccon(acccon);
+			if (word(0xf6) !== pointer) {
+				throw new Error("write: &F6 was changed");
+			}
+		}
 		cpu.ramRomOs[base + 0x193] = 0;
 		watching?.remove?.();
 		await remote(chars("P.6*7\r"), 1, "42\n");

@@ -15,6 +15,7 @@
 \ into the mailbox below, in the One ROM's copy of this ROM. The MOS polls this
 \ ROM 100 times a second, and each time it takes one byte from the mailbox:
 \   0        ignored
+\   &FA      write write_count bytes from write_data to memory, once
 \   &FB      let go of Shift
 \   &FC      hold Shift down, as the MOS sees it when it stops at a full page
 \   &FD      park: wait in RAM until this ROM has gone and come back, then reset.
@@ -47,7 +48,8 @@ STACK_TOP	= &0200
 OSBYTE	= &FFF4
 
 MAILBOX_SIZE	= 128			\ a power of 2
-KEYS_FIRST		= &FB			\ this and above aren't typed
+KEYS_FIRST		= &FA			\ this and above aren't typed
+KEYS_WRITE		= &FA
 KEYS_SHIFT_UP	= &FB
 KEYS_SHIFT_DOWN	= &FC
 KEYS_PARK		= &FD
@@ -185,7 +187,13 @@ ORG &8000
 	BCS reset_host
 	CMP #KEYS_PARK
 	BEQ jump_park
+	CMP #KEYS_WRITE
+	BEQ jump_write
 	JSR shift
+	JMP taken
+
+.jump_write
+	JSR write
 	JMP taken
 
 .jump_park
@@ -210,7 +218,7 @@ SKIPTO &8100
 .mailbox_end				\ place after the last byte the PC has put in
 	EQUB 0
 .signature
-	EQUS "ONEROM REMOTE 4"
+	EQUS "ONEROM REMOTE 5"
 
 .peek_count					\ write this last
 	EQUB 0
@@ -218,8 +226,14 @@ SKIPTO &8100
 .peek_address
 	EQUW 0
 
-.peek_shadow				\ SHADOW to read the shadow memory, or 0
+.peek_shadow				\ SHADOW to read or write the shadow memory, or 0
 	EQUB 0
+
+.write_count
+	EQUB 0
+
+.write_address
+	EQUW 0
 
 \ X = how many, read only once: if the PC could change it on the way, this might
 \ go on into the I/O. onerom_remote.py knows what the loop puts on the bus.
@@ -251,7 +265,42 @@ SKIPTO &8100
 	STA ROMPTR
 	RTS
 
+\ The count is read only once here too.
+.write
+	LDX write_count
+	BEQ written
+	LDA ROMPTR
+	PHA
+	LDA ROMPTR + 1
+	PHA
+	LDA write_address
+	STA ROMPTR
+	LDA write_address + 1
+	STA ROMPTR + 1
+	LDA ACCCON
+	PHA
+	ORA peek_shadow
+	STA ACCCON
+	LDY #0
+
+.write_byte
+	LDA write_data, Y
+	STA (ROMPTR), Y
+	INY
+	DEX
+	BNE write_byte
+	PLA
+	STA ACCCON
+	PLA
+	STA ROMPTR + 1
+	PLA
+	STA ROMPTR
+
+.written
+	RTS
+
 ASSERT peek_count = &8190
+ASSERT write_count = &8194
 ASSERT HI(peek_byte) = HI(P%)
 
 \ A = KEYS_SHIFT_DOWN or KEYS_SHIFT_UP. Interrupts are off.
@@ -350,6 +399,12 @@ ASSERT HI(peek_byte) = HI(P%)
 .park_end
 
 PARK = STACK_TOP - (park_end - park_code)
+
+ASSERT P% <= &8300
+SKIPTO &8300
+
+.write_data
+	SKIP 256
 
 .files
 

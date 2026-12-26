@@ -15,6 +15,9 @@ Control a Master over USB, through a One ROM serving an RFS ROM.
   onerom_remote.py power-on           reset, as at power-on: BASIC programs are lost
   onerom_remote.py read ADDRESS [LENGTH]
                                       show the BBC's memory. Both are in hex
+  onerom_remote.py write ADDRESS BYTE ...
+                                      write to the BBC's memory. All are in hex
+  onerom_remote.py load FILE ADDRESS  put a file in the BBC's memory
   onerom_remote.py screen             show the text on the BBC's screen, in mode 7
   onerom_remote.py files FILE.rom     swap in another ROM from rfs_rom.py, until
                                       the One ROM next restarts
@@ -49,11 +52,12 @@ MAILBOX, MAILBOX_SIZE = 0x100, 128
 END = 0x180
 SIGNATURE = b"ONEROM REMOTE "
 # After it comes the version, a digit. 2 has Shift and parking, 3 reads memory,
-# 4 shadow memory too.
-OLDEST, READS_MEMORY, READS_SHADOW = 2, 3, 4
+# 4 shadow memory too, 5 writes memory.
+OLDEST, READS_MEMORY, READS_SHADOW, WRITES_MEMORY = 2, 3, 4, 5
 PEEK_COUNT, PEEK_ADDRESS, PEEK_SHADOW = 0x190, 0x191, 0x193
+WRITE_COUNT, WRITE_DATA = 0x194, 0x300
 PEEK_MAX = 255
-SHIFT_UP, SHIFT_DOWN, PARK, BREAK, POWER_ON = 0xFB, 0xFC, 0xFD, 0xFE, 0xFF
+WRITE, SHIFT_UP, SHIFT_DOWN, PARK, BREAK, POWER_ON = 0xFA, 0xFB, 0xFC, 0xFD, 0xFE, 0xFF
 ESCAPE = 27
 CHUNK = 64
 
@@ -229,6 +233,34 @@ def read_memory(link, address: int, length: int, shadow: bool = False) -> bytes:
 		if shadow:
 			poke(PEEK_SHADOW, b"\0")
 	return data
+
+
+# What the MOS or this ROM is using while the ROM writes.
+KEEP_OFF = ((0xF4, 0x100, "&F4 to &FF is in use by the MOS"), (0x100, 0x200, "&100 to &1FF is the stack"), (0xDF0, 0xE00, "&DF0 to &DFF belongs to the ROMs"))
+
+
+def write_memory(link, address: int, data: bytes, shadow: bool = False):
+	"""Write to the BBC's memory, once, and read it back."""
+	end = address + len(data)
+	if address < 0 or not data or end > 0x8000:
+		raise RemoteError("only &0000 to &7FFF can be written")
+	for first, last, why in KEEP_OFF:
+		if address < last and end > first:
+			raise RemoteError("nothing was written: %s" % why)
+	mailbox_end(WRITES_MEMORY)
+	try:
+		poke(PEEK_SHADOW, b"\x04" if shadow else b"\0")
+		for i in range(0, len(data), PEEK_MAX):
+			part = data[i:i + PEEK_MAX]
+			poke(WRITE_DATA, part)
+			poke(WRITE_COUNT, bytes((len(part), (address + i) & 255, (address + i) >> 8)))
+			send(bytes([WRITE]), 5, link)
+	finally:
+		poke(PEEK_SHADOW, b"\0")
+	now = read_memory(link, address, len(data), shadow)
+	wrong = [i for i in range(len(data)) if now[i] != data[i]]
+	if wrong:
+		raise RemoteError("%d bytes read back differently, the first at &%04X. The BBC may be using that memory" % (len(wrong), address + wrong[0]))
 
 
 # The MOS stores these differently, to suit the teletext chip.
@@ -521,6 +553,12 @@ def main() -> int:
 	reading = sub.add_parser("read", help="show the BBC's memory")
 	reading.add_argument("address", type=hex_number, help="in hex")
 	reading.add_argument("length", type=hex_number, nargs="?", default=1, help="in hex (default 1)")
+	writing = sub.add_parser("write", help="write to the BBC's memory")
+	writing.add_argument("address", type=hex_number, help="in hex")
+	writing.add_argument("byte", type=hex_number, nargs="+", help="in hex")
+	loading = sub.add_parser("load", help="put a file in the BBC's memory")
+	loading.add_argument("file")
+	loading.add_argument("address", type=hex_number, help="in hex")
 	sub.add_parser("screen", help="show the text on a mode 7 screen")
 	sub.add_parser("files", help="swap in another RFS ROM").add_argument("rom")
 	sub.add_parser("program", help="program the One ROM with the BBC parked").add_argument("firmware")
@@ -544,6 +582,16 @@ def main() -> int:
 				show.finish()
 		elif args.command == "read":
 			dump(args.address, read_memory(need_trace(), args.address, args.length))
+		elif args.command in ("write", "load"):
+			if args.command == "load":
+				with open(args.file, "rb") as f:
+					data = f.read()
+			elif max(args.byte) > 255 or min(args.byte) < 0:
+				raise RemoteError("a byte is 00 to FF")
+			else:
+				data = bytes(args.byte)
+			write_memory(need_trace(), args.address, data)
+			print("Wrote %d bytes at &%04X, and they read back right" % (len(data), args.address))
 		elif args.command == "screen":
 			lines = screen(need_trace())
 			print("+%s+" % ("-" * 40))

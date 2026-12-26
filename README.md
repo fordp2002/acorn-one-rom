@@ -90,6 +90,8 @@ tools/onerom_remote.py type 'CHAIN "HELLO"'
 tools/onerom_remote.py run '*ROMS'         # type it and show the reply
 tools/onerom_remote.py shift               # show the next page of paged output
 tools/onerom_remote.py read 2FF0 30        # show &30 bytes of the BBC's memory from &2FF0
+tools/onerom_remote.py write 2FFE 11 22    # write bytes to the BBC's memory
+tools/onerom_remote.py load FILE 3000      # put a file in the BBC's memory
 tools/onerom_remote.py screen              # show the text on the BBC's screen, in mode 7
 tools/onerom_remote.py escape
 tools/onerom_remote.py break               # as the Break key; power-on is the harsher kind
@@ -106,6 +108,8 @@ The PC writes to a mailbox in the One ROM's copy of the ROM, and the MOS polls t
 `read` works while a program runs, at about 700 bytes a second. The ROM reads the bytes on each poll, and the PC takes them from the bus, with their addresses to check them by. It refuses &FC00 to &FEFF, where reading can change the hardware, and &8000 to &BFFF, where it would only see its own ROM. 7 KB of the MOS read this way from a real Master was right in every byte.
 
 `screen` shows what is on a mode 7 screen now, whoever put it there, and works while the Master is waiting for Shift. Graphics and the other modes aren't shown yet.
+
+`write` and `load` change &0000 to &7FFF only, and read it back. They refuse the stack and the bytes the MOS and this ROM are using. Each write is done once. 1 KB takes 5.6 seconds. To run a BASIC program put at `PAGE` this way, type `OLD` first.
 
 `program` first parks the Master in a loop in its own RAM. Without that, the MOS goes on polling a ROM that isn't there and runs whatever it finds. When the new ROM is back the Master is reset. On a real Master it took 13 seconds, with nobody touching the machine (26 December 2026). The new image must also hold a ROM from `rfs_rom.py`, or the Master stays parked until Ctrl-Break.
 
