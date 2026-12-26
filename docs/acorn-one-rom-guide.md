@@ -22,7 +22,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Read a Master's whole MegaROM over USB | Proven, 44 s, every byte right | `tools/read_megarom.py` |
 | Program the MegaROM's One ROM with the Master on, with no reset | Proven once | `tools/program_megarom.py` |
 | Change a MegaROM bank from the PC, with the Master running | Proven, 4 s | Section 4 |
-| Change a MegaROM bank from the Master itself | **Doesn't work** with stock One ROM: it can't see the Master's reads | Section 4 |
+| Change a MegaROM bank from the Master itself | Proven, under 10 s, on MOS 3.53. Needs the changed Host Control: the stock one can't see the Master's reads | `rom/mega_put.6502`, section 4 |
 | Use a new ROM without any Break | Proven, on MOS 3.53 | Section 5 |
 | Load files from a ROM, with no disc | Proven on a Master; emulated on a Model B | `tools/rfs_rom.py` |
 | Type, press Shift, Escape or Break, and read the replies, over USB | Proven on a Master; can't work on OS 1.20 | `tools/onerom_remote.py` |
@@ -122,17 +122,17 @@ tools/onerom_remote.py run '?(&2A1+13)=TYPE'       # TYPE is the byte at offset 
 
 One ROM's Host Control plugin follows the [ROM Bus Control Protocol](https://github.com/piersfinlayson/rom-bus-control-protocol) (RBCP): the host sends a byte by reading an address whose low 8 bits are that byte, and reads replies from the ROM.
 
-**It can't work in the Master 128's MegaROM socket as it stands.** The plugin records one address each time the chip select becomes active, and there it never becomes inactive. Long after it started, with the Master in use, the plugin's ring of captured addresses held a single entry. The protocol itself assumes a select that marks each access.
+**The stock plugin can't work in the Master 128's MegaROM socket.** The plugin records one address each time the chip select becomes active, and there it never becomes inactive. Long after it started, with the Master in use, the plugin's ring of captured addresses held a single entry. The protocol itself assumes a select that marks each access.
 
 What could make it work:
 
-- **Use A16 (pin 22) as the select. Hearing the Master this way is proven.** The MegaROM has no output enable; A16 has that pin. The Master uses the same line, AA16, as the output enable of its ordinary ROM sockets. While a program ran only from RAM, using zero page, the stack and &3055, &5055 and &7055, A16 was high in all 49 samples. With reads of bank 10 added, it was low in 7 of 48, about the share of cycles that were those reads. So for a program in RAM, A16 seems to go low just for reads of the MOS and banks 9 to 11, whose offsets have A16 = 0. Commands would have to go through bank 10 or 11; the bank being replaced can be another. **A changed Host Control that watches A16 is in `host_control_master/`.** It leaves One ROM's firmware alone. On a bus wired like the Master's the stock plugin fails One ROM's own tests and the changed one passes them. On the real Master, `host_control_master/listening_test.py` read banks 9, 10 and 11 and the MOS from RAM, with interrupts off, 131,072 times a round. In both full runs, all 12 rounds, the last 64 addresses captured were exactly the last 64 read, and each round began at the same place in the ring, so nothing was missed or doubled (errors adding up to a multiple of 64 wouldn't show). Writing to &FE30 to select a bank wasn't captured. Replies work too: see `mega_put` below. So does writing a ROM to the spare slot. The switch to it is still emulated only.
+- **Use A16 (pin 22) as the select. This is what we do, and it works.** The MegaROM has no output enable; A16 has that pin. The Master uses the same line, AA16, as the output enable of its ordinary ROM sockets. While a program ran only from RAM, using zero page, the stack and &3055, &5055 and &7055, A16 was high in all 49 samples. With reads of bank 10 added, it was low in 7 of 48, about the share of cycles that were those reads. So for a program in RAM, A16 seems to go low just for reads of the MOS and banks 9 to 11, whose offsets have A16 = 0. Commands would have to go through bank 10 or 11; the bank being replaced can be another. **A changed Host Control that watches A16 is in `host_control_master/`.** It leaves One ROM's firmware alone. On a bus wired like the Master's the stock plugin fails One ROM's own tests and the changed one passes them. On the real Master, `host_control_master/listening_test.py` read banks 9, 10 and 11 and the MOS from RAM, with interrupts off, 131,072 times a round. In both full runs, all 12 rounds, the last 64 addresses captured were exactly the last 64 read, and each round began at the same place in the ring, so nothing was missed or doubled (errors adding up to a multiple of 64 wouldn't show). Writing to &FE30 to select a bank wasn't captured. Replies work too: see `mega_put` below. So does a whole change of ROM.
 - Not tried: One ROM could treat one page of the ROM as its select, capturing an address when the bus moves into that page. In the one case measured, reads of RAM put bank 12's address on the top lines and not bank 13's, so RAM reads may not disturb a page in bank 13. This needs a change to One ROM or a plugin of our own.
 - A lead to pin 20 doesn't look simple, as the signal that says "the CPU is reading the MegaROM" stays inside IC20.
 
 It should work in an ordinary ROM socket, whose selects are normal, but that hasn't been tried either.
 
-`rom/mega_put.6502` is a complete RBCP program for changing a bank. **Asking is proven on the real Master:** with `?&70=0` the One ROM replied that it has 2 slots, is serving slot 0, and that it holds a 231024. Comparing the whole live MegaROM before and after, only 12 bytes were different, all in the reply area at &BEF8 in ROM 11. **The rehearsal is proven too:** the Master wrote the 16 KB Hello ROM into bank 13 of the spare slot in under 10 seconds. Read over USB, all 128 KB of that slot was right, and the live MegaROM had changed only in the reply area. The live decoder reported mismatches while it ran, so `onerom_remote.py run` said it had lost track. Why isn't known: go by ?&71. The switch is emulated only. It passes on MOS 3.20, 3.50 and 3.53 with a stand-in that sees just what A16 shows. An earlier version, which talked through the bank being replaced, said "no answer from the One ROM" on the real Master, and does the same with that stand-in.
+`rom/mega_put.6502` is a complete RBCP program for changing a bank. **Asking is proven on the real Master:** with `?&70=0` the One ROM replied that it has 2 slots, is serving slot 0, and that it holds a 231024. Comparing the whole live MegaROM before and after, only 12 bytes were different, all in the reply area at &BEF8 in ROM 11. **The rehearsal is proven too:** the Master wrote the 16 KB Hello ROM into bank 13 of the spare slot in under 10 seconds. Read over USB, all 128 KB of that slot was right, and the live MegaROM had changed only in the reply area. The live decoder reported mismatches while it ran, so `onerom_remote.py run` said it had lost track. Why isn't known: go by ?&71. **The switch is proven:** with `?&70=13` the Master did it all in under 10 seconds and went on running from the new slot. The whole live MegaROM was right, and `*MEGA` worked with no Break. All of this was on MOS 3.53. 3.20 and 3.50 are emulated only. It passes on MOS 3.20, 3.50 and 3.53 with a stand-in that sees just what A16 shows. An earlier version, which talked through the bank being replaced, said "no answer from the One ROM" on the real Master, and does the same with that stand-in.
 
 - **Try it in steps.** `?&70=0` only asks the One ROM what it is serving, the bank + 128 does everything but the switch, and the bank alone does it all.
 - **Commands and replies go through a ROM whose offset has A16 low and whose end is unused.** That is ROM 11 (Edit) from &BED8 on MOS 3.50 and 3.53. On 3.20 Edit fills its bank, but ROM 9 (DFS) is unused from &B8D7. The program looks for the space.
@@ -269,7 +269,7 @@ Take these, with their tests:
 | --- | --- |
 | Files and remote control | `rom/rfs_header.6502`, `tools/rfs_rom.py`, `tools/onerom_remote.py`, `tools/onerom_trace.py`, `tools/vdu_text.py`, `tools/selftest_rfs.mjs` |
 | The MegaROM | `rom/megarom_reader.6502`, `rom/mega_wait.6502`, `rom/mega_put.6502`, `rom/hello_rom.6502`, `tools/read_megarom.py`, `tools/program_megarom.py`, `tools/selftest_mega*.mjs` |
-| Changing ROMs from the Master | `host_control_master/`. A real Master can write a ROM to the spare slot; the switch to it is emulated only |
+| Changing ROMs from the Master | `host_control_master/`. Works on a real Master |
 | Tracing | `plugin/`, and `decode6502` from 6502Decoder |
 | Building | `build.sh` |
 
@@ -281,7 +281,7 @@ Take these, with their tests:
 
 ## 12. Open questions
 
-- One ROM hears the Master in the MegaROM socket by watching A16. Can the Master switch to a ROM it has written that way? Why does the live decoder report mismatches while `mega_put` writes a ROM? Does Host Control work in the Master's ordinary ROM sockets?
+- One ROM hears the Master in the MegaROM socket by watching A16. Why does the live decoder report mismatches while `mega_put` writes a ROM? Does Host Control work in the Master's ordinary ROM sockets?
 - Does recording from a reset work on hardware, and can the RESET lead rescue a crashed Master?
 - Which MOS versions keep code in VIEW's bank?
 - Can several operating systems be stored and chosen from the Master, with a way back if one won't start?
@@ -292,6 +292,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 26 December 2026 | The Master changed a ROM in its own MegaROM, and used it without a Break |
 | 26 December 2026 | The Master wrote a ROM to the One ROM's spare slot, without switching to it |
 | 26 December 2026 | Moved to a repository of its own |
 | 26 December 2026 | The One ROM answers a command from the real Master |

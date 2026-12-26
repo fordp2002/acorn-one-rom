@@ -11,7 +11,7 @@ Tools for using [One ROM](https://github.com/piersfinlayson/one-rom), Piers Finl
 | Read a Master's 128 KB system ROM, the MegaROM | Works on a real Master |
 | Program the One ROM that serves the MegaROM, with the Master on | Works on a real Master |
 | Change one ROM in the MegaROM from the PC, and use it without a Break | Works on a real Master |
-| Change one ROM in the MegaROM from the Master itself | A real Master can write the ROM to the One ROM's spare slot. The switch to it has only been tested in an emulator |
+| Change one ROM in the MegaROM from the Master itself | Works on a real Master with MOS 3.53. 3.20 and 3.50 are tested in an emulator only |
 | Record and decode what a Master's 6502 does | Works on a real Master. Recording from a reset is tested in an emulator only |
 | Test ROM to diagnose a broken Model B | Tested on made-up captures only |
 
@@ -83,7 +83,7 @@ No further tests are added until these are proven on hardware.
 | `rom/mega_put.6502` | Puts a ROM in a bank of a One ROM's MegaROM, from the Master, using its Host Control plugin |
 | `rom/hello_rom.6502` | A small sideways ROM to try that with: `*MEGA` |
 | `tools/selftest_mega_put.mjs` | Tests both on an emulated Master |
-| `host_control_master/` | One ROM's Host Control changed for the MegaROM socket. A real Master can write a ROM through it; the switch is tested on a PC only |
+| `host_control_master/` | One ROM's Host Control changed for the MegaROM socket. A real Master has changed a ROM with it |
 | `tools/make_rfs_demo.py` | Makes the demo ROM |
 | `tools/check_loop.py` | Checks a capture of the demo ROM's `LOOP` program |
 | `tools/selftest_rfs.mjs` | Runs the demo ROM on emulated machines |
@@ -185,7 +185,7 @@ tools/program_megarom.py IMAGE.rom --firmware NEW.bin
 
 **From the PC** this works: write the bank over USB, then put the ROM's type in the MOS's table. See section 4 of `docs/acorn-one-rom-guide.md`.
 
-**From the Master, asking the One ROM and rehearsing work on the real machine. The switch has only been tested in an emulator.** The program below needs the changed Host Control plugin in `host_control_master/`, which has heard every read of a real Master. One ROM's stock plugin can't: it counts chip select pulses, and the Master wires the MegaROM's select to 0V.
+**From the Master** this works too, proven with MOS 3.53. The program below needs the changed Host Control plugin in `host_control_master/`, which has heard every read of a real Master. One ROM's stock plugin can't: it counts chip select pulses, and the Master wires the MegaROM's select to 0V.
 
 `rom/mega_put.bin` loads at &2000 and the new 16 KB ROM at &3000:
 
