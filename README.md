@@ -101,7 +101,7 @@ The PC writes to a mailbox in the One ROM's copy of the ROM, and the MOS polls t
 
 `run` and `type` send nothing unless the Master is waiting for input. `state` tells these apart from the bus: waiting for input, waiting for Shift, busy, parked, or not polling the ROM.
 
-`program` first parks the Master in a loop in its own RAM. Without that, the MOS goes on polling a ROM that isn't there and runs whatever it finds. When the new ROM is back the Master is reset. Parking works on emulated Masters, but `program` as a whole has not been tried on a real one yet. The new image must also hold a ROM from `rfs_rom.py`, or the Master stays parked until Ctrl-Break.
+`program` first parks the Master in a loop in its own RAM. Without that, the MOS goes on polling a ROM that isn't there and runs whatever it finds. When the new ROM is back the Master is reset. On a real Master it took 13 seconds, with nobody touching the machine (26 December 2026). The new image must also hold a ROM from `rfs_rom.py`, or the Master stays parked until Ctrl-Break.
 
 It needs the MOS's interrupts, so it can't recover a crashed machine; that needs the RESET lead. OS 1.20 has no such polling, so it doesn't work on a Model B. Proven on a real Master with MOS 3.50 (26 December 2026): typing, Escape, both resets, and loading a file after swapping the ROM with no Break. Just after a reset the BBC can take over 10 seconds to start reading its keyboard; what was sent waits for it.
 
