@@ -15,6 +15,7 @@ Control a Master over USB, through a One ROM serving an RFS ROM.
   onerom_remote.py power-on           reset, as at power-on: BASIC programs are lost
   onerom_remote.py read ADDRESS [LENGTH]
                                       show the BBC's memory. Both are in hex
+  onerom_remote.py screen             show the text on the BBC's screen, in mode 7
   onerom_remote.py files FILE.rom     swap in another ROM from rfs_rom.py, until
                                       the One ROM next restarts
   onerom_remote.py program FILE.bin   program the One ROM. The BBC waits in RAM
@@ -47,9 +48,10 @@ ROM_SIZE = 16384
 MAILBOX, MAILBOX_SIZE = 0x100, 128
 END = 0x180
 SIGNATURE = b"ONEROM REMOTE "
-# After it comes the version, a digit. 2 has Shift and parking, 3 reads memory.
-OLDEST, READS_MEMORY = 2, 3
-PEEK_COUNT, PEEK_ADDRESS = 0x190, 0x191
+# After it comes the version, a digit. 2 has Shift and parking, 3 reads memory,
+# 4 shadow memory too.
+OLDEST, READS_MEMORY, READS_SHADOW = 2, 3, 4
+PEEK_COUNT, PEEK_ADDRESS, PEEK_SHADOW = 0x190, 0x191, 0x193
 PEEK_MAX = 255
 SHIFT_UP, SHIFT_DOWN, PARK, BREAK, POWER_ON = 0xFB, 0xFC, 0xFD, 0xFE, 0xFF
 ESCAPE = 27
@@ -193,8 +195,9 @@ def find_peek(bus: bytes, address: int, count: int):
 	return None
 
 
-def read_memory(link, address: int, length: int) -> bytes:
-	"""Read the BBC's memory, as the ROM sees it, while it carries on."""
+def read_memory(link, address: int, length: int, shadow: bool = False) -> bytes:
+	"""Read the BBC's memory, as the ROM sees it, while it carries on. With shadow,
+	&3000 to &7FFF is the shadow memory."""
 	end = address + length
 	if address < 0 or length < 1 or end > 0x10000:
 		raise RemoteError("that isn't in the BBC's 64 KB")
@@ -202,9 +205,12 @@ def read_memory(link, address: int, length: int) -> bytes:
 		raise RemoteError("&8000 to &BFFF would only be this ROM")
 	if address < 0xFF00 and end > 0xFC00:
 		raise RemoteError("&FC00 to &FEFF is input and output, where reading can change things")
-	mailbox_end(READS_MEMORY)
+	mailbox_end(READS_SHADOW if shadow else READS_MEMORY)
 	data = b""
 	try:
+		if shadow:
+			poke(PEEK_COUNT, b"\0")
+			poke(PEEK_SHADOW, b"\x04")
 		while len(data) < length:
 			at = address + len(data)
 			count = min(PEEK_MAX, length - len(data))
@@ -220,7 +226,26 @@ def read_memory(link, address: int, length: int) -> bytes:
 			data += part
 	finally:
 		poke(PEEK_COUNT, b"\0")
+		if shadow:
+			poke(PEEK_SHADOW, b"\0")
 	return data
+
+
+# The MOS stores these differently, to suit the teletext chip.
+MODE_7 = str.maketrans("#_`", "\u00a3#_")
+
+
+def screen(link) -> list:
+	"""The 25 lines of text on a mode 7 screen."""
+	mode = read_memory(link, 0x355, 1)[0]
+	if mode != 7:
+		raise RemoteError("the BBC is in mode %d, and only mode 7 can be shown" % mode)
+	start = int.from_bytes(read_memory(link, 0x350, 2), "little")
+	shadow = bool(read_memory(link, 0xD0, 1)[0] & 0x10)
+	memory = read_memory(link, 0x7C00, 0x400, shadow)
+	# Scrolling moves the start on, and the screen wraps round within its 1 KB.
+	text = bytes(memory[(start + i) & 0x3FF] & 0x7F for i in range(1000))
+	return ["".join(chr(c) if 32 <= c < 127 else " " for c in text[i:i + 40]).translate(MODE_7).rstrip() for i in range(0, 1000, 40)]
 
 
 def dump(address: int, data: bytes):
@@ -496,6 +521,7 @@ def main() -> int:
 	reading = sub.add_parser("read", help="show the BBC's memory")
 	reading.add_argument("address", type=hex_number, help="in hex")
 	reading.add_argument("length", type=hex_number, nargs="?", default=1, help="in hex (default 1)")
+	sub.add_parser("screen", help="show the text on a mode 7 screen")
 	sub.add_parser("files", help="swap in another RFS ROM").add_argument("rom")
 	sub.add_parser("program", help="program the One ROM with the BBC parked").add_argument("firmware")
 	args = ap.parse_args()
@@ -518,6 +544,12 @@ def main() -> int:
 				show.finish()
 		elif args.command == "read":
 			dump(args.address, read_memory(need_trace(), args.address, args.length))
+		elif args.command == "screen":
+			lines = screen(need_trace())
+			print("+%s+" % ("-" * 40))
+			for line in lines:
+				print("|%-40s|" % line)
+			print("+%s+" % ("-" * 40))
 		elif args.command == "files":
 			files(args.rom)
 		elif args.command == "state":

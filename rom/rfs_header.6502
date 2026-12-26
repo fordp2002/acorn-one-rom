@@ -36,6 +36,8 @@ ROMPTR	= &F6				\ address of the next byte to read
 
 TAKEN	= &0DF0			\ + ROM number: place of the next mailbox byte to take
 SYSTEM_VIA_IER	= &FE4E
+ACCCON		= &FE34
+SHADOW		= &04				\ in ACCCON: &3000-&7FFF is the shadow memory
 RESET_VECTOR	= &FFFC
 KEYV		= &0228
 KEYV_EXTENDED	= &FF3C			\ where KEYV points when a ROM has it
@@ -208,13 +210,16 @@ SKIPTO &8100
 .mailbox_end				\ place after the last byte the PC has put in
 	EQUB 0
 .signature
-	EQUS "ONEROM REMOTE 3"
+	EQUS "ONEROM REMOTE 4"
 
 .peek_count					\ write this last
 	EQUB 0
 
 .peek_address
 	EQUW 0
+
+.peek_shadow				\ SHADOW to read the shadow memory, or 0
+	EQUB 0
 
 \ X = how many, read only once: if the PC could change it on the way, this might
 \ go on into the I/O. onerom_remote.py knows what the loop puts on the bus.
@@ -227,6 +232,10 @@ SKIPTO &8100
 	STA ROMPTR
 	LDA peek_address + 1
 	STA ROMPTR + 1
+	LDA ACCCON
+	PHA
+	ORA peek_shadow
+	STA ACCCON
 	LDY #0
 
 .peek_byte
@@ -234,6 +243,8 @@ SKIPTO &8100
 	INY
 	DEX
 	BNE peek_byte
+	PLA
+	STA ACCCON
 	PLA
 	STA ROMPTR + 1
 	PLA

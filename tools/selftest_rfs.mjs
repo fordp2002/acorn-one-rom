@@ -176,6 +176,27 @@ async function test(name) {
 				throw new Error("peek: &F6 was changed");
 			}
 		}
+		// The same of shadow memory, which must be out of sight again afterwards.
+		const acccon = cpu.acccon;
+		for (const shadow of [4, 0]) {
+			cpu.writeAcccon(acccon | shadow);
+			m.writebyte(0x7c00, shadow ? 0x5a : 0xa5);
+		}
+		cpu.writeAcccon(acccon);
+		for (const [shadow, value] of [[4, 0x5a], [0, 0xa5]]) {
+			loaded.length = 0;
+			cpu.ramRomOs[base + 0x193] = shadow;
+			cpu.ramRomOs[base + 0x191] = 0;
+			cpu.ramRomOs[base + 0x192] = 0x7c;
+			cpu.ramRomOs[base + 0x190] = 1;
+			await m.runFor(50_000);
+			cpu.ramRomOs[base + 0x190] = 0;
+			await m.runFor(50_000);
+			if (!loaded.length || loaded.some((got) => got !== value) || cpu.acccon !== acccon) {
+				throw new Error(`peek with shadow ${shadow}: ${loaded}, ACCCON ${cpu.acccon} was ${acccon}`);
+			}
+		}
+		cpu.ramRomOs[base + 0x193] = 0;
 		watching?.remove?.();
 		await remote(chars("P.6*7\r"), 1, "42\n");
 
