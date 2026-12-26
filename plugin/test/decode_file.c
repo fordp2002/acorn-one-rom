@@ -10,6 +10,9 @@
 // With --starts it starts at every STEPth byte and counts the starts that went
 // wrong after the decoder was sure of its place.
 //   decode_file --starts FILE STEP
+// With --stop it prints the place, and the registers, each time the program
+// reaches an address.
+//   decode_file --stop FILE ADDRESS
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -57,6 +60,7 @@ static int invent(const char *name, uint32_t len, uint32_t seed)
 	d.order = order;
 	d.table = decode_table;
 	d.mask = FILE_MAX - 1u;
+	d.stop = DECODE_UNKNOWN;
 	memcpy(data, start, sizeof(start));
 	decode_restart(&d, 0);
 	while (d.pos < sizeof(start))
@@ -156,6 +160,7 @@ static int try_starts(uint32_t len, uint32_t step)
 		d.order = order;
 		d.table = decode_table;
 		d.mask = FILE_MAX - 1u;
+		d.stop = DECODE_UNKNOWN;
 		decode_restart(&d, start);
 		while (!d.in_step && (d.pos < start + cycles))
 		{
@@ -174,6 +179,31 @@ static int try_starts(uint32_t len, uint32_t step)
 		slips += (d.mismatches != 0);
 	}
 	printf("starts=%u slips=%u lost=%u slowest=%u\n", starts, slips, lost, slowest);
+	return 0;
+}
+
+static int find_stops(uint32_t len, int32_t stop)
+{
+	Decoder d = { 0 };
+
+	d.ring = data;
+	d.order = order;
+	d.table = decode_table;
+	d.mask = FILE_MAX - 1u;
+	d.stop = stop;
+	decode_restart(&d, 0);
+	while (d.pos + DECODE_LOOKAHEAD <= len)
+	{
+		if (decode_run(&d, len - DECODE_LOOKAHEAD, 1000) != DECODE_STOP)
+		{
+			continue;
+		}
+		printf("%u %d %d %d %d\n", d.pos, d.a, d.x, d.y, d.s);
+		// Do that instruction, then look for it again.
+		d.stop = DECODE_UNKNOWN;
+		(void)decode_run(&d, d.pos, 1);
+		d.stop = stop;
+	}
 	return 0;
 }
 
@@ -206,6 +236,18 @@ int main(int argc, char **argv)
 		fclose(f);
 		return try_starts(len, (uint32_t)atoi(argv[3]));
 	}
+	if ((argc == 4) && (strcmp(argv[1], "--stop") == 0))
+	{
+		f = fopen(argv[2], "rb");
+		if (f == NULL)
+		{
+			fprintf(stderr, "Can't open the file\n");
+			return 2;
+		}
+		len = (uint32_t)fread(data, 1, sizeof(data), f);
+		fclose(f);
+		return find_stops(len, (int32_t)strtol(argv[3], NULL, 16));
+	}
 	for (int i = 2; i < argc; i++)
 	{
 		if (strcmp(argv[i], "-v") == 0)
@@ -233,6 +275,7 @@ int main(int argc, char **argv)
 	d.order = order;
 	d.table = decode_table;
 	d.mask = FILE_MAX - 1u;
+	d.stop = DECODE_UNKNOWN;
 	decode_restart(&d, start);
 	while (d.pos + DECODE_LOOKAHEAD <= len)
 	{

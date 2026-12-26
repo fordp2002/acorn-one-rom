@@ -31,6 +31,8 @@ struct Fast
 	const uint8_t *last;
 	// Instructions, and checks << 16.
 	uint32_t counts;
+	// The Decoder's.
+	int32_t stop;
 };
 
 enum FastResult
@@ -63,14 +65,14 @@ struct DecodeCode
 // The most cycles for one call of decode_fast.
 #define FAST_MAX			16384u
 // Room for a copy of fast_run.
-#define FAST_CODE_MAX		12288u
+#define FAST_CODE_MAX		14336u
 
 // Fill in 256 handlers, for a fast half at base.
 void fast_set_handlers(uint32_t *handlers, const uint8_t *order, uint32_t base);
 
 // Decode everything that starts no later than byte last, with the fast half
 // where it can. There must be DECODE_LOOKAHEAD bytes from there. Stops after an
-// OSWRCH. The Decoder's details of the instruction just decoded aren't set.
+// OSWRCH and at the stop address, and says which. The Decoder's details of the instruction just decoded aren't set.
 DecodeResult decode_fast(Decoder *d, const DecodeCode *code, uint32_t last);
 
 #endif

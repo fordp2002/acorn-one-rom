@@ -50,8 +50,8 @@ $(BUILD)/trace_decode.o: CFLAGS += -O2 -fPIC
 # nothing else.
 $(BUILD)/trace_decode.checked: $(BUILD)/trace_decode.o $(BUILD)/trace_fast_asm.o
 	@! $(CROSS)readelf -r $^ | grep -E -A99 "text.(decode|fast)_run'" | grep R_ARM || (echo "The decoder refers to something else"; false)
-	@$(CROSS)nm -S $(BUILD)/trace_decode.o | awk '$$4 == "decode_run" { n = strtonum("0x" $$2) } END { print "decode_run is " n " bytes of 6144"; exit !(n && n <= 6144) }'
-	@$(CROSS)nm $(BUILD)/trace_fast_asm.o | awk '$$3 == "fast_run_end" { n = strtonum("0x" $$1) } END { print "fast_run is " n " bytes of 12288"; exit !(n && n <= 12288) }'
+	@$(CROSS)nm -S $(BUILD)/trace_decode.o | awk '$$4 == "decode_run" { n = strtonum("0x" $$2) } END { print "decode_run is " n " bytes of 7168"; exit !(n && n <= 7168) }'
+	@$(CROSS)nm $(BUILD)/trace_fast_asm.o | awk '$$3 == "fast_run_end" { n = strtonum("0x" $$1) } END { print "fast_run is " n " bytes of 14336"; exit !(n && n <= 14336) }'
 	@touch $@
 
 $(BUILD)/$(NAME).elf: $(BUILD)/trace_main.o $(BUILD)/trace_hw.o $(BUILD)/trace_decode.o $(BUILD)/trace_fast.o $(BUILD)/trace_fast_asm.o | $(BUILD)/trace_decode.checked

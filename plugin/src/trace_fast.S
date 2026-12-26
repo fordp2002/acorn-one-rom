@@ -43,6 +43,7 @@
 	.equ	F_HANDLERS, 48
 	.equ	F_LAST, 52
 	.equ	F_COUNTS, 56
+	.equ	F_STOP, 60
 
 	// enum FastResult
 	.equ	DONE, 0
@@ -58,9 +59,12 @@
 	ldrb	\reg, [r1, \reg]
 .endm
 
-// Do the opcode at r0, unless it looks like an interrupt: those push PC in
-// cycles 2 and 3.
+// Do the opcode at r0, unless it is at the stop address or looks like an
+// interrupt: those push PC in cycles 2 and 3.
 .macro	dispatch
+	ldr		r3, [r10, #F_STOP]
+	cmp		r3, r9
+	beq.w	leave
 	bus		r2, 2
 	cmp		r2, r9, lsr #8
 	beq.w	maybe_interrupt

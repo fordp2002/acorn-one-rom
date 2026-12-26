@@ -32,6 +32,7 @@ DECODE = os.path.join(HERE, "..", "build", "decode_file")
 PROMPT = os.path.join(ONEROM, "captures", "master-mos350-prompt.bin")
 ROMS_BIN = os.path.join(ONEROM, "captures", "master-mos353-roms.bin")
 LOOP_BIN = os.path.join(ONEROM, "captures", "master-mos350-loop.bin")
+DECODE6502 = os.path.join(ONEROM, "..", "6502Decoder", "decode6502")
 LOOP = os.path.join(ONEROM, "tools", "check_loop.py")
 sys.path.insert(0, os.path.join(ONEROM, "tools"))
 import check_loop
@@ -325,9 +326,104 @@ def vdu(folder, bus):
 		expect(p.returncode == 0 and b"VDU bytes" in err, "stopping with Ctrl-C", err.decode())
 
 
-CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, no_crc, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc, decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, vdu]
+def record_of(name):
+	return dict(line.rstrip("\n").split(" = ", 1) for line in open(name + ".txt"))
 
-NEED_RECORDINGS = [decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts]
+
+def bus_positions(name, pc):
+	"""Where the C decoder finds the program at an address, in a file of bus bytes."""
+	p = subprocess.run([DECODE, "--stop", name, "%x" % pc], capture_output=True, text=True, timeout=100)
+	return [int(line.split()[0]) for line in p.stdout.splitlines()]
+
+
+def trigger(folder, bus):
+	"""Stop at an address in a program that goes round for ever."""
+	name = os.path.join(folder, "cap")
+	loop = os.path.join(folder, "vdu.bin")
+	text = bytes(range(65, 91))
+	one = vdu_bus(text)
+	with open(loop, "wb") as f:
+		f.write(one * 40)
+	data = one * 900
+	with Device(loop, "--board", "a", "--free-run", "yes") as device:
+		# The JSR that prints "K", 26 bytes of LDA and JSR in.
+		at = 0x3000 + 5 * 10 + 2
+		for options, before, after in (([], None, 1024), (["--before", "5001", "--after", "7"], 5001, 7), (["--before", "0", "--after", "1"], 0, 1), (["--before", "1000", "--after", "50000"], 1000, 50000), (["--before", "364000", "--after", "528"], 364000, 528)):
+			status, out = device.trace("trigger", "%x" % at, name, "--show", "3", "--seconds", "5", *options)
+			expect(status == 0 and "Reached &%04X" % at in out, "trigger %s" % options, out)
+			got = open(name + ".bin", "rb").read()
+			record = record_of(name)
+			place = int(record["trigger_sample"])
+			if before is not None:
+				expect(before <= place < before + 4, "%d cycles before, not %d" % (place, before))
+			expect(after <= len(got) - place < after + 4, "%d cycles from it on, not %d" % (len(got) - place, after))
+			expect(got[place] == 0x20 and record["pc"] == "%08x" % at and record["a"] == "%08x" % ord("K"), "it stopped somewhere else", (place, record))
+			# Every byte, from before to after, is the bus's and nothing is missing.
+			start = (one.index(bytes([0xA9, ord("K")])) + 2 - place) % len(one)
+			expect(got == data[start:start + len(got)], "the recording differs from the bus")
+		status, out = device.trace("trigger", "4000", name, "--seconds", "0.3")
+		expect(status == 1 and "was not reached: time is up" in out, "an address that isn't reached", out)
+		got = open(name + ".bin", "rb").read()
+		history = int([line for line in device.trace("status")[1].splitlines() if line.startswith("history")][0].split()[-1])
+		expect(len(got) == history + 36864 and history == 364528, "%d cycles kept" % len(got))
+		start = data.index(got[:len(one)])
+		expect(got == data[start:start + len(got)], "the history is out of order")
+		# Ctrl-C keeps the last cycles.
+		p = subprocess.Popen([sys.executable, TRACE, "--port", device.port, "--timeout", "60", "trigger", "4000", name, "--before", "4000", "--show", "0"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+		expect("Waiting" in p.stderr.readline(), "no message")
+		time.sleep(1)
+		p.send_signal(signal.SIGINT)
+		out, err = p.communicate(timeout=60)
+		expect(p.returncode == 1 and "stopped by the PC" in out and 4000 <= os.path.getsize(name + ".bin") < 4004, "stopping with Ctrl-C", out + err)
+		for bad in (["--after", "0"], ["--after", "364529"], ["--before", "364000"]):
+			status, out = device.trace("trigger", "4000", name, *bad)
+			expect(status == 1 and "Refused" in out, "%s accepted" % bad, out)
+
+
+def trigger_master(folder, bus):
+	"""In a recording of a real Master: an address the MOS uses now and then."""
+	name = os.path.join(folder, "cap")
+	with Device(PROMPT, "--board", "a", "--free-run", "yes", "--phi2-lag", "2", "--hold", "1") as device:
+		# Its interrupt handler, whose first instruction comes after an interrupt.
+		p = subprocess.run([DECODE, PROMPT, "-v"], capture_output=True, text=True, timeout=100)
+		lines = p.stdout.splitlines()
+		handler = int(lines[[i for i, line in enumerate(lines) if line.endswith("interrupt")][5] + 1].split()[2].split("=")[1], 16)
+		status, out = device.trace("trigger", "&%04X" % handler, name, "--seconds", "1", "--before", "20000")
+		expect(status == 0, "trigger failed", out)
+		got = open(name + ".bin", "rb").read()
+		record = record_of(name)
+		place = int(record["trigger_sample"])
+		real = open(PROMPT, "rb").read()
+		start = real.index(got[place - 200:place + 200]) + 200
+		expect(start in bus_positions(PROMPT, handler), "not a place where that instruction is")
+		expect(record["gaps"] == "0" and record["mismatches"] == "0", "it lost its place", record)
+		if os.path.exists(DECODE6502):
+			expect("\n>       +0 : %04X" % handler in out, "decode6502 doesn't agree", out)
+
+
+def trigger_no_phi2(folder, bus):
+	"""A machine whose clock stops: keep what came before."""
+	name = os.path.join(folder, "cap")
+	with Device(bus, "--fault", "no-phi2") as device:
+		status, out = device.trace("trigger", "4000", name, "--seconds", "1")
+		expect(status == 1 and "no PHI2" in out and os.path.getsize(name + ".bin") == 0, "no PHI2", out)
+
+
+def trigger_stall(folder, bus):
+	"""Held up for longer than the ring lasts: no bytes from before the gap may be kept."""
+	name = os.path.join(folder, "cap")
+	with Device(PROMPT, "--board", "a", "--free-run", "yes", "--fault", "stall") as device:
+		status, out = device.trace("trigger", "0000", name, "--seconds", "0.08")
+		expect(status == 1 and "fell too far behind 1 times" in out, "a gap was not reported", out)
+	got = open(name + ".bin", "rb").read()
+	real = open(PROMPT, "rb").read()
+	real = real[:len(real) & ~3] * 2
+	expect(len(got) > 1000 and got in real, "%d bytes, not one piece of the bus" % len(got))
+
+
+CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, no_crc, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc, decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, vdu, trigger, trigger_no_phi2, trigger_master, trigger_stall]
+
+NEED_RECORDINGS = [decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, trigger_master, trigger_stall]
 
 
 def main() -> int:

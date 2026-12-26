@@ -23,9 +23,9 @@
 #include "trace_pio.h"
 
 #define VERSION_MAJOR		0
-#define VERSION_MINOR		5
+#define VERSION_MINOR		6
 #define VERSION_PATCH		0
-#define VERSION_TEXT		"0.5.1"
+#define VERSION_TEXT		"0.6.0"
 
 #define TX_CHANNEL			ORA_LOG_CHANNEL_2
 #define RX_CHANNEL			ORA_LOG_CHANNEL_3
@@ -61,6 +61,14 @@
 // VDU bytes are sent when there are this many, or the first is this old.
 #define VDU_MAX				192u
 #define VDU_WAIT_MS			20u
+// The trigger's history: where it is after the ring, how much is copied to it at
+// a time, and how much follows the address if the PC doesn't say.
+#define HISTORY_OFFSET		(RING_SIZE + FAST_GUARD)
+#define HISTORY_BURST		4096u
+#define DEFAULT_AFTER		1024u
+// The copying is this far ahead of the decoding at most, which takes the place
+// of older bytes.
+#define HISTORY_SPARE		(RING_SIZE + HISTORY_BURST)
 #define NO_GPIO				0xFFu
 #define NO_SLOT				0xFFu
 
@@ -92,6 +100,28 @@ struct Sm
 	uint8_t base;
 };
 
+// Recording around the moment the program reaches an address. The ring holds
+// only 16 ms, so what comes into it is copied to a bigger one, the history. All
+// but reached count bytes, and so cycles.
+typedef struct Trigger Trigger;
+struct Trigger
+{
+	uint32_t before;
+	uint32_t after;
+	// How much there must be before it looks for the address.
+	uint32_t fill;
+	int32_t pc;
+	uint32_t reached;
+	// The bus position of the instruction at the address.
+	uint32_t pos;
+
+	uint32_t size;
+	uint32_t held;
+	// Where the next word goes, and its bus position.
+	uint32_t place;
+	uint32_t copied;
+};
+
 typedef struct State State;
 // Kept at the end of the capture buffer's RAM.
 typedef struct DecodeRam DecodeRam;
@@ -100,6 +130,9 @@ struct DecodeRam
 	uint8_t order[256];
 	Instruction instructions[256];
 	uint8_t vdu[VDU_MAX];
+	// Here because the stack is so small.
+	Decoder decoder;
+	Trigger trigger;
 	uint32_t handlers[256];
 	uint8_t code[DECODE_CODE_MAX] __attribute__((aligned(16)));
 	uint8_t fast[FAST_CODE_MAX] __attribute__((aligned(16)));
@@ -1204,6 +1237,8 @@ static void send_decoder(const Decoder *d)
 {
 	static const char *const names[] = { "pc", "a", "x", "y", "s" };
 	const int32_t values[] = { d->pc, d->a, d->x, d->y, d->s };
+	const int32_t flags[] = { d->n, d->v, d->d, d->i, d->z, d->c };
+	char text[7];
 
 	send_uint("instructions", d->instructions);
 	send_uint("interrupts", d->interrupts);
@@ -1211,6 +1246,13 @@ static void send_decoder(const Decoder *d)
 	send_uint("mismatches", d->mismatches);
 	send_uint("unsure_cycles", d->unsure_cycles);
 	send_uint("in_step", d->in_step);
+	// A capital is set, a small letter clear.
+	for (uint32_t i = 0; i < 6u; i++)
+	{
+		text[i] = (flags[i] < 0) ? '?' : (char)("nvdizc"[i] - ((flags[i] != 0) ? 32 : 0));
+	}
+	text[6] = '\0';
+	send_text("flags", text);
 	for (uint32_t i = 0; i < 5u; i++)
 	{
 		if (values[i] < 0)
@@ -1243,10 +1285,13 @@ static void send_speed(uint64_t clocks, uint32_t cycles)
 }
 
 // Put what the decoder needs in the RAM kept for it, where it runs faster.
-static void set_up_decoder(Decoder *d, uint32_t scrambled)
+static Decoder *set_up_decoder(uint32_t scrambled)
 {
 	uint32_t base = s.buffer_addr + s.buffer_size;
 	DecodeRam *ram = ORA_SRAM_PTR(base);
+	Decoder *d = &ram->decoder;
+
+	*d = (Decoder){ 0 };
 
 	for (uint32_t i = 0; i < 256u; i++)
 	{
@@ -1260,6 +1305,7 @@ static void set_up_decoder(Decoder *d, uint32_t scrambled)
 	}
 	d->order = ram->order;
 	d->table = ram->instructions;
+	d->stop = DECODE_UNKNOWN;
 	s.decode.run = (DecodeRun)hw_copy_code((uintptr_t)decode_run, base + (uint32_t)offsetof(DecodeRam, code), DECODE_CODE_MAX);
 #if !defined(ORA_HOST_TEST)
 	// The tests have the C do everything. test_fast.py tests this half.
@@ -1267,18 +1313,20 @@ static void set_up_decoder(Decoder *d, uint32_t scrambled)
 	s.decode.handlers = ram->handlers;
 	fast_set_handlers(ram->handlers, ram->order, base + (uint32_t)offsetof(DecodeRam, fast));
 #endif
+	return d;
 }
 
 // Decode the last capture.
-static const char *decode_samples(Decoder *d)
+static const char *decode_samples(void)
 {
+	Decoder *d;
 	uint64_t clocks = 0;
 
 	if (s.samples_bytes < DECODE_LOOKAHEAD)
 	{
 		return "no samples: capture first";
 	}
-	set_up_decoder(d, 0);
+	d = set_up_decoder(0);
 	d->ring = ORA_SRAM_PTR(s.samples_addr);
 	d->mask = 0xFFFFFFFFu;
 	decode_restart(d, 0);
@@ -1313,18 +1361,104 @@ static void send_vdu(Vdu *v)
 	v->held = 0;
 }
 
-// Bytes in the ring that haven't been decoded. The last word or two may still
-// be on their way to memory, so they are left out.
-static uint32_t ring_waiting(const Decoder *d)
+// Bytes in the ring from pos on. The last word or two may still be on their way
+// to memory, so they are left out.
+static uint32_t ring_waiting(uint32_t pos)
 {
-	uint32_t waiting = (hw_dma_ring_words(s.dma) * 4u - d->pos) & (HW_RING_COUNT * 4u - 1u);
+	uint32_t waiting = (hw_dma_ring_words(s.dma) * 4u - pos) & (HW_RING_COUNT * 4u - 1u);
 
 	return (waiting > 8u) ? waiting - 8u : 0u;
 }
 
+static void history_restart(Trigger *t, uint32_t pos)
+{
+	t->held = 0;
+	t->place = 0;
+	t->copied = (pos + 3u) & ~3u;
+}
+
+// Copy what has come into the ring. Returns 0 if some of it was lost first.
+static uint32_t history_copy(Trigger *t)
+{
+	const uint32_t *ring = ORA_SRAM_PTR(s.buffer_addr);
+	uint32_t *history = ORA_SRAM_PTR(s.buffer_addr + HISTORY_OFFSET);
+	uint32_t waiting = ring_waiting(t->copied);
+	uint32_t bytes = ((waiting < HISTORY_BURST) ? waiting : HISTORY_BURST) & ~3u;
+
+	if (waiting > RING_SIZE - RING_MARGIN)
+	{
+		return 0;
+	}
+	for (uint32_t done = 0; done < bytes; done += 4u)
+	{
+		history[t->place / 4u] = ring[(t->copied & (RING_SIZE - 1u)) / 4u];
+		t->copied += 4u;
+		t->place += 4u;
+		if (t->place == t->size)
+		{
+			t->place = 0;
+		}
+	}
+	t->held += bytes;
+	if (t->held > t->size)
+	{
+		t->held = t->size;
+	}
+	return 1;
+}
+
+static void reverse_words(uint32_t *first, uint32_t *end)
+{
+	while (first + 1 < end)
+	{
+		uint32_t word = *first;
+		*first++ = *--end;
+		*end = word;
+	}
+}
+
+// Put the history in order, and make the part that was asked for the capture
+// that "get" sends.
+static void history_finish(Trigger *t)
+{
+	uint32_t addr = s.buffer_addr + HISTORY_OFFSET;
+	uint32_t *word = ORA_SRAM_PTR(addr);
+	uint32_t oldest = t->copied - t->held;
+	uint32_t end = t->copied;
+	uint32_t from;
+
+	if (t->held == t->size)
+	{
+		reverse_words(word, word + t->place / 4u);
+		reverse_words(word + t->place / 4u, word + t->size / 4u);
+		reverse_words(word, word + t->size / 4u);
+	}
+	if (!t->reached)
+	{
+		// What came before now, instead.
+		t->pos = t->copied;
+	}
+	else if (t->copied - t->pos > t->after)
+	{
+		end = (t->pos + t->after + 3u) & ~3u;
+	}
+	from = t->pos - oldest;
+	from = (from > t->before) ? ((from - t->before) & ~3u) : 0u;
+	s.samples_addr = addr + from;
+	s.samples_bytes = end - oldest - from;
+	unscramble_samples();
+	send_uint("reached", t->reached);
+	send_uint("samples", s.samples_bytes);
+	if (t->reached)
+	{
+		send_uint("trigger_sample", t->pos - oldest - from);
+	}
+}
+
 // Decode the bus as it happens, for ms (0 is for ever) or until the PC sends
-// something. After 35 minutes the counts go round to 0.
-static const char *decode_live(Decoder *d, uint32_t ms, uint32_t send_wrch)
+// something. After 35 minutes the counts go round to 0. With a trigger, record
+// as well, and end when the program has reached its address.
+static const char *decode_live(uint32_t ms, uint32_t send_wrch, Trigger *t)
 {
 	Capture c = { 0 };
 	Vdu v = { 0 };
@@ -1335,9 +1469,11 @@ static const char *decode_live(Decoder *d, uint32_t ms, uint32_t send_wrch)
 	uint32_t lost = 0;
 	uint32_t gaps = 0;
 	uint32_t most_waiting = 0;
+	uint32_t last_copied = 0;
 	uint32_t start = s.api.uptime();
 	uint32_t last_data = start;
 	uint32_t got = 0;
+	Decoder *d;
 	uint8_t ch;
 
 	if ((s.buffer_size < RING_SIZE + FAST_GUARD) || ((s.buffer_addr & (RING_SIZE - 1u)) != 0u))
@@ -1348,9 +1484,13 @@ static const char *decode_live(Decoder *d, uint32_t ms, uint32_t send_wrch)
 	c.phi2 = s.pad_gpio[1];
 	s.samples_bytes = 0;
 	s.phi2_bytes = 0;
-	set_up_decoder(d, s.data_scrambled);
+	d = set_up_decoder(s.data_scrambled);
 	d->ring = ORA_SRAM_PTR(s.buffer_addr);
 	d->mask = RING_SIZE - 1u;
+	if (t != NULL)
+	{
+		history_restart(t, 0);
+	}
 
 	arm_capture(&c);
 	hw_dma_start_ring(s.dma, s.block, s.capture.sm, s.buffer_addr, RING_BITS);
@@ -1358,9 +1498,33 @@ static const char *decode_live(Decoder *d, uint32_t ms, uint32_t send_wrch)
 	hw_sm_enable(s.block, s.capture.sm);
 	while (((ms == 0u) || ((uint32_t)(s.api.uptime() - start) < ms)) && !s.tx_failed)
 	{
-		uint32_t waiting = ring_waiting(d);
+		uint32_t waiting = ring_waiting(d->pos);
 		uint32_t from = d->pos;
 		uint32_t began;
+
+		if (t != NULL)
+		{
+			uint32_t kept_up = history_copy(t);
+			if (t->reached)
+			{
+				if (t->copied - t->pos >= t->after)
+				{
+					break;
+				}
+				if (!kept_up)
+				{
+					stop_reason = "fell behind after the address";
+					break;
+				}
+				// There is no more to decode.
+				waiting = 0;
+				if (t->copied != last_copied)
+				{
+					last_copied = t->copied;
+					last_data = s.api.uptime();
+				}
+			}
+		}
 
 		if (waiting > most_waiting)
 		{
@@ -1372,18 +1536,33 @@ static const char *decode_live(Decoder *d, uint32_t ms, uint32_t send_wrch)
 			gaps++;
 			lost += waiting;
 			decode_restart(d, d->pos + waiting);
+			if (t != NULL)
+			{
+				history_restart(t, d->pos);
+			}
 			last_data = s.api.uptime();
 			continue;
 		}
 		if (waiting >= DECODE_BATCH)
 		{
 			DecodeResult result;
+			if (t != NULL)
+			{
+				uint32_t oldest = t->copied - t->held;
+				d->stop = (((int32_t)(from - oldest) >= 0) && (from - oldest >= t->fill)) ? t->pc : DECODE_UNKNOWN;
+			}
 			began = hw_clocks();
 			waiting -= DECODE_LOOKAHEAD;
 			result = decode_fast(d, &s.decode, from + ((waiting < DECODE_BURST) ? waiting : DECODE_BURST));
 			clocks += hw_clocks() - began;
 			cycles += d->pos - from;
 			last_data = s.api.uptime();
+			if ((result == DECODE_STOP) && (t != NULL))
+			{
+				t->reached = 1;
+				t->pos = d->pos;
+				stop_reason = "reached the address";
+			}
 			if ((result == DECODE_WRCH) && send_wrch)
 			{
 				if (d->a < 0)
@@ -1425,6 +1604,10 @@ static const char *decode_live(Decoder *d, uint32_t ms, uint32_t send_wrch)
 		send_vdu(&v);
 	}
 	send_text("stop_reason", stop_reason);
+	if (t != NULL)
+	{
+		history_finish(t);
+	}
 	if (send_wrch)
 	{
 		send_uint("vdu_bytes", v.sent);
@@ -1446,7 +1629,6 @@ static const char *decode_live(Decoder *d, uint32_t ms, uint32_t send_wrch)
 // that the PC can check the result.
 static const char *cmd_decode(void)
 {
-	Decoder d = { 0 };
 	uint32_t ms = DEFAULT_DECODE_MS;
 	const char *from = option("from");
 	const char *send = option("send");
@@ -1461,13 +1643,59 @@ static const char *cmd_decode(void)
 	}
 	if (from != NULL)
 	{
-		return is_word(from, "samples") ? decode_samples(&d) : "from must be samples";
+		return is_word(from, "samples") ? decode_samples() : "from must be samples";
 	}
 	if (!number_option("ms", 10, &ms) || (ms > MAX_DECODE_MS))
 	{
 		return "ms must be 0 to 600000";
 	}
-	return decode_live(&d, ms, send != NULL);
+	return decode_live(ms, send != NULL, NULL);
+}
+
+// "trigger pc=HEX before=N after=N ms=N": record until N cycles after the
+// program reaches an address, and keep N from before it. With before= it looks
+// for the address only once there are that many. If it isn't reached within ms (0
+// is for ever), or the PC sends something first, keep the last ones instead.
+// The registers sent are those before the instruction there.
+static const char *cmd_trigger(void)
+{
+	Trigger *t;
+	uint32_t ms = 0;
+	uint32_t pc = 0x10000u;
+	uint32_t most;
+
+	if (s.setup_error != NULL)
+	{
+		return s.setup_error;
+	}
+	if (s.buffer_size < HISTORY_OFFSET + HISTORY_SPARE + RING_SIZE)
+	{
+		return "not enough spare RAM slots for a history";
+	}
+	if (!number_option("pc", 16, &pc) || (pc > 0xFFFFu))
+	{
+		return "pc must be an address, 0 to ffff";
+	}
+	if (!number_option("ms", 10, &ms) || (ms > MAX_DECODE_MS))
+	{
+		return "ms must be 0 to 600000";
+	}
+	t = &((DecodeRam *)ORA_SRAM_PTR(s.buffer_addr + s.buffer_size))->trigger;
+	*t = (Trigger){ 0 };
+	t->pc = (int32_t)pc;
+	t->size = (s.buffer_size - HISTORY_OFFSET) & ~3u;
+	t->after = DEFAULT_AFTER;
+	most = t->size - HISTORY_SPARE;
+	if (!number_option("after", 10, &t->after) || (t->after == 0u) || (t->after > most))
+	{
+		return "after must be at least 1, and fit in the history";
+	}
+	if (!number_option("before", 10, &t->fill) || (t->fill > most - t->after))
+	{
+		return "before and after are more than the history holds";
+	}
+	t->before = (option("before") == NULL) ? t->size : t->fill;
+	return decode_live(ms, 0, t);
 }
 
 static const char *cmd_status(void)
@@ -1488,6 +1716,7 @@ static const char *cmd_status(void)
 	send_uint("ram_slot_served", slot);
 	send_uint("rom_bytes", s.rom_size);
 	send_uint("buffer_bytes", s.buffer_size);
+	send_uint("history_bytes", (s.buffer_size > HISTORY_OFFSET + HISTORY_SPARE) ? (s.buffer_size - HISTORY_OFFSET - HISTORY_SPARE) & ~3u : 0u);
 	if (s.setup_error == NULL)
 	{
 		send_uint("pio_block", s.block);
@@ -1523,6 +1752,10 @@ static void run_command(void)
 	else if (is_word(s.line, "decode"))
 	{
 		error = cmd_decode();
+	}
+	else if (is_word(s.line, "trigger"))
+	{
+		error = cmd_trigger();
 	}
 	else if (is_word(s.line, "load"))
 	{

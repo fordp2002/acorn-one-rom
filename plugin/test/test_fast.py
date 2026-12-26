@@ -38,7 +38,8 @@ RING_SIZE = 32768
 STACK = RAM + 0x8000
 BITS = [7, 6, 5, 0, 1, 2, 3, 4]		# where D0 to D7 are in a raw byte
 LOOKAHEAD = 12
-FIELDS = "ring table order mask pos a x y s pc n v d i z c phase phase_known opcode operand instruction_pc evidence in_step unsure instructions interrupts checks mismatches unsure_cycles".split()
+STOPPED = 4			# DECODE_STOP
+FIELDS = "ring table order mask pos a x y s pc n v d i z c phase phase_known opcode operand instruction_pc evidence in_step unsure instructions interrupts checks mismatches unsure_cycles settled stop".split()
 
 
 class Fast:
@@ -81,10 +82,14 @@ class Fast:
 	def state(self):
 		return dict(zip(FIELDS, struct.unpack("<%di" % len(FIELDS), self.uc.mem_read(self.d, 4 * len(FIELDS)))))
 
-	def run(self, data, burst, ring=RING_SIZE):
-		"""Yield the state after each burst. The ring only ever holds what the DMA could have put there."""
+	def set_stop(self, stop):
+		self.uc.mem_write(self.d + 4 * FIELDS.index("stop"), struct.pack("<i", stop))
+
+	def run(self, data, burst, ring=RING_SIZE, stop=-1):
+		"""Yield the state after each burst, and at the stop address. The ring only ever holds what the DMA could have put there."""
 		raw = data.translate(self.scramble)
 		self.uc.mem_write(self.d, struct.pack("<%di" % len(FIELDS), RING, self.symbols["decode_table"], self.order, ring - 1, *([0] * (len(FIELDS) - 4))))
+		self.set_stop(stop)
 		self.call("decode_restart", self.d, 0)
 		filled = pos = 0
 		while pos + LOOKAHEAD <= len(data):
@@ -99,6 +104,13 @@ class Fast:
 				state = self.state()
 				pos = state["pos"]
 				yield result, state
+				if result == STOPPED:
+					# Do that instruction, then look for it again.
+					self.set_stop(-1)
+					while self.state()["pos"] == pos:
+						self.call("decode_fast", self.d, self.code, pos)
+					pos = self.state()["pos"]
+					self.set_stop(stop)
 
 
 def reference(data):
@@ -146,6 +158,40 @@ def compare(name, data, seed, left=None, bursts=MIXED):
 	if bytes(seen) != vdu:
 		raise AssertionError("%s: VDU bytes %r should be %r" % (name, bytes(seen), vdu))
 	return "ok    %s: the same at %d places, %d instructions, %d mismatches" % (name, compared, state["instructions"], state["mismatches"])
+
+
+def compare_stops(name, data, seed):
+	"""Stopping at an address: the assembler must stop each time the C does, and the
+	C each time the list of instructions has that address."""
+	rng = random.Random(seed)
+	places = collections.defaultdict(list)
+	with tempfile.NamedTemporaryFile() as f:
+		f.write(data)
+		f.flush()
+		tool = os.path.join(BUILD, "decode_file")
+		listing = subprocess.run([tool, f.name, "-v"], capture_output=True, text=True).stdout
+		for line in listing.splitlines():
+			word = line.split()
+			if len(word) > 4 and "?" not in word[2]:
+				places[int(word[2].split("=")[1], 16)].append(int(word[0]))
+		# Some that come once or twice, and some that come often.
+		order = sorted(places, key=lambda pc: (len(places[pc]), pc))
+		chosen = [order[0], order[len(order) // 2], order[-1]] + rng.sample(order, 3)
+		total = 0
+		for pc in chosen:
+			text = subprocess.run([tool, "--stop", f.name, "%x" % pc], capture_output=True, text=True, check=True).stdout
+			want = [[int(n) for n in line.split()] for line in text.splitlines()]
+			got = [[state[key] for key in "pos a x y s".split()] for result, state in Fast().run(data, lambda: rng.choice(MIXED), stop=pc) if result == STOPPED]
+			if got != want:
+				raise AssertionError("%s: stops at %04X differ from the C's: %s and %s" % (name, pc, got[:3], want[:3]))
+			# While it is finding its place it doesn't stop.
+			settled = 40000
+			if [n for n in places[pc] if settled < n < len(data) - 20] != [w[0] for w in want if settled < w[0] < len(data) - 20]:
+				raise AssertionError("%s: not every use of %04X was found" % (name, pc))
+			total += len(want)
+	if total == 0:
+		raise AssertionError("%s: it never stopped" % name)
+	return "ok    %s: stopped %d times at %d addresses" % (name, total, len(chosen))
 
 
 def cost(name, data):
@@ -217,7 +263,7 @@ def main():
 		return 0
 	failed = 0
 	with concurrent.futures.ProcessPoolExecutor(max_workers=max(2, (os.cpu_count() or 2) // 2)) as pool:
-		work = [pool.submit(compare, *job) for job in jobs(args)] + [pool.submit(compare_invented, range(n, n + 12)) for n in range(1, 73, 12)]
+		work = [pool.submit(compare, *job) for job in jobs(args)] + [pool.submit(compare_stops, os.path.basename(path), open(path, "rb").read()[:300000], seed) for path in args for seed in (1, 2)] + [pool.submit(compare_invented, range(n, n + 12)) for n in range(1, 73, 12)]
 		for job in work:
 			try:
 				print(job.result())

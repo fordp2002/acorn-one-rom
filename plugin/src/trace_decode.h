@@ -21,7 +21,9 @@ enum DecodeResult
 	// An instruction: OSWRCH's JMP (&020E). The byte written is in a.
 	DECODE_WRCH,
 	// The bus disagreed: one byte was skipped, to find the instructions again.
-	DECODE_MISMATCH
+	DECODE_MISMATCH,
+	// The next instruction is the one at the stop address. It hasn't been done.
+	DECODE_STOP
 };
 typedef enum DecodeResult DecodeResult;
 
@@ -80,19 +82,23 @@ struct Decoder
 
 	// It has found its place once, and forgotten what it learned before that.
 	uint32_t settled;
+
+	// Stop before the instruction at this address, or DECODE_UNKNOWN not to. It
+	// counts only when in step, and not when an interrupt comes instead.
+	int32_t stop;
 };
 
 // Start again at pos, knowing nothing. The counts are kept.
 void decode_restart(Decoder *d, uint32_t pos);
 
 // Decode up to count instructions, starting no later than byte last. There must
-// be DECODE_LOOKAHEAD bytes from there. Stops after an OSWRCH, and returns the
-// last result. It uses nothing outside itself but d, so that a copy of it can
+// be DECODE_LOOKAHEAD bytes from there. Stops after an OSWRCH and at the stop
+// address, and returns the last result. It uses nothing outside itself but d, so that a copy of it can
 // run from RAM; "make" checks that.
 typedef DecodeResult (*DecodeRun)(Decoder *d, uint32_t last, uint32_t count);
 DecodeResult decode_run(Decoder *d, uint32_t last, uint32_t count);
 
 // Room for the copy.
-#define DECODE_CODE_MAX		6144u
+#define DECODE_CODE_MAX		7168u
 
 #endif

@@ -30,6 +30,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Program the trace One ROM while the Master waits in RAM | Proven, 13 s | `tools/onerom_remote.py program` |
 | Record the data bus of a running machine | Proven on a Master | `tools/onerom_trace.py capture --no-reset` |
 | Record from a reset | Emulated; the RESET lead isn't fitted | `plugin/` |
+| Record what leads up to an address in a running program | Proven on a Master, with one routine that ran once | `tools/onerom_trace.py trigger` |
 | Decode a Master's instructions as they run | Proven, 80 million cycles with none lost or wrong | `tools/onerom_trace.py decode` |
 | Test ROM that diagnoses a broken Model B | Tested on made-up captures only | `rom/trace_test_rom.6502` |
 
@@ -222,12 +223,16 @@ The trace plugin records one byte per PHI2 cycle from the data bus alone. `decod
 tools/onerom_trace.py status
 tools/onerom_trace.py capture NAME --no-reset     # up to about 0.2 seconds
 tools/onerom_trace.py vdu                         # what the Master prints, live
+tools/onerom_trace.py trigger 5007 NAME           # the 0.2 seconds before the program reaches &5007
 ```
 
 - **The data bus is enough.** The decoder follows the registers and flags, so it knows how long each instruction takes and where memory accesses go. No address leads are needed.
 - **Live decoding** takes 11.5 clocks for each 6502 cycle, of the 75 there are at 2 MHz. Its fast path is in assembler, and hands anything unusual to the C reference.
+- **To catch something rare, record all the time and stop after it.** `trigger` keeps the last 0.2 seconds in a ring and ends when the program reaches an address, which it knows from live decoding. The hardware's own ring can be only 32 KB (16 ms), but copying it to a bigger one costs almost nothing. Ctrl-C keeps the last 0.2 seconds too, which suits a machine that has just gone wrong.
+- **An interrupt can come instead of the instruction at an address.** Its opcode is on the bus, but it doesn't run. Look at the next cycles before saying that it was reached.
+- `decode6502 -Y` numbers samples from 1, not 0.
 - **It has to find its place** when it starts part way through a program. A guess made then can be wrong, so it must forget what it learnt before it was certain.
-- **1 MHz accesses add cycles on a Master.** Use `--machine=master` and allow for them. In byte mode `decode6502` reports false failures for a Master until [this fix](https://github.com/hoglet67/6502Decoder/pull/21) is merged.
+- **1 MHz accesses add cycles on a Master.** Use `--machine=master` and allow for them. In byte mode a `decode6502` from before [this fix](https://github.com/hoglet67/6502Decoder/pull/21), merged on 26 December 2026, reports false failures for a Master.
 - **It loses its place** if the machine runs code while a ROM is missing. That says nothing about the machine: ask the machine for the result instead.
 - **A byte that changes as it is read makes it lose its place.** `mega_put` polls replies that the other One ROM changes at any moment, and the CPU and the trace One ROM don't read the bus at quite the same instant. Recordings of a real run, covering about a third of it, have two mismatches, both the same: the trace One ROM saw the new value, the CPU went round its loop again as if it hadn't, and the decoder took the other branch. The decoder finds its place again in under a thousand cycles. The same loops run wholly in RAM gave no mismatches in 10 million instructions. If a program must poll such a byte, take its result from memory, not from what it prints.
 - Live decoding is for the Master's 65C12 only. The Model B's NMOS 6502 isn't done.

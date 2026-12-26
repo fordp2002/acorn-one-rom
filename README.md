@@ -69,7 +69,7 @@ No further tests are added until these are proven on hardware.
 | `tools/selftest_vdu.sh` | Tests `vdu_text.py` against hoglet67's real reset captures |
 | `speed_test/run.sh` | Estimates whether the decoder could keep up with a live 6502 on an RP2350 |
 | `plugin/` | The One ROM plugin, its wiring and its tests |
-| `tools/onerom_trace.py` | Runs the plugin from the PC: saves captures, and shows what a Master prints as it prints it |
+| `tools/onerom_trace.py` | Runs the plugin from the PC: saves captures, records what leads up to an address, and shows what a Master prints as it prints it |
 | `rom/rfs_header.6502` | Service code for a ROM Filing System ROM |
 | `rom/rfs_demo.rom` | Demo ROM with five files in it |
 | `tools/rfs_rom.py` | Packs files into a ROM Filing System ROM |
@@ -304,7 +304,7 @@ BASIC
 
 It does not see text drawn straight into screen memory, or code that calls the output routine without using the vector.
 
-`decode6502 --byte --machine=master` reports false failures, because byte mode still assumes a RDY signal and so ignores the Master's extra 1 MHz cycles. This tool avoids that by passing the bytes to the decoder in its 16-bit format.
+`decode6502 --byte --machine=master` reported false failures until [a fix](https://github.com/hoglet67/6502Decoder/pull/21) on 26 December 2026, because byte mode assumed a RDY signal and so ignored the Master's extra 1 MHz cycles. This tool avoids that by passing the bytes to the decoder in its 16-bit format.
 
 ## Reading the results
 

@@ -647,6 +647,11 @@ static INLINE DecodeResult decode_step(Decoder *d)
 		}
 	}
 
+	if ((pc >= 0) && (pc == d->stop) && d->in_step)
+	{
+		return DECODE_STOP;
+	}
+
 	if (!d->in_step)
 	{
 		d->unsure_cycles += cycles;
@@ -1164,6 +1169,10 @@ __attribute__((aligned(16))) DecodeResult decode_run(Decoder *d, uint32_t last, 
 		if ((result == DECODE_INSTRUCTION) && (d->opcode == 0x6Cu) && (d->operand == 0x020Eu))
 		{
 			return DECODE_WRCH;
+		}
+		if (result == DECODE_STOP)
+		{
+			break;
 		}
 		count--;
 	}

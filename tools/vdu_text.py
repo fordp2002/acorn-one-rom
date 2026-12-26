@@ -164,9 +164,10 @@ def feed(capture, pipe):
 	"""
 	Send a byte capture to the decoder as 16-bit samples.
 
-	decode6502 --byte still assumes RDY is present, so it does not allow for the
-	extra cycles of a Master's 1 MHz accesses and loses its place at each one.
-	16-bit samples with RDY marked absent avoid that.
+	Until 26 December 2026, decode6502 --byte assumed that RDY is present. So
+	older versions don't allow for the extra cycles of a Master's 1 MHz accesses,
+	and lose their place at each one. 16-bit samples with RDY marked absent avoid
+	that.
 	"""
 	try:
 		with pipe:

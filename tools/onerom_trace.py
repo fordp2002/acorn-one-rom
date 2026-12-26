@@ -7,6 +7,7 @@ Talk to a One ROM running the trace recorder plugin.
   onerom_trace.py status
   onerom_trace.py capture NAME              reset the host and record NAME.bin
   onerom_trace.py capture NAME --rom FILE   ... running FILE instead
+  onerom_trace.py trigger ADDRESS NAME      record what leads up to an address
   onerom_trace.py vdu                       show what a Master prints, as it prints it
   onerom_trace.py decode --seconds 10       check that live decoding keeps up
 
@@ -15,12 +16,18 @@ capture writes three files:
   NAME.txt    the capture record, "key = value" lines
   NAME.phi2   PHI2 high and low times during the reset hold
 
-Exit status: 0 done, 1 the One ROM refused, the capture is not from a reset or
-live decoding missed something,
-2 no One ROM or no reply.
+trigger leaves the Master running. It waits for the program to reach ADDRESS (in
+hex), writes the first two files, and shows the last instructions before it if
+decode6502 is there to decode them. Ctrl-C keeps what came before that moment
+instead.
+
+Exit status: 0 done, 1 the One ROM refused, the capture is not from a reset, the
+address wasn't reached or live decoding missed something, 2 no One ROM or no
+reply.
 """
 
 import argparse
+import collections
 import datetime
 import fcntl
 import glob
@@ -28,6 +35,7 @@ import os
 import select
 import signal
 import struct
+import subprocess
 import sys
 import tempfile
 import termios
@@ -35,7 +43,7 @@ import time
 import tty
 import zlib
 
-from vdu_text import VduText
+from vdu_text import DECODER, VduText
 
 PORT_NAME = "One ROM Trace"     # the plugin's name for its USB serial port
 BLOCK_SIZE = 1024
@@ -128,11 +136,12 @@ class Link:
 			self.buffer += os.read(self.fd, 65536)
 
 	def command(self, line: str, extra: float = 0.0, on_ready=None, blocks=None):
-		"""Send a command. Return its record or raise TraceError. Data blocks are added to blocks."""
+		"""Send a command. Return its record or raise TraceError. Data blocks are added to blocks.
+		If extra is None it waits for ever for each reply."""
 		self.send(line.encode("ascii") + b"\n")
 		record = {}
 		while True:
-			kind, seq, payload = self.frame(self.timeout + extra)
+			kind, seq, payload = self.frame(None if extra is None else self.timeout + extra)
 			if kind == "T":
 				key, value = payload.decode("ascii", "replace").split(" = ", 1)
 				record[key] = value
@@ -230,6 +239,96 @@ def do_capture(link: Link, args) -> int:
 	return 0
 
 
+def address(text: str) -> int:
+	"""An address in hex, with or without & or 0x."""
+	digits = text[1:] if text.startswith("&") else text
+	try:
+		value = int(digits, 16)
+	except ValueError:
+		raise argparse.ArgumentTypeError("%r is not a hex address" % text)
+	if not 0 <= value <= 0xFFFF:
+		raise argparse.ArgumentTypeError("%r is not an address from 0 to FFFF" % text)
+	return value
+
+
+def listing(samples: bytes, place: int, show: int, decoder: str) -> list:
+	"""The instructions before the one at place, that one and a few after it, from decode6502."""
+	# As 16-bit samples, because older versions of --byte get a Master's 1 MHz
+	# cycles wrong.
+	words = bytearray(2 * len(samples))
+	words[::2] = samples
+	command = [decoder, "--machine=master", "-a", "-h", "-i", "-s", "-Y", "--phi2=", "--rnw=", "--sync=", "--rdy=", "--rst="]
+	p = subprocess.run(command, input=bytes(words), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
+	before = collections.deque(maxlen=show)
+	lines = []
+	for line in p.stdout.decode("ascii", "replace").splitlines():
+		number = line.split(" : ")[0]
+		if len(number) != 8:
+			continue
+		# It counts from 1.
+		at = int(number, 16) - 1
+		text = "%+8d%s" % (at - place, line[8:])
+		if at < place:
+			before.append("  " + text)
+		elif len(lines) < 5:
+			lines.append(("> " if at == place else "  ") + text)
+		else:
+			break
+	return list(before) + lines
+
+
+def do_trigger(link: Link, args) -> int:
+	status = link.command("status")
+	command = "trigger pc=%x after=%d ms=%d" % (args.address, args.after, round(args.seconds * 1000))
+	if args.before is not None:
+		command += " before=%d" % args.before
+
+	def stop(*_):
+		# Any byte stops it. A second Ctrl-C ends this program.
+		signal.signal(signal.SIGINT, signal.default_int_handler)
+		link.send(b"\n")
+
+	print("Waiting for &%04X. Ctrl-C keeps what has just happened instead." % args.address, file=sys.stderr)
+	normal = signal.signal(signal.SIGINT, stop)
+	try:
+		record = link.command(command, extra=args.seconds if args.seconds else None)
+	finally:
+		signal.signal(signal.SIGINT, normal)
+	record["trigger_pc"] = "%04x" % args.address
+	record["date"] = datetime.datetime.now().isoformat(timespec="seconds")
+	for key in ("board", "plugin_version"):
+		if key in status:
+			record[key] = status[key]
+	samples = link.fetch("samples", int(record["samples"]))
+	with open(args.name + ".bin", "wb") as f:
+		f.write(samples)
+	with open(args.name + ".txt", "w") as f:
+		f.write("".join("%s = %s\n" % item for item in record.items()))
+
+	reached = record["reached"] == "1"
+	if reached:
+		place = int(record["trigger_sample"])
+		print("Reached &%04X: %d cycles before it and %d from it on are in %s.bin" % (args.address, place, len(samples) - place, args.name))
+	else:
+		place = len(samples)
+		print("&%04X was not reached: %s. The last %d cycles are in %s.bin" % (args.address, record["stop_reason"], place, args.name))
+	print("Registers %s: %s" % ("before that instruction" if reached else "at the end", " ".join("%s=%s" % (key.upper(), record[key].upper()[4 if key == "pc" else 6:] if record[key] != "unknown" else "??") for key in ("pc", "a", "x", "y", "s")) + " " + record["flags"]))
+	if record["gaps"] != "0":
+		print("Warning: the One ROM fell too far behind %s times, and could have missed the address then" % record["gaps"])
+	if record["mismatches"] != "0":
+		print("Warning: the One ROM lost its place %s times, and could have missed the address then" % record["mismatches"])
+	if args.show and samples:
+		if os.path.exists(args.decoder):
+			print("Cycles from there, address, instruction, and the registers after it:")
+			lines = listing(samples, place, args.show, args.decoder)
+			print("\n".join(lines))
+			if reached and not any(line.startswith("> ") for line in lines):
+				print("Warning: decode6502 has no instruction starting at that cycle: it may not have found its place in so few")
+		else:
+			print("To see the instructions, build decode6502 in a checkout of 6502Decoder beside this one, or use --decoder")
+	return 0 if reached else 1
+
+
 def do_decode(link: Link, args) -> int:
 	if args.samples:
 		r = link.command("decode from=samples", extra=10)
@@ -324,6 +423,14 @@ def main() -> int:
 	dec.add_argument("--seconds", type=float, default=1.0, help="how long for (default 1, at most 600)")
 	dec.add_argument("--samples", action="store_true", help="decode the last capture instead")
 	dec.add_argument("--record", action="store_true", help="show everything the One ROM reported")
+	tri = sub.add_parser("trigger", help="record what leads up to the moment a Master's program reaches an address")
+	tri.add_argument("address", type=address, help="address of an instruction, in hex")
+	tri.add_argument("name", help="output files' name, without an extension")
+	tri.add_argument("--before", type=int, help="record this many cycles before looking for it, and keep them (default: look at once, and keep what there is, up to about 0.18 seconds)")
+	tri.add_argument("--after", type=int, default=1024, help="cycles to record from it on (default 1024)")
+	tri.add_argument("--seconds", type=float, default=0, help="how long to wait for it (default: until Ctrl-C, at most 600)")
+	tri.add_argument("--show", type=int, default=20, help="instructions before it to show (default 20)")
+	tri.add_argument("--decoder", default=DECODER, help="path to decode6502")
 	vdu = sub.add_parser("vdu", help="show what a Master prints, as it prints it")
 	vdu.add_argument("--seconds", type=float, default=0, help="how long for (default: until Ctrl-C)")
 	vdu.add_argument("--codes", action="store_true", help="show VDU codes as numbers in brackets, e.g. [22,7]")
@@ -334,6 +441,8 @@ def main() -> int:
 		link = Link(args.port or find_port(), args.timeout)
 		if args.action == "capture":
 			return do_capture(link, args)
+		if args.action == "trigger":
+			return do_trigger(link, args)
 		if args.action == "vdu":
 			return do_vdu(link, args)
 		if args.action == "decode":

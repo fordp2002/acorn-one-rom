@@ -54,6 +54,7 @@ static uint32_t run_fast(Decoder *d, const DecodeCode *code, uint32_t last)
 	f.d = d->d;
 	f.i = d->i;
 	f.c = d->c;
+	f.stop = d->stop;
 	f.nz = (d->n < 0) ? DECODE_UNKNOWN : ((d->n << 8) | !d->z);
 	result = code->fast(&f);
 	cycles = (uint32_t)(f.bus - bus);
@@ -90,21 +91,23 @@ DecodeResult decode_fast(Decoder *d, const DecodeCode *code, uint32_t last)
 {
 	while ((int32_t)(last - d->pos) >= 0)
 	{
+		DecodeResult result;
 		if ((code->fast != NULL) && can_be_fast(d))
 		{
-			uint32_t result = run_fast(d, code, last);
-			if (result == FAST_WRCH)
+			uint32_t fast = run_fast(d, code, last);
+			if (fast == FAST_WRCH)
 			{
 				return DECODE_WRCH;
 			}
-			if (result == FAST_DONE)
+			if (fast == FAST_DONE)
 			{
 				continue;
 			}
 		}
-		if (code->run(d, last, 1) == DECODE_WRCH)
+		result = code->run(d, last, 1);
+		if ((result == DECODE_WRCH) || (result == DECODE_STOP))
 		{
-			return DECODE_WRCH;
+			return result;
 		}
 	}
 	return DECODE_INSTRUCTION;
