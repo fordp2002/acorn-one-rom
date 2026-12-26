@@ -6,7 +6,7 @@ One ROM's stock Host Control plugin lets a computer change the ROMs in the One R
 
 This is Host Control 0.1.8 with one change: its address monitor watches an **address line** instead of the chip select. On the Master that is A16 (pin 22). For a program running from RAM, A16 looks to be high except when it reads the MOS or ROMs 9 to 11. Serving the ROM is unchanged, and so is One ROM's firmware.
 
-**Status: it hears a real Master.** With it in a Master 128's MegaROM One ROM (Fire 28 A, 150 ns setting), each read of ROMs 9 to 11 and the MOS was captured exactly once. Replies, and changing a ROM, have only been tested on a PC.
+**Status: it hears a real Master.** With it in a Master 128's MegaROM One ROM (Fire 28 A, 150 ns setting), each read of ROMs 9 to 11 and the MOS was captured exactly once. It also answers a command. Changing a ROM has only been tested on a PC.
 
 ## Build and test
 
@@ -31,7 +31,7 @@ onerom firmware build --board fire-28-a --plugin usb --plugin file=build/host_co
 - Take A16 high between reads. Fetching the next instruction from RAM does that.
 - Put the replies somewhere harmless, as they overwrite the ROM being served. With MOS 3.50 and 3.53 the end of ROM 11 (Edit), &BEF8 to &BFFF, is unused and is just big enough for 256 bytes and the header.
 
-`../rom/mega_put.6502` does all of this. It is tested in an emulator only.
+`../rom/mega_put.6502` does all of this. Asking works on a real Master; changing a ROM is tested in an emulator only.
 
 ## The change
 

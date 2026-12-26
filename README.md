@@ -159,7 +159,7 @@ tools/program_megarom.py IMAGE.rom --firmware NEW.bin
 
 **From the PC** this works: write the bank over USB, then put the ROM's type in the MOS's table. See section 4 of `docs/acorn-one-rom-guide.md`.
 
-**From the Master it has only been tested in an emulator.** The program below needs the changed Host Control plugin in `host_control_master/`, which has heard every read of a real Master. One ROM's stock plugin can't: it counts chip select pulses, and the Master wires the MegaROM's select to 0V.
+**From the Master, asking the One ROM works on the real machine. Changing a ROM has only been tested in an emulator.** The program below needs the changed Host Control plugin in `host_control_master/`, which has heard every read of a real Master. One ROM's stock plugin can't: it counts chip select pulses, and the Master wires the MegaROM's select to 0V.
 
 `rom/mega_put.bin` loads at &2000 and the new 16 KB ROM at &3000:
 
