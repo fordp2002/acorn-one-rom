@@ -75,8 +75,23 @@ class RemoteError(Exception):
 	pass
 
 
+trace_serial = None
+
+
+def serial_number() -> str:
+	"""The serial number of the One ROM with the trace plugin. There may be another
+	on USB, such as one serving the MegaROM, which must be left alone. It is kept
+	from the first time, as the port is away while the One ROM is programmed."""
+	global trace_serial
+	if trace_serial is None:
+		interface = os.path.realpath(os.path.join("/sys/class/tty", os.path.basename(find_port()), "device"))
+		with open(os.path.join(os.path.dirname(interface), "serial")) as f:
+			trace_serial = f.read().strip()
+	return trace_serial
+
+
 def onerom(*args, timeout=30):
-	p = subprocess.run([ONEROM] + list(args), capture_output=True, text=True, timeout=timeout)
+	p = subprocess.run([ONEROM, "--serial", serial_number()] + list(args), capture_output=True, text=True, timeout=timeout)
 	if p.returncode:
 		raise RemoteError("the onerom tool failed: %s" % (p.stderr or p.stdout).strip().split("\n")[0])
 
