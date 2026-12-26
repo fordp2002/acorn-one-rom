@@ -122,7 +122,7 @@ tools/onerom_remote.py run '?(&2A1+13)=TYPE'       # TYPE is the byte at offset 
 
 One ROM's Host Control plugin follows the [ROM Bus Control Protocol](https://github.com/piersfinlayson/rom-bus-control-protocol) (RBCP): the host sends a byte by reading an address whose low 8 bits are that byte, and reads replies from the ROM.
 
-**It can't work in the Master 128's MegaROM socket as it stands.** The plugin records one address each time the chip select becomes active, and there it never becomes inactive. After hours of running, the plugin's ring of captured addresses held a single entry. The protocol itself assumes a select that marks each access.
+**It can't work in the Master 128's MegaROM socket as it stands.** The plugin records one address each time the chip select becomes active, and there it never becomes inactive. Long after it started, with the Master in use, the plugin's ring of captured addresses held a single entry. The protocol itself assumes a select that marks each access.
 
 What could make it work, none of it tried:
 
