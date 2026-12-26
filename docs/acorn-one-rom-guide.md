@@ -132,7 +132,7 @@ What could make it work:
 
 It should work in an ordinary ROM socket, whose selects are normal, but that hasn't been tried either.
 
-`rom/mega_put.6502` is a complete RBCP program for changing a bank. **Asking is proven on the real Master:** with `?&70=0` the One ROM replied that it has 2 slots, is serving slot 0, and that it holds a 231024. Comparing the whole live MegaROM before and after, only 12 bytes were different, all in the reply area at &BEF8 in ROM 11. **The rehearsal is proven too:** the Master wrote the 16 KB Hello ROM into bank 13 of the spare slot in under 10 seconds. Read over USB, all 128 KB of that slot was right, and the live MegaROM had changed only in the reply area. The live decoder reported mismatches while it ran, so `onerom_remote.py run` said it had lost track. Section 8 says what probably causes that: go by ?&71. **The switch is proven:** with `?&70=13` the Master did it all in under 10 seconds and went on running from the new slot. The whole live MegaROM was right, and `*MEGA` worked with no Break. All of this was on MOS 3.53. 3.20 and 3.50 are emulated only. It passes on MOS 3.20, 3.50 and 3.53 with a stand-in that sees just what A16 shows. An earlier version, which talked through the bank being replaced, said "no answer from the One ROM" on the real Master, and does the same with that stand-in.
+`rom/mega_put.6502` is a complete RBCP program for changing a bank. **Asking is proven on the real Master:** with `?&70=0` the One ROM replied that it has 2 slots, is serving slot 0, and that it holds a 231024. Comparing the whole live MegaROM before and after, only 12 bytes were different, all in the reply area at &BEF8 in ROM 11. **The rehearsal is proven too:** the Master wrote the 16 KB Hello ROM into bank 13 of the spare slot in under 10 seconds. Read over USB, all 128 KB of that slot was right, and the live MegaROM had changed only in the reply area. The live decoder reported mismatches while it ran, so `onerom_remote.py run` said it had lost track. That is only the PC's view of it (section 8): go by ?&71. **The switch is proven:** with `?&70=13` the Master did it all in under 10 seconds and went on running from the new slot. The whole live MegaROM was right, and `*MEGA` worked with no Break. All of this was on MOS 3.53. 3.20 and 3.50 are emulated only. It passes on MOS 3.20, 3.50 and 3.53 with a stand-in that sees just what A16 shows. An earlier version, which talked through the bank being replaced, said "no answer from the One ROM" on the real Master, and does the same with that stand-in.
 
 - **Try it in steps.** `?&70=0` only asks the One ROM what it is serving, the bank + 128 does everything but the switch, and the bank alone does it all.
 - **Commands and replies go through a ROM whose offset has A16 low and whose end is unused.** That is ROM 11 (Edit) from &BED8 on MOS 3.50 and 3.53. On 3.20 Edit fills its bank, but ROM 9 (DFS) is unused from &B8D7. The program looks for the space.
@@ -227,7 +227,7 @@ tools/onerom_trace.py vdu                         # what the Master prints, live
 - **It has to find its place** when it starts part way through a program. A guess made then can be wrong, so it must forget what it learnt before it was certain.
 - **1 MHz accesses add cycles on a Master.** Use `--machine=master` and allow for them. In byte mode `decode6502` reports false failures for a Master until [this fix](https://github.com/hoglet67/6502Decoder/pull/21) is merged.
 - **It loses its place** if the machine runs code while a ROM is missing. That says nothing about the machine: ask the machine for the result instead.
-- **A byte that changes as it is read probably makes it lose its place too.** `mega_put` polls replies that the other One ROM changes at any moment, so the CPU and the trace One ROM can see different values, and the decoder then takes the wrong branch. Not yet seen happening on the real bus, but the same loops run wholly in RAM gave no mismatches in 10 million instructions, and changing one polled byte in a recording of them gave exactly one mismatch, in 40 tries out of 40. If a program must poll such a byte, take its result from memory, not from what it prints.
+- **A byte that changes as it is read makes it lose its place.** `mega_put` polls replies that the other One ROM changes at any moment, and the CPU and the trace One ROM don't read the bus at quite the same instant. Recordings of a real run, covering about a third of it, have two mismatches, both the same: the trace One ROM saw the new value, the CPU went round its loop again as if it hadn't, and the decoder took the other branch. The decoder finds its place again in under a thousand cycles. The same loops run wholly in RAM gave no mismatches in 10 million instructions. If a program must poll such a byte, take its result from memory, not from what it prints.
 - Live decoding is for the Master's 65C12 only. The Model B's NMOS 6502 isn't done.
 
 `plugin/README.md` has the wiring, the serial protocol, the tests and the limits.
@@ -284,7 +284,7 @@ Take these, with their tests:
 
 ## 12. Open questions
 
-- One ROM hears the Master in the MegaROM socket by watching A16. Are changing reply bytes really why the live decoder reports mismatches while `mega_put` writes a ROM (section 8)? Does Host Control work in the Master's ordinary ROM sockets?
+- One ROM hears the Master in the MegaROM socket by watching A16. Can the live decoder keep its place when a byte changes as it is read (section 8)? Does Host Control work in the Master's ordinary ROM sockets?
 - Does recording from a reset work on hardware, and can the RESET lead rescue a crashed Master?
 - Which MOS versions keep code in VIEW's bank?
 - Can several operating systems be stored and chosen from the Master, with a way back if one won't start?
@@ -295,6 +295,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 26 December 2026 | Why the live decoder loses its place while `mega_put` runs |
 | 26 December 2026 | 16 KB written to the Master's memory in 7 seconds |
 | 26 December 2026 | The Master changed a ROM in its own MegaROM, and used it without a Break |
 | 26 December 2026 | The Master wrote a ROM to the One ROM's spare slot, without switching to it |
