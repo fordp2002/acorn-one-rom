@@ -40,7 +40,7 @@ The full arrangement uses **two One ROMs in one Master, both on USB**. A One ROM
 | One ROM | Socket | User plugin | Job |
 | --- | --- | --- | --- |
 | Trace | Ordinary sideways ROM, banks 6 and 7 | This project's trace plugin | Files, remote control, tracing |
-| MegaROM | MegaROM | None needed. One ROM's Host Control is installed but can't be used there: section 4 | The operating system and its ROMs |
+| MegaROM | MegaROM | None needed to serve it. To hear the Master, the changed Host Control in `host_control_master/`: section 4 | The operating system and its ROMs |
 
 Both boards used here report themselves as **Fire 28 revision A**. The revision matters:
 
@@ -126,7 +126,7 @@ One ROM's Host Control plugin follows the [ROM Bus Control Protocol](https://git
 
 What could make it work:
 
-- **Use A16 (pin 22) as the select. The most promising.** The MegaROM has no output enable; A16 has that pin. The Master uses the same line, AA16, as the output enable of its ordinary ROM sockets. While a program ran only from RAM, using zero page, the stack and &3055, &5055 and &7055, A16 was high in all 49 samples. With reads of bank 10 added, it was low in 7 of 48, about the share of cycles that were those reads. So for a program in RAM, A16 seems to go low just for reads of the MOS and banks 9 to 11, whose offsets have A16 = 0. Commands would have to go through bank 10 or 11; the bank being replaced can be another. **A changed Host Control that watches A16 is in `host_control_master/`.** It is emulated only: on a bus wired like the Master's the stock plugin fails One ROM's own tests and the changed one passes them. It leaves One ROM's firmware alone. Whether the real A16 gives one clean pulse for each read isn't known.
+- **Use A16 (pin 22) as the select. Hearing the Master this way is proven.** The MegaROM has no output enable; A16 has that pin. The Master uses the same line, AA16, as the output enable of its ordinary ROM sockets. While a program ran only from RAM, using zero page, the stack and &3055, &5055 and &7055, A16 was high in all 49 samples. With reads of bank 10 added, it was low in 7 of 48, about the share of cycles that were those reads. So for a program in RAM, A16 seems to go low just for reads of the MOS and banks 9 to 11, whose offsets have A16 = 0. Commands would have to go through bank 10 or 11; the bank being replaced can be another. **A changed Host Control that watches A16 is in `host_control_master/`.** It leaves One ROM's firmware alone. On a bus wired like the Master's the stock plugin fails One ROM's own tests and the changed one passes them. On the real Master, `host_control_master/listening_test.py` read banks 9, 10 and 11 and the MOS from RAM, with interrupts off, 131,072 times a round. In both full runs, all 12 rounds, the last 64 addresses captured were exactly the last 64 read, and each round began at the same place in the ring, so nothing was missed or doubled (errors adding up to a multiple of 64 wouldn't show). Writing to &FE30 to select a bank wasn't captured. Replies, and a whole change of ROM, are still emulated only.
 - Not tried: One ROM could treat one page of the ROM as its select, capturing an address when the bus moves into that page. In the one case measured, reads of RAM put bank 12's address on the top lines and not bank 13's, so RAM reads may not disturb a page in bank 13. This needs a change to One ROM or a plugin of our own.
 - A lead to pin 20 doesn't look simple, as the signal that says "the CPU is reading the MegaROM" stays inside IC20.
 
@@ -250,6 +250,8 @@ Each of these was learnt by getting it wrong, or from the machine's owner.
 8. **Ask the owner** before programming or changing a One ROM in their machine.
 9. **Read One ROM's own documentation first.** What you need may already be there. Then check the machine's circuit diagram for the socket you mean to use.
 10. **When a One ROM doesn't respond, look inside it.** `onerom inspect gpio` shows its pins, and `inspect peek memory` its RAM. Host Control's 64 captured addresses are at 0x20081C00 (version 0.1.8).
+11. **Don't run two `onerom` commands at once,** even for different One ROMs. Either can fail with "could not be read" while the other starts.
+12. **Before `program_megarom.py`, undo any change made with `poke live`.** The MegaROM that comes back must be the same as the one that went, or the Master waits for ever. The rehearsal refuses if the live one differs from the image. Clear the bank's entry in the table at &2A1 first if its ROM is unplugged.
 
 ## 11. Starting a new project
 
@@ -259,7 +261,7 @@ Take these, with their tests:
 | --- | --- |
 | Files and remote control | `rom/rfs_header.6502`, `tools/rfs_rom.py`, `tools/onerom_remote.py`, `tools/onerom_trace.py`, `tools/vdu_text.py`, `tools/selftest_rfs.mjs` |
 | The MegaROM | `rom/megarom_reader.6502`, `rom/mega_wait.6502`, `rom/mega_put.6502`, `rom/hello_rom.6502`, `tools/read_megarom.py`, `tools/program_megarom.py`, `tools/selftest_mega*.mjs` |
-| Changing ROMs from the Master | `host_control_master/`, emulated only |
+| Changing ROMs from the Master | `host_control_master/`. It hears the real Master; changing a ROM is emulated only |
 | Tracing | `plugin/`, and `src/` from the root of the repository for `decode6502` |
 | Building | `build.sh` |
 
@@ -271,7 +273,7 @@ Take these, with their tests:
 
 ## 12. Open questions
 
-- Can One ROM hear the host in the MegaROM socket by watching A16, and is that line clean enough? Does Host Control work in the Master's ordinary ROM sockets?
+- One ROM hears the Master in the MegaROM socket by watching A16. Can the Master change a ROM that way? Does Host Control work in the Master's ordinary ROM sockets?
 - Does recording from a reset work on hardware, and can the RESET lead rescue a crashed Master?
 - Which MOS versions keep code in VIEW's bank?
 - Can several operating systems be stored and chosen from the Master, with a way back if one won't start?
@@ -282,6 +284,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 26 December 2026 | The changed Host Control hears each of the real Master's reads exactly once |
 | 26 December 2026 | A changed Host Control that watches A16, emulated only |
 | 26 December 2026 | Host Control can't work in the MegaROM socket, whose select is wired to 0V. Changing a bank from the PC, and using it without a Break, proven |
 | 26 December 2026 | First version. MegaROM's One ROM programmed with the Master on. `mega_put` emulated only |

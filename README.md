@@ -54,7 +54,7 @@ No further tests are added until these are proven on hardware.
 | `rom/mega_put.6502` | Puts a ROM in a bank of a One ROM's MegaROM, from the Master, using its Host Control plugin |
 | `rom/hello_rom.6502` | A small sideways ROM to try that with: `*MEGA` |
 | `tools/selftest_mega_put.mjs` | Tests both on an emulated Master |
-| `host_control_master/` | One ROM's Host Control changed for the MegaROM socket. Tested on a PC only |
+| `host_control_master/` | One ROM's Host Control changed for the MegaROM socket. It hears the real Master; changing a ROM is tested on a PC only |
 | `tools/make_rfs_demo.py` | Makes the demo ROM |
 | `tools/check_loop.py` | Checks a capture of the demo ROM's `LOOP` program |
 | `tools/selftest_rfs.mjs` | Runs the demo ROM on emulated machines |
@@ -159,7 +159,7 @@ tools/program_megarom.py IMAGE.rom --firmware NEW.bin
 
 **From the PC** this works: write the bank over USB, then put the ROM's type in the MOS's table. See section 4 of `docs/acorn-one-rom-guide.md`.
 
-**From the Master it doesn't work yet.** The program below uses One ROM's stock Host Control plugin, which counts chip select pulses, and the Master wires the MegaROM's select to 0V. On the real Master it says "no answer from the One ROM" and changes nothing. It works in an emulator, against a stand-in that sees every read. `host_control_master/` has a changed plugin that may be able to hear the Master.
+**From the Master it doesn't work yet.** The program below uses One ROM's stock Host Control plugin, which counts chip select pulses, and the Master wires the MegaROM's select to 0V. On the real Master it says "no answer from the One ROM" and changes nothing. It works in an emulator, against a stand-in that sees every read. `host_control_master/` has a changed plugin that does hear the Master, but `mega_put` hasn't been changed to suit it yet.
 
 `rom/mega_put.bin` loads at &2000 and the new 16 KB ROM at &3000:
 

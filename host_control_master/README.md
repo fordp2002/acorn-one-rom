@@ -6,7 +6,7 @@ One ROM's stock Host Control plugin lets a computer change the ROMs in the One R
 
 This is Host Control 0.1.8 with one change: its address monitor watches an **address line** instead of the chip select. On the Master that is A16 (pin 22). For a program running from RAM, A16 looks to be high except when it reads the MOS or ROMs 9 to 11. Serving the ROM is unchanged, and so is One ROM's firmware.
 
-**Status: tested on a PC only.** It has not been on a One ROM. The Master's real timing isn't known either: only samples of A16 have been taken.
+**Status: it hears a real Master.** With it in a Master 128's MegaROM One ROM (Fire 28 A, 150 ns setting), each read of ROMs 9 to 11 and the MOS was captured exactly once. Replies, and changing a ROM, have only been tested on a PC.
 
 ## Build and test
 
@@ -62,6 +62,16 @@ How far A16 may differ from the other address lines, with a complete change of R
 | Drops in A16 ignored | 47 ns | 160 ns or more |
 
 So use the 150 ns setting.
+
+## Results on a Master
+
+```
+python3 listening_test.py
+```
+
+This takes 35 seconds and changes nothing in the One ROM. In each of 6 rounds the Master reads 64 random addresses 2048 times over, from RAM with interrupts off. The One ROM's last 64 captures must be those addresses, and start at the same place in each round. Two full runs with different addresses were all correct. Errors that add up to a multiple of 64 in a round wouldn't show.
+
+Selecting a bank by writing to &FE30 isn't captured.
 
 ## Licence
 
