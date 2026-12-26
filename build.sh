@@ -9,4 +9,8 @@ echo "Built rom/trace_test_rom.bin ($(wc -c < trace_test_rom.bin) bytes) and rom
 echo "Built rom/rfs_header.bin ($(wc -c < rfs_header.bin) bytes)"
 "${BEEBASM:-beebasm}" -i megarom_reader.6502
 echo "Built rom/megarom_reader.bin ($(wc -c < megarom_reader.bin) bytes)"
+"${BEEBASM:-beebasm}" -i mega_put.6502
+echo "Built rom/mega_put.bin ($(wc -c < mega_put.bin) bytes)"
+"${BEEBASM:-beebasm}" -i hello_rom.6502
+echo "Built rom/hello_rom.bin ($(wc -c < hello_rom.bin) bytes)"
 python3 ../tools/make_rfs_demo.py rfs_demo.rom

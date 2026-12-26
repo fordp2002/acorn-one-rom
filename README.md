@@ -48,6 +48,9 @@ No further tests are added until these are proven on hardware.
 | `tools/read_megarom.py` | Reads a Master's MegaROM by remote control |
 | `rom/megarom_reader.6502` | The program it runs on the Master |
 | `tools/selftest_megarom.mjs` | Tests both on an emulated Master |
+| `rom/mega_put.6502` | Puts a ROM in a bank of a One ROM's MegaROM, from the Master, using its Host Control plugin |
+| `rom/hello_rom.6502` | A small sideways ROM to try that with: `*MEGA` |
+| `tools/selftest_mega_put.mjs` | Tests both on an emulated Master |
 | `tools/make_rfs_demo.py` | Makes the demo ROM |
 | `tools/check_loop.py` | Checks a capture of the demo ROM's `LOOP` program |
 | `tools/selftest_rfs.mjs` | Runs the demo ROM on emulated machines |
@@ -135,6 +138,23 @@ tools/read_megarom.py OUT.rom --compare OTHER.rom
 This reads the whole 128 KB system ROM with nobody at the Master. It puts a small program in the One ROM's files, runs it by remote control and collects the hex it prints. Each page has check bytes, and damaged ones are asked for again. On a real Master it took 44 seconds, and the result was the same, byte for byte, as an existing image of MOS 3.53.
 
 `node tools/selftest_megarom.mjs IMAGE.rom` tests it on an emulated Master. The images are Acorn's copyright, so don't put them in this repository.
+
+## Changing a ROM in a Master's MegaROM
+
+This is for a One ROM in the MegaROM socket, with the stock Host Control plugin. It has been tested only in an emulator, against a stand-in for the One ROM.
+
+`rom/mega_put.bin` loads at &2000 and the new 16 KB ROM at &3000:
+
+```
+?&70=13
+CALL &2000
+```
+
+&70 holds the bank, 10 to 14. The program copies the MegaROM to the One ROM's spare RAM slot, puts the new ROM in the copy, and reads that ROM back. It also compares the copy's MOS with the running one, and switches to the copy only if both are right. ?&71 is then 0; otherwise the MegaROM is as it was, and the message says why.
+
+Then press Ctrl-Break. A plain Break isn't enough, because the MOS doesn't look at the ROMs again. If the bank is unplugged, type `*INSERT 13` and press Ctrl-Break again. The remote control's `power-on` does as well, but its `break` is a plain one. Look for the ROM with `*ROMS` before you use its commands: the MOS passes a command that no ROM knows to the filing system.
+
+The change lasts until the One ROM loses power. `node tools/selftest_mega_put.mjs IMAGE.rom` tests it on an emulated Master.
 
 ## How the ROM keeps the trace predictable
 
