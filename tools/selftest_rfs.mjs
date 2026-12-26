@@ -227,6 +227,61 @@ async function test(name) {
 				throw new Error("write: &F6 was changed");
 			}
 		}
+		// Whole pages, by way of the files. The places in the mailbox go round, and the
+		// last page checked is different until it is put right.
+		const files = cpu.ramRomOs.slice(base + 0x400, base + BANK);
+		const pageAt = (n) => (n * 7 + 1) & 255;
+		for (const [shadow, to, count] of [[0, 0x30, 60], [4, 0x30, 60], [0, 0x20, 1]]) {
+			const pointers = [word(0xf6), word(0xf8)];
+			for (let i = 0; i < count * 256; i++) {
+				cpu.ramRomOs[base + 0x400 + i] = (i + pageAt(i >> 8) + shadow) & 255;
+			}
+			cpu.ramRomOs[base + 0x193] = shadow;
+			cpu.ramRomOs[base + 0x198] = to;
+			const memory = (at, value) => {
+				cpu.writeAcccon(acccon | shadow);
+				const was = m.readbyte(at);
+				if (value !== undefined) {
+					m.writebyte(at, value);
+				}
+				cpu.writeAcccon(acccon);
+				return was;
+			};
+			memory((to + count) * 256, 0x77);
+			const left = () => (cpu.ramRomOs[base + 0x180] - m.readbyte(0xdf0 + bank)) & 127;
+			for (const what of [0xf9, 0xf8]) {
+				cpu.ramRomOs[base + 0x197] = cpu.ramRomOs[base + 0x180];
+				const spoilt = (to + count) * 256 - 1;
+				const right = memory(spoilt);
+				if (what === 0xf8) {
+					memory(spoilt, right ^ 1);
+				}
+				post(Array(count).fill(what));
+				await m.runFor((count + 3) * 20_000);
+				if (what === 0xf8) {
+					if (left() !== 1) {
+						throw new Error(`pages: ${left()} left to check, not 1`);
+					}
+					memory(spoilt, right);
+					await m.runFor(60_000);
+				}
+				if (left()) {
+					throw new Error(`pages: ${left()} of ${count} not taken`);
+				}
+			}
+			for (let i = 0; i < count * 256; i++) {
+				if (memory(to * 256 + i) !== ((i + pageAt(i >> 8) + shadow) & 255)) {
+					throw new Error(`pages: ${(to * 256 + i).toString(16)} is wrong, shadow ${shadow}`);
+				}
+			}
+			if (memory((to + count) * 256) !== 0x77) {
+				throw new Error("pages: it went on too far");
+			}
+			if (cpu.acccon !== acccon || word(0xf6) !== pointers[0] || word(0xf8) !== pointers[1]) {
+				throw new Error("pages: &F6, &F8 or ACCCON was changed");
+			}
+		}
+		cpu.ramRomOs.set(files, base + 0x400);
 		cpu.ramRomOs[base + 0x193] = 0;
 		watching?.remove?.();
 		await remote(chars("P.6*7\r"), 1, "42\n");

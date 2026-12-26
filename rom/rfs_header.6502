@@ -15,6 +15,10 @@
 \ into the mailbox below, in the One ROM's copy of this ROM. The MOS polls this
 \ ROM 100 times a second, and each time it takes one byte from the mailbox:
 \   0        ignored
+\   &F9      copy a page to memory from where the files are, which the PC has
+\            borrowed. The nth place in the mailbox after page_place is for the
+\            nth page, so a row of these copies one page at each poll
+\   &F8      the same, but compare the page. It is only taken if they are the same
 \   &FA      write write_count bytes from write_data to memory, once
 \   &FB      let go of Shift
 \   &FC      hold Shift down, as the MOS sees it when it stops at a full page
@@ -34,6 +38,7 @@ CPU 0						\ NMOS 6502 instructions only
 THISROM	= &F4				\ number of the ROM paged in
 ROMNO	= &F5				\ 15 - number of the ROM being read
 ROMPTR	= &F6				\ address of the next byte to read
+PAGE_TO	= &F8				\ put back after use, like ROMPTR
 
 TAKEN	= &0DF0			\ + ROM number: place of the next mailbox byte to take
 SYSTEM_VIA_IER	= &FE4E
@@ -48,7 +53,9 @@ STACK_TOP	= &0200
 OSBYTE	= &FFF4
 
 MAILBOX_SIZE	= 128			\ a power of 2
-KEYS_FIRST		= &FA			\ this and above aren't typed
+KEYS_FIRST		= &F8			\ this and above aren't typed
+KEYS_CHECK		= &F8
+KEYS_PAGE		= &F9
 KEYS_WRITE		= &FA
 KEYS_SHIFT_UP	= &FB
 KEYS_SHIFT_DOWN	= &FC
@@ -189,7 +196,13 @@ ORG &8000
 	BEQ jump_park
 	CMP #KEYS_WRITE
 	BEQ jump_write
+	BCC jump_page
 	JSR shift
+	JMP taken
+
+.jump_page
+	JSR page
+	BEQ polled				\ different: try again next time
 	JMP taken
 
 .jump_write
@@ -218,7 +231,7 @@ SKIPTO &8100
 .mailbox_end				\ place after the last byte the PC has put in
 	EQUB 0
 .signature
-	EQUS "ONEROM REMOTE 5"
+	EQUS "ONEROM REMOTE 6"
 
 .peek_count					\ write this last
 	EQUB 0
@@ -234,6 +247,12 @@ SKIPTO &8100
 
 .write_address
 	EQUW 0
+
+.page_place					\ place in the mailbox of the first page
+	EQUB 0
+
+.page_to					\ and the high byte of where it goes
+	EQUB 0
 
 \ X = how many, read only once: if the PC could change it on the way, this might
 \ go on into the I/O. onerom_remote.py knows what the loop puts on the bus.
@@ -301,7 +320,74 @@ SKIPTO &8100
 
 ASSERT peek_count = &8190
 ASSERT write_count = &8194
+ASSERT page_place = &8197
 ASSERT HI(peek_byte) = HI(P%)
+
+\ A = KEYS_PAGE or KEYS_CHECK, Y = its place in the mailbox. A page takes 2 ms.
+\ Returns 0 in A only if a check found a difference.
+.page
+	TAX
+	LDA ROMPTR
+	PHA
+	LDA ROMPTR + 1
+	PHA
+	LDA PAGE_TO
+	PHA
+	LDA PAGE_TO + 1
+	PHA
+	LDA ACCCON
+	PHA
+	ORA peek_shadow
+	STA ACCCON
+	TYA
+	SEC
+	SBC page_place
+	AND #MAILBOX_SIZE - 1
+	TAY
+	CLC
+	ADC #HI(files)
+	STA ROMPTR + 1
+	TYA
+	CLC
+	ADC page_to
+	STA PAGE_TO + 1
+	LDY #0
+	STY ROMPTR
+	STY PAGE_TO
+	CPX #KEYS_CHECK
+	BEQ check_byte
+
+.copy_byte
+	LDA (ROMPTR), Y
+	STA (PAGE_TO), Y
+	INY
+	BNE copy_byte
+	BEQ page_done
+
+.check_byte
+	LDA (ROMPTR), Y
+	CMP (PAGE_TO), Y
+	BNE page_different
+	INY
+	BNE check_byte
+	BEQ page_done
+
+.page_different
+	LDX #0
+
+.page_done
+	PLA
+	STA ACCCON
+	PLA
+	STA PAGE_TO + 1
+	PLA
+	STA PAGE_TO
+	PLA
+	STA ROMPTR + 1
+	PLA
+	STA ROMPTR
+	TXA
+	RTS
 
 \ A = KEYS_SHIFT_DOWN or KEYS_SHIFT_UP. Interrupts are off.
 .shift
@@ -407,5 +493,7 @@ SKIPTO &8300
 	SKIP 256
 
 .files
+
+ASSERT LO(files) = 0
 
 SAVE "rfs_header.bin", start, files

@@ -143,7 +143,7 @@ The PC writes to a mailbox in the One ROM's copy of the ROM, and the MOS polls t
 
 `screen` shows what is on a mode 7 screen now, whoever put it there, and works while the Master is waiting for Shift. Graphics and the other modes aren't shown yet.
 
-`write` and `load` change &0000 to &7FFF only, and read it back. They refuse the stack and the bytes the MOS and this ROM are using. Each write is done once. 1 KB takes 5.6 seconds. To run a BASIC program put at `PAGE` this way, type `OLD` first.
+`write` and `load` change &0000 to &7FFF only, and read it back. They refuse the stack and the bytes the MOS and this ROM are using. Each write is done once. 16 KB takes about 7 seconds. Whole pages go by way of the part of the ROM that holds the files, which is put back afterwards, so don't load a file from the ROM at the same time. If the PC is stopped part way, send the files again with `files`. To run a BASIC program put at `PAGE` this way, type `OLD` first.
 
 `program` first parks the Master in a loop in its own RAM. Without that, the MOS goes on polling a ROM that isn't there and runs whatever it finds. When the new ROM is back the Master is reset. On a real Master it took 13 seconds, with nobody touching the machine (26 December 2026). The new image must also hold a ROM from `rfs_rom.py`, or the Master stays parked until Ctrl-Break.
 

@@ -205,6 +205,8 @@ tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDR
 - *Master to PC:* the trace plugin decodes the bus and sends what goes through OSWRCH. The PC can also see that each byte was taken.
 - *Shift* is a hook on the MOS's KEYV, so that paged output such as `*HELP MOS` doesn't stop.
 - *Reading memory:* the ROM reads the bytes and the PC takes them from the bus, with their addresses to check them by. About 700 bytes a second.
+- *Writing memory:* the PC borrows the part of the ROM that holds the files, 15 KB, and the Master copies a page of it at each poll. Then it compares every page, and won't go past one that is different. 16 KB takes 7 seconds, where 255 bytes at a time took nearly 2 minutes. **USB commands are slow to start (0.2 s) and fast once going (15 KB in 0.4 s), so send a lot in each.**
+- `files` changes the ROM while the Master is using it, so it refuses one whose code is different. Program that instead.
 
 `break` is a plain Break, so the MOS doesn't look for new ROMs. `power-on` does make it look, but clears memory and sideways RAM.
 
@@ -292,6 +294,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 26 December 2026 | 16 KB written to the Master's memory in 7 seconds |
 | 26 December 2026 | The Master changed a ROM in its own MegaROM, and used it without a Break |
 | 26 December 2026 | The Master wrote a ROM to the One ROM's spare slot, without switching to it |
 | 26 December 2026 | Moved to a repository of its own |

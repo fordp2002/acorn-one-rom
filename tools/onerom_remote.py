@@ -52,12 +52,15 @@ MAILBOX, MAILBOX_SIZE = 0x100, 128
 END = 0x180
 SIGNATURE = b"ONEROM REMOTE "
 # After it comes the version, a digit. 2 has Shift and parking, 3 reads memory,
-# 4 shadow memory too, 5 writes memory.
-OLDEST, READS_MEMORY, READS_SHADOW, WRITES_MEMORY = 2, 3, 4, 5
+# 4 shadow memory too, 5 writes memory, 6 writes whole pages.
+OLDEST, READS_MEMORY, READS_SHADOW, WRITES_MEMORY, WRITES_PAGES = 2, 3, 4, 5, 6
 PEEK_COUNT, PEEK_ADDRESS, PEEK_SHADOW = 0x190, 0x191, 0x193
 WRITE_COUNT, WRITE_DATA = 0x194, 0x300
+PAGE_PLACE, FILES = 0x197, 0x400
+PAGES = 60						# from FILES to the end of the ROM
+FEWEST_PAGES = 4				# below this, small writes are as quick
 PEEK_MAX = 255
-WRITE, SHIFT_UP, SHIFT_DOWN, PARK, BREAK, POWER_ON = 0xFA, 0xFB, 0xFC, 0xFD, 0xFE, 0xFF
+CHECK_PAGE, COPY_PAGE, WRITE, SHIFT_UP, SHIFT_DOWN, PARK, BREAK, POWER_ON = range(0xF8, 0x100)
 ESCAPE = 27
 CHUNK = 64
 
@@ -254,8 +257,54 @@ def read_memory(link, address: int, length: int, shadow: bool = False) -> bytes:
 KEEP_OFF = ((0xF4, 0x100, "&F4 to &FF is in use by the MOS"), (0x100, 0x200, "&100 to &1FF is the stack"), (0xDF0, 0xE00, "&DF0 to &DFF belongs to the ROMs"))
 
 
+def pages(link, command: int, count: int):
+	"""Have the BBC copy or check that many pages, one at each poll."""
+	first = mailbox_end()
+	poke(PAGE_PLACE, bytes([first]))
+	end = post(bytes([command]) * count, first)
+	place = None
+	# A page takes 10 ms. Go on for as long as it gets anywhere.
+	deadline = time.monotonic() + 5
+	while time.monotonic() < deadline:
+		now = taken(link)
+		if now == end:
+			return
+		if now is not None and now != place:
+			place = now
+			deadline = time.monotonic() + 5
+	if place is None:
+		raise RemoteError("the BBC isn't taking anything from the One ROM")
+	# Take back what it hasn't done.
+	poke(END, bytes([place]))
+	page = (place - first) % MAILBOX_SIZE
+	if command == CHECK_PAGE:
+		raise RemoteError("page %d of %d isn't what was written. The BBC may be using that memory" % (page + 1, count))
+	raise RemoteError("the BBC stopped after %d pages of %d" % (page, count))
+
+
+def write_pages(link, address: int, data: bytes, shadow: bool):
+	"""Write whole pages, by way of the part of the ROM that holds the files. The
+	files are put back afterwards."""
+	if taken(link) != mailbox_end():
+		raise RemoteError("the BBC isn't listening, or is still busy with the last thing sent")
+	files_there = peek(FILES, PAGES * 256)
+	try:
+		poke(PEEK_SHADOW, b"\x04" if shadow else b"\0")
+		for i in range(0, len(data), PAGES * 256):
+			part = data[i:i + PAGES * 256]
+			poke(FILES, part)
+			poke(PAGE_PLACE + 1, bytes([(address + i) >> 8]))
+			# Check after all are written, in case one spoils another.
+			pages(link, COPY_PAGE, len(part) // 256)
+			pages(link, CHECK_PAGE, len(part) // 256)
+	finally:
+		poke(FILES, files_there)
+		poke(PEEK_SHADOW, b"\0")
+
+
 def write_memory(link, address: int, data: bytes, shadow: bool = False):
-	"""Write to the BBC's memory, once, and read it back."""
+	"""Write to the BBC's memory, once, and check it. Files can't be loaded from the
+	ROM meanwhile."""
 	end = address + len(data)
 	if address < 0 or not data or end > 0x8000:
 		raise RemoteError("only &0000 to &7FFF can be written")
@@ -263,6 +312,18 @@ def write_memory(link, address: int, data: bytes, shadow: bool = False):
 		if address < last and end > first:
 			raise RemoteError("nothing was written: %s" % why)
 	mailbox_end(WRITES_MEMORY)
+	first, last = -(-address // 256) * 256, end // 256 * 256
+	if last - first >= FEWEST_PAGES * 256 and version_of(peek(END, 2 + len(SIGNATURE))) >= WRITES_PAGES:
+		write_pages(link, first, data[first - address:last - address], shadow)
+		for start, part in ((address, data[:first - address]), (last, data[last - address:])):
+			if part:
+				write_bytes(link, start, part, shadow)
+	else:
+		write_bytes(link, address, data, shadow)
+
+
+def write_bytes(link, address: int, data: bytes, shadow: bool):
+	"""Write a few bytes at a time, and read them back."""
 	try:
 		poke(PEEK_SHADOW, b"\x04" if shadow else b"\0")
 		for i in range(0, len(data), PEEK_MAX):
@@ -507,6 +568,10 @@ def files(name: str):
 	if len(image) != ROM_SIZE or version_of(image[END:END + 2 + len(SIGNATURE)]) < OLDEST:
 		raise RemoteError("%s is not a 16 KB ROM from this version of rfs_rom.py" % name)
 	mailbox_end()
+	# The BBC runs the start of the ROM 100 times a second, so that can't change.
+	for first, last in ((0, MAILBOX), (END + 1, PEEK_COUNT), (PAGE_PLACE + 2, WRITE_DATA)):
+		if image[first:last] != peek(first, last - first):
+			raise RemoteError("%s has another version of remote control: program it instead" % name)
 	# Keep the mailbox as it is, or the BBC would type what it found there.
 	image[MAILBOX:END + 1] = peek(MAILBOX, MAILBOX_SIZE + 1)
 	poke(0, bytes(image))
