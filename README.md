@@ -80,6 +80,8 @@ No further tests are added until these are proven on hardware.
 | `tools/program_megarom.py` | Programs the One ROM that serves the MegaROM, with the Master on |
 | `rom/mega_wait.6502` | What keeps the Master in RAM meanwhile |
 | `tools/selftest_mega_wait.mjs` | Tests that on an emulated Master |
+| `tools/change_megarom.py` | Puts a ROM in a bank of a Master's MegaROM with one command |
+| `tools/selftest_change_megarom.py` | Tests that with a made-up Master |
 | `rom/mega_put.6502` | Puts a ROM in a bank of a One ROM's MegaROM, from the Master, using its Host Control plugin |
 | `rom/hello_rom.6502` | A small sideways ROM to try that with: `*MEGA` |
 | `tools/selftest_mega_put.mjs` | Tests both on an emulated Master |
@@ -182,6 +184,16 @@ tools/program_megarom.py IMAGE.rom --firmware NEW.bin
 `IMAGE.rom` is the MegaROM image inside `NEW.bin`. It must be what the Master is running now, and that is checked first. The Master then waits in RAM with interrupts off until the same MegaROM is back, and carries on without a reset. If the programming fails, it goes on waiting: don't press Break, but program the One ROM again.
 
 ## Changing a ROM in a Master's MegaROM
+
+```
+tools/change_megarom.py --ask                    can the One ROM do it?
+tools/change_megarom.py NEW.rom 13 --rehearse    everything but the switch
+tools/change_megarom.py NEW.rom 13               put it in bank 13
+```
+
+This needs two One ROMs on USB: the one with the trace plugin, and the MegaROM's, with the Host Control in `host_control_master/`. It loads the ROM and `rom/mega_put.bin` into the Master, has the Master make the change, and checks the MegaROM over USB. It takes about 25 seconds. The Master must be at BASIC's prompt. It refuses to overwrite a BASIC program, or to replace the language that is running.
+
+The rest of this section is how it works, and how to do it by hand.
 
 **From the PC** this works: write the bank over USB, then put the ROM's type in the MOS's table. See section 4 of `docs/acorn-one-rom-guide.md`.
 
