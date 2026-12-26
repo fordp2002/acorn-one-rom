@@ -159,7 +159,7 @@ tools/program_megarom.py IMAGE.rom --firmware NEW.bin
 
 **From the PC** this works: write the bank over USB, then put the ROM's type in the MOS's table. See section 4 of `docs/acorn-one-rom-guide.md`.
 
-**From the Master it doesn't work yet.** The program below uses One ROM's stock Host Control plugin, which counts chip select pulses, and the Master wires the MegaROM's select to 0V. On the real Master it says "no answer from the One ROM" and changes nothing. It works in an emulator, against a stand-in that sees every read. `host_control_master/` has a changed plugin that does hear the Master, but `mega_put` hasn't been changed to suit it yet.
+**From the Master it has only been tested in an emulator.** The program below needs the changed Host Control plugin in `host_control_master/`, which has heard every read of a real Master. One ROM's stock plugin can't: it counts chip select pulses, and the Master wires the MegaROM's select to 0V.
 
 `rom/mega_put.bin` loads at &2000 and the new 16 KB ROM at &3000:
 
@@ -168,7 +168,16 @@ tools/program_megarom.py IMAGE.rom --firmware NEW.bin
 CALL &2000
 ```
 
-&70 holds the bank, 10 to 14. The program copies the MegaROM to the One ROM's spare RAM slot, puts the new ROM in the copy, and reads that ROM back. It also compares the copy's MOS with the running one, and switches to the copy only if both are right. ?&71 is then 0; otherwise the MegaROM is as it was, and the message says why.
+&70 holds the bank, 10 to 14. Two safer values to start with:
+
+- **0 only asks** the One ROM what it is serving. No ROM is needed at &3000. ?&71 is then 10.
+- **The bank + 128 rehearses:** everything but the switch. ?&71 is then 11.
+
+The program copies the MegaROM to the One ROM's spare RAM slot, puts the new ROM in the copy, and reads that ROM back. It also compares the copy's MOS with the running one, and switches to the copy only if both are right. ?&71 is then 0; otherwise there was no switch, and the message says why.
+
+It talks to the One ROM through ROM 11, or ROM 9 on MOS 3.20, and the replies replace the last 264 bytes there. Nothing uses them in those versions. After a switch the ROM is whole again; otherwise the replies stay until the One ROM loses power.
+
+Each run starts from the MegaROM in flash, so it undoes a change made earlier to another bank.
 
 The ROM's commands work at once, without a Break. The program puts the ROM's type byte in the MOS's table of ROMs, at &2A1 + bank, which is what the `I` option of `*SRLOAD` does in MOS 3.50 and 3.53. A ROM that sets itself up at a reset, such as a filing system, may still need a Break.
 

@@ -132,7 +132,14 @@ What could make it work:
 
 It should work in an ordinary ROM socket, whose selects are normal, but that hasn't been tried either.
 
-`rom/mega_put.6502` is a complete RBCP program for changing a bank. In emulation it passes with a stand-in that sees every read. On the real Master it reported "no answer from the One ROM" and changed nothing, as it should. **Rules for any RBCP program on a Master:**
+`rom/mega_put.6502` is a complete RBCP program for changing a bank. It is emulated only. It passes on MOS 3.20, 3.50 and 3.53 with a stand-in that sees just what A16 shows. An earlier version, which talked through the bank being replaced, said "no answer from the One ROM" on the real Master, and does the same with that stand-in.
+
+- **Try it in steps.** `?&70=0` only asks the One ROM what it is serving, the bank + 128 does everything but the switch, and the bank alone does it all.
+- **Commands and replies go through a ROM whose offset has A16 low and whose end is unused.** That is ROM 11 (Edit) from &BED8 on MOS 3.50 and 3.53. On 3.20 Edit fills its bank, but ROM 9 (DFS) is unused from &B8D7. The program looks for the space.
+- **The replies stay in that ROM if there is no switch.** The live MegaROM then differs from the stored one, and `program_megarom.py` refuses until it is put back with `poke live`.
+- **Each run starts from the stored MegaROM,** so an earlier change to another bank is undone.
+
+**Rules for any RBCP program on a Master:**
 
 - Run from RAM with interrupts off for the whole session, because replies appear in the ROM being served.
 - Clear bit 3 (&08) of ACCCON (&FE34) before reading the MOS at &C000 to &DFFF, or RAM may be there instead. Put it back afterwards.
@@ -224,7 +231,7 @@ tools/onerom_trace.py vdu                         # what the Master prints, live
 
 ## 9. Testing in an emulator
 
-Everything that runs on the Acorn is tried in [jsbeeb](https://github.com/mattgodbolt/jsbeeb) first, driven from Node through its `TestMachine`. `tools/selftest_*.mjs` are examples; `selftest_mega_put.mjs` includes a stand-in for Host Control, written from the protocol's specification.
+Everything that runs on the Acorn is tried in [jsbeeb](https://github.com/mattgodbolt/jsbeeb) first, driven from Node through its `TestMachine`. `tools/selftest_*.mjs` are examples; `selftest_mega_put.mjs` includes a stand-in for Host Control, written from the protocol's specification. Give a stand-in the real bus's limits: the first one saw every read, and passed a program that couldn't work.
 
 What makes these tests worth having:
 
@@ -284,6 +291,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 26 December 2026 | `mega_put` talks through ROM 11 (9 on MOS 3.20), and can ask or rehearse. Emulated only |
 | 26 December 2026 | The changed Host Control hears each of the real Master's reads exactly once |
 | 26 December 2026 | A changed Host Control that watches A16, emulated only |
 | 26 December 2026 | Host Control can't work in the MegaROM socket, whose select is wired to 0V. Changing a bank from the PC, and using it without a Break, proven |

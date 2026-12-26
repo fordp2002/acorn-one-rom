@@ -31,7 +31,7 @@ onerom firmware build --board fire-28-a --plugin usb --plugin file=build/host_co
 - Take A16 high between reads. Fetching the next instruction from RAM does that.
 - Put the replies somewhere harmless, as they overwrite the ROM being served. With MOS 3.50 and 3.53 the end of ROM 11 (Edit), &BEF8 to &BFFF, is unused and is just big enough for 256 bytes and the header.
 
-`../rom/mega_put.6502` doesn't do this yet: it uses the bank it is replacing.
+`../rom/mega_put.6502` does all of this. It is tested in an emulator only.
 
 ## The change
 

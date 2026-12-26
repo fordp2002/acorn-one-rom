@@ -3,7 +3,9 @@
 //
 // Runs rom/mega_put.6502 on an emulated Master whose MegaROM is served by a
 // stand-in for a One ROM with its Host Control plugin. The stand-in is written
-// from the ROM Bus Control Protocol's specification, not from the plugin.
+// from the ROM Bus Control Protocol's specification, not from the plugin. Like the
+// plugin in host_control_master/ it sees an address when A16 goes low: reads of ROMs
+// 9 to 11 and the MOS, and only the first of several with nothing in between.
 //
 //   node tools/selftest_mega_put.mjs MEGAROM.rom [PART...]
 //
@@ -34,7 +36,11 @@ class StandIn {
 		this.cpu = cpu;
 		this.faults = { slots: 2, romType: 0x0e, delay: 6, loadDelay: 20000, ...faults };
 		this.slots = Array.from({ length: 4 }, () => Buffer.alloc(MEGAROM, 0x55));
-		this.slots[0].set(stock);
+		this.flash = Buffer.from(stock);
+		if (this.faults.full) {
+			[1, 2, 3].forEach((bank) => (this.flash[bank * BANK + 0x3ee0] ^= 1));
+		}
+		this.slots[0].set(this.flash);
 		this.active = 0;
 		this.session = null;
 		this.recent = [];
@@ -211,7 +217,7 @@ class StandIn {
 					this.errors.push(`LOAD_SLOT ${args}`);
 					return false;
 				}
-				this.slots[args[0]].set(stock);
+				this.slots[args[0]].set(this.flash);
 				if (this.faults.badMos !== undefined) {
 					this.slots[args[0]][this.faults.badMos] ^= 1;
 				}
@@ -259,6 +265,13 @@ const tests = [
 	{ name: "twice", twice: true, says: "The ROM is in", result: 0 },
 	{ name: "bank 10", bank: 10, says: "The ROM is in", result: 0 },
 	{ name: "bank 14", bank: 14, says: "The ROM is in", result: 0 },
+	{ name: "bank 11, twice", bank: 11, twice: true, says: "The ROM is in", result: 0 },
+	{ name: "only asks", bank: 0, image: Buffer.alloc(BANK, 0xff), says: "answers", result: 10 },
+	{ name: "only asks, twice", bank: 0, twice: true, says: "answers", result: 10 },
+	{ name: "only asks, no Host Control", bank: 0, faults: { silent: true }, says: "no answer", result: 3 },
+	{ name: "rehearses", bank: 128 + 13, says: "all is well", result: 11 },
+	{ name: "rehearses, bad write", bank: 128 + 13, faults: { dropped: at13 }, image: Buffer.concat([Buffer.from([1]), hello.subarray(1)]), says: "reads back wrong", result: 8 },
+	{ name: "no room for replies", faults: { full: true }, says: "no room", result: 12 },
 	{ name: "four slots", faults: { slots: 4 }, says: "The ROM is in", result: 0 },
 	{ name: "slow replies", faults: { delay: 40, loadDelay: 60000 }, says: "The ROM is in", result: 0 },
 	{ name: "bank 9 refused", bank: 9, says: "10 to 14", result: 2 },
@@ -291,14 +304,21 @@ async function test({ faults, bank = 13, image = hello, unplugged, twice, says, 
 		await m.runFor(1_000_000);
 		await unplugged(m);
 	}
-	// Every read of the MegaROM, as the One ROM's chip select would show it.
+	// Every read, as A16 would show it to the One ROM.
+	let wasLow = false;
 	cpu.debugRead.add((address) => {
 		const selected = cpu.romsel & 15;
+		let at = MEGAROM;
 		if (address >= 0xc000 && (address < 0xfc00 || address >= 0xff00)) {
-			device.read(address - 0xc000);
+			at = address - 0xc000;
 		} else if (address >= 0x8000 && address < 0xc000 && selected >= 9) {
-			device.read((selected - 8) * BANK + address - 0x8000);
+			at = (selected - 8) * BANK + address - 0x8000;
 		}
+		const low = at < 0x10000;
+		if (low && !wasLow) {
+			device.read(at);
+		}
+		wasLow = low;
 	});
 	cpu.debugInstruction.add((pc) => {
 		if (pc === 0x2000) {
@@ -343,6 +363,12 @@ async function test({ faults, bank = 13, image = hello, unplugged, twice, says, 
 	if (result !== 0) {
 		check(type === typeBefore, "the MOS's table of ROMs changed");
 		check(device.active === 0 && device.switched === undefined, "it switched");
+		// Only the end of the ROM used to talk may be different.
+		const changed = [...device.slots[0].keys()].filter((at) => device.slots[0][at] !== device.flash[at]);
+		const end = (Math.floor((changed[0] ?? 0) / BANK) + 1) * BANK;
+		check(!changed.length || (changed[0] >= end - 264 && changed.at(-1) < end), "the ROMs in use changed");
+		check(result !== 10 || !device.counts["2,2"], "it did more than ask");
+		check(result !== 11 || device.slots[1].subarray(at13, at13 + BANK).equals(image), "the rehearsal didn't write the ROM");
 		return `${(cycles / 2_000_000).toFixed(1)} s`;
 	}
 	const want = Buffer.from(stock);
