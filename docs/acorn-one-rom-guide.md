@@ -22,7 +22,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Read a Master's whole MegaROM over USB | Proven, 44 s, every byte right | `tools/read_megarom.py` |
 | Program the MegaROM's One ROM with the Master on, with no reset | Proven once | `tools/program_megarom.py` |
 | Change a MegaROM bank from the PC, with the Master running | Proven, 4 s | Section 4 |
-| Change a MegaROM bank from the Master itself | Proven, under 10 s, on MOS 3.53. Needs the changed Host Control: the stock one can't see the Master's reads | `rom/mega_put.6502`, section 4 |
+| Change a MegaROM bank from the Master itself | Proven, 32 s in all, on MOS 3.53. Needs the changed Host Control: the stock one can't see the Master's reads | `tools/change_megarom.py`, section 4 |
 | Use a new ROM without any Break | Proven, on MOS 3.53 | Section 5 |
 | Load files from a ROM, with no disc | Proven on a Master; emulated on a Model B | `tools/rfs_rom.py` |
 | Type, press Shift, Escape or Break, and read the replies, over USB | Proven on a Master; can't work on OS 1.20 | `tools/onerom_remote.py` |
@@ -132,7 +132,7 @@ What could make it work:
 
 It should work in an ordinary ROM socket, whose selects are normal, but that hasn't been tried either.
 
-**`tools/change_megarom.py NEW.rom 13` does all of this with one command,** in about 25 seconds. Its checks and its loading and running have been tried on a real Master, but with a stand-in for the part that talks to the MegaROM's One ROM. That part is `rom/mega_put.6502`, proven by itself.
+**`tools/change_megarom.py NEW.rom 13` does all of this with one command.** Proven on a real Master: it put ADFS back in bank 13 in 32 seconds, and the whole live MegaROM was then the same as the stored one. The ROM is switched on even if the bank is unplugged, until the next Ctrl-Break. To leave it off, write 0 to &2A1 + bank.
 
 `rom/mega_put.6502` is a complete RBCP program for changing a bank. **Asking is proven on the real Master:** with `?&70=0` the One ROM replied that it has 2 slots, is serving slot 0, and that it holds a 231024. Comparing the whole live MegaROM before and after, only 12 bytes were different, all in the reply area at &BEF8 in ROM 11. **The rehearsal is proven too:** the Master wrote the 16 KB Hello ROM into bank 13 of the spare slot in under 10 seconds. Read over USB, all 128 KB of that slot was right, and the live MegaROM had changed only in the reply area. The live decoder reported mismatches while it ran, so `onerom_remote.py run` said it had lost track. That is only the PC's view of it (section 8): go by ?&71. **The switch is proven:** with `?&70=13` the Master did it all in under 10 seconds and went on running from the new slot. The whole live MegaROM was right, and `*MEGA` worked with no Break. All of this was on MOS 3.53. 3.20 and 3.50 are emulated only. It passes on MOS 3.20, 3.50 and 3.53 with a stand-in that sees just what A16 shows. An earlier version, which talked through the bank being replaced, said "no answer from the One ROM" on the real Master, and does the same with that stand-in.
 
@@ -297,7 +297,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
-| 26 December 2026 | One command to put a ROM in a MegaROM bank |
+| 26 December 2026 | One command to put a ROM in a MegaROM bank, proven |
 | 26 December 2026 | Why the live decoder loses its place while `mega_put` runs |
 | 26 December 2026 | 16 KB written to the Master's memory in 7 seconds |
 | 26 December 2026 | The Master changed a ROM in its own MegaROM, and used it without a Break |

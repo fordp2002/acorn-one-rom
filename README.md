@@ -191,7 +191,7 @@ tools/change_megarom.py NEW.rom 13 --rehearse    everything but the switch
 tools/change_megarom.py NEW.rom 13               put it in bank 13
 ```
 
-This needs two One ROMs on USB: the one with the trace plugin, and the MegaROM's, with the Host Control in `host_control_master/`. It loads the ROM and `rom/mega_put.bin` into the Master, has the Master make the change, and checks the MegaROM over USB. It takes about 25 seconds. The Master must be at BASIC's prompt. It refuses to overwrite a BASIC program, or to replace the language that is running.
+This needs two One ROMs on USB: the one with the trace plugin, and the MegaROM's, with the Host Control in `host_control_master/`. It loads the ROM and `rom/mega_put.bin` into the Master, has the Master make the change, and checks the MegaROM over USB. It takes about 30 seconds. The Master must be at BASIC's prompt. It refuses to overwrite a BASIC program, or to replace the language that is running.
 
 The rest of this section is how it works, and how to do it by hand.
 
