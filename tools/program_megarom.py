@@ -28,6 +28,7 @@ from onerom_trace import NoReply, TraceError
 HERE = os.path.dirname(os.path.abspath(__file__))
 WAITER = os.path.join(HERE, "..", "rom", "mega_wait.bin")
 BOARD = "fire-28-a"
+RESULT = 0x70
 SUM = 0x78
 SIZE = 131072
 
@@ -75,7 +76,7 @@ def wait_program(passes: int, timeout: float, on_waiting=None) -> bytes:
 			called.append(True)
 			on_waiting()
 
-	return onerom_remote.run("?&7E=%d:CALL &2000" % passes, timeout=timeout, on_bytes=listen)
+	return onerom_remote.run("?&70=99:?&7E=%d:CALL &2000" % passes, timeout=timeout, on_bytes=listen)
 
 
 def rehearse(image: bytes):
@@ -110,10 +111,16 @@ def program(firmware: str, serial: str):
 	said = running[0].communicate()[0].replace(serial, "<serial>")
 	if running[0].returncode:
 		raise RemoteError("the onerom tool failed: %s. If the Master is still waiting, don't press Break: program again" % said.strip())
-	if fault:
-		raise RemoteError("the One ROM was programmed, but then: %s" % fault)
-	if b"MegaROM is back" not in reply:
-		raise RemoteError("the One ROM was programmed, but the Master said %r" % reply)
+	# The recorder can lose track of the BBC while the MegaROM is away, so don't
+	# go by the reply: ask for the program's result.
+	try:
+		link = onerom_remote.need_trace()
+		onerom_remote.prompt(link)
+		result = onerom_remote.read_memory(link, RESULT, 1)[0]
+	except (RemoteError, TraceError, NoReply) as e:
+		raise RemoteError("the One ROM was programmed, but then: %s" % (fault or e))
+	if result:
+		raise RemoteError("the One ROM was programmed, but the Master didn't see its MegaROM go")
 	print("Programmed, and the Master is at BASIC's prompt")
 
 

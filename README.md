@@ -155,7 +155,7 @@ tools/program_megarom.py IMAGE.rom --firmware NEW.bin
 
 ## Changing a ROM in a Master's MegaROM
 
-This is for a One ROM in the MegaROM socket, with the stock Host Control plugin. It has been tested only in an emulator, against a stand-in for the One ROM.
+This is for a One ROM in the MegaROM socket, with the stock Host Control plugin. The change itself has been tested only in an emulator, against a stand-in for the One ROM.
 
 `rom/mega_put.bin` loads at &2000 and the new 16 KB ROM at &3000:
 
