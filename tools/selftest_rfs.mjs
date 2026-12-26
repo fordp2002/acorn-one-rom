@@ -70,6 +70,41 @@ async function test(name) {
 		throw new Error(`SPEED: ${speed}`);
 	}
 	await command("*EXEC KEYS", 15, ["Typed by *EXEC", "42"]);
+	// Remote control, through the mailbox tools/onerom_remote.py writes to.
+	if (model === "Master") {
+		const base = cpu.romOffset + bank * BANK;
+		const remote = async (bytes, seconds, wanted) => {
+			for (const byte of bytes) {
+				const end = cpu.ramRomOs[base + 0x180];
+				cpu.ramRomOs[base + 0x100 + end] = byte;
+				cpu.ramRomOs[base + 0x180] = (end + 1) & 127;
+			}
+			await m.runFor(seconds * 2_000_000);
+			const got = m.drainText({ raw: true });
+			if (!got.includes(wanted)) {
+				throw new Error(`remote: expected "${wanted}", got "${got}"`);
+			}
+			if (m.readbyte(0xdf0 + bank) !== cpu.ramRomOs[base + 0x180]) {
+				throw new Error("remote: the mailbox was not emptied");
+			}
+		};
+		const chars = (text) => [...text].map((ch) => ch.charCodeAt(0));
+		m.drainText();
+		await remote(chars('FORI%=1TO9999:NEXT:P."done"\rP."typed while busy, longer than the buffer"\r'), 8, "\ntyped while busy, longer than the buffer\n");
+		await remote(chars("10GOTO10\rRUN\r"), 1, "RUN");
+		await remote([27], 1, "Escape at line 10");
+		await remote([0xfe], 4, "BASIC");
+		await remote(chars("P.?&28D+70\r"), 1, "70\n");
+		await remote([0xff], 4, "BASIC");
+		await remote(chars("P.?&28D+70\r"), 1, "71\n");
+		await remote(chars('*ROM\rCHAIN "HELLO"\r'), 6, "Hello from a One ROM");
+		// Swap the ROM while running, keeping the mailbox, then use it.
+		const swapped = Buffer.from(rom);
+		swapped.set(cpu.ramRomOs.subarray(base + 0x100, base + 0x181), 0x100);
+		cpu.ramRomOs.set(swapped, base);
+		await remote(chars('CHAIN "HELLO"\r'), 6, "Hello from a One ROM");
+	}
+
 	// LOOP never ends. Record what it puts on zero page and check it counts.
 	await m.type("*RUN LOOP");
 	await m.runFor(10_000_000);

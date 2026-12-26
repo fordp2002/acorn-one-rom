@@ -44,6 +44,7 @@ No further tests are added until these are proven on hardware.
 | `rom/rfs_header.6502` | Service code for a ROM Filing System ROM |
 | `rom/rfs_demo.rom` | Demo ROM with five files in it |
 | `tools/rfs_rom.py` | Packs files into a ROM Filing System ROM |
+| `tools/onerom_remote.py` | Types on a Master and resets it, over USB |
 | `tools/make_rfs_demo.py` | Makes the demo ROM |
 | `tools/check_loop.py` | Checks a capture of the demo ROM's `LOOP` program |
 | `tools/selftest_rfs.mjs` | Runs the demo ROM on emulated machines |
@@ -74,6 +75,22 @@ With `rom/rfs_demo.rom` in a sideways ROM socket (not the OS socket), type:
 | `*EXEC KEYS` | Types a `PRINT` line; shows `Typed by *EXEC` and `42` |
 
 `node tools/selftest_rfs.mjs` checks all this in jsbeeb on a Model B (OS 1.20) and a Master (MOS 3.20 and 3.50). On a real Master with MOS 3.50, with the ROM in a Fire 28 A, `*CAT` lists the files and `SPEED` loads 8 KB in 5.67 s (1,444 bytes/s) with 0 errors.
+
+## Remote control of a Master
+
+Every ROM made by `rfs_rom.py` also lets the PC control a Master over USB. It needs no RESET lead.
+
+```
+tools/onerom_remote.py check
+tools/onerom_remote.py type 'CHAIN "HELLO"'
+tools/onerom_remote.py escape
+tools/onerom_remote.py break               # as the Break key; power-on is the harsher kind
+tools/onerom_remote.py files NEW.rom       # swap in other files, until the One ROM restarts
+```
+
+The PC writes to a mailbox in the One ROM's copy of the ROM, and the MOS polls the ROM 100 times a second. With the trace plugin and its PHI2 lead, the PC also watches the bus to see that the BBC took each byte.
+
+It needs the MOS's interrupts, so it can't recover a crashed machine; that needs the RESET lead. OS 1.20 has no such polling, so it doesn't work on a Model B. Proven on a real Master with MOS 3.50 (26 December 2026): typing, Escape, both resets, and loading a file after swapping the ROM with no Break. Just after a reset the BBC can take over 10 seconds to start reading its keyboard; what was sent waits for it.
 
 ## How the ROM keeps the trace predictable
 

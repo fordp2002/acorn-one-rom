@@ -29,7 +29,22 @@ tools/rfs_rom.py OUT.rom FILE[,NAME[,LOAD[,EXEC]]] ...
 
 `node tools/selftest_rfs.mjs` tests the demo ROM on a Model B and on a Master with MOS 3.20 and 3.50. It needs jsbeeb beside this repository. For other files, load the new ROM the same way and type the commands the user will type.
 
-## 3. Program
+## 3. Swap the files in (Master, no programming)
+
+If the One ROM already serves a ROM with remote control, nothing needs programming or resetting. Ask before typing on or resetting the user's machine.
+
+```
+tools/onerom_remote.py check                 # is the BBC listening?
+tools/onerom_remote.py files OUT.rom         # lasts until the One ROM restarts
+tools/onerom_remote.py type '*ROM'
+tools/onerom_remote.py type 'CHAIN "NAME"'   # also: escape, break, power-on
+```
+
+To read results back, have BASIC print them in a loop, record with `onerom_trace.py capture NAME --no-reset`, and look for `JMP (020E)` in the `decode6502` trace: A is each character printed.
+
+## 4. Program
+
+Needed only to keep the files after the One ROM restarts, or for a Model B.
 
 `onerom` is `../../working/one-rom/rust/target/release/onerom`. Check the board revision with `onerom scan --slots`. Don't show or store serial numbers.
 
@@ -44,7 +59,7 @@ onerom inspect peek live --address 0 --length 16384 --output CHECK.bin     # com
 - Programming replaces everything on the One ROM, and stops it serving for a few seconds. **Ask first:** it may be in a running BBC. `onerom inspect gpio` run twice shows whether the address lines are changing.
 - USB can stay connected while the One ROM is in a powered BBC.
 
-## 4. On the BBC
+## 5. On the BBC
 
 The One ROM goes in a sideways ROM socket, not the OS or MegaROM socket.
 

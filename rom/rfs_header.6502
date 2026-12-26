@@ -10,6 +10,16 @@
 \       lower claims the call, and sets ROMPTR and ROMNO
 \   14  read a byte: returned in Y
 \ Works on OS 1.20 and later, and on the Master.
+\
+\ On a Master it also lets the PC control the BBC (tools/onerom_remote.py). The PC writes
+\ into the mailbox below, in the One ROM's copy of this ROM. The MOS polls this
+\ ROM 100 times a second, and each time it takes one byte from the mailbox:
+\   0        ignored
+\   &FE      reset, as Break does
+\   &FF      reset, as at power-on
+\   others   typed on the keyboard; 27 acts as Escape
+\ Until the keyboard buffer has room, the byte stays in the mailbox.
+\ OS 1.20 has no such polling, so on a Model B only the files work.
 \ ============================================================================
 
 CPU 0						\ NMOS 6502 instructions only
@@ -18,6 +28,17 @@ THISROM	= &F4				\ number of the ROM paged in
 ROMNO	= &F5				\ 15 - number of the ROM being read
 ROMPTR	= &F6				\ address of the next byte to read
 
+TAKEN	= &0DF0			\ + ROM number: place of the next mailbox byte to take
+SYSTEM_VIA_IER	= &FE4E
+RESET_VECTOR	= &FFFC
+OSBYTE	= &FFF4
+
+MAILBOX_SIZE	= 128			\ a power of 2
+KEYS_BREAK		= &FE
+KEYS_POWER_ON	= &FF
+
+SERVICE_RESET	= 39			\ Master only, at every reset
+SERVICE_POLL	= 21
 SERVICE_START	= 13
 SERVICE_BYTE	= 14
 
@@ -40,6 +61,10 @@ ORG &8000
 	BEQ start_reading
 	CMP #SERVICE_BYTE
 	BEQ read_byte
+	CMP #SERVICE_POLL
+	BEQ poll
+	CMP #SERVICE_RESET
+	BEQ reset
 	RTS
 
 .start_reading
@@ -78,6 +103,79 @@ ORG &8000
 .not_ours
 	PLA
 	RTS
+
+\ At every reset: forget anything waiting, and ask to be polled.
+.reset
+	PHA
+	TYA
+	PHA
+	LDA mailbox_end
+	STA TAKEN, X
+	LDA #22					\ add one to the count of ROMs wanting polls
+	JSR OSBYTE
+	LDX THISROM
+	PLA
+	TAY
+	PLA
+	RTS
+
+\ Y = ROMs still to be polled. The last one claims the call.
+.poll
+	TYA
+	PHA
+	LDY TAKEN, X
+	CPY mailbox_end
+	BEQ polled
+	LDA mailbox, Y
+	BEQ taken
+	CMP #KEYS_BREAK
+	BCS reset_host
+	TAY
+	LDX #0					\ keyboard buffer
+	LDA #153				\ insert, checking for Escape
+	JSR OSBYTE
+	BCS polled				\ buffer full: try again next time
+
+.taken
+	LDX THISROM
+	LDA TAKEN, X
+	CLC
+	ADC #1
+	AND #MAILBOX_SIZE - 1
+	STA TAKEN, X
+
+.polled
+	LDX THISROM
+	PLA
+	TAY
+	DEY
+	BEQ last_poll
+	LDA #SERVICE_POLL
+	RTS
+
+.last_poll
+	LDA #0
+	RTS
+
+.reset_host
+	SEI
+	CMP #KEYS_POWER_ON
+	BNE jump_reset
+	LDA #&7F				\ no VIA interrupts enabled: the MOS takes it as power-on
+	STA SYSTEM_VIA_IER
+
+.jump_reset
+	JMP (RESET_VECTOR)
+
+ASSERT P% <= &8100
+SKIPTO &8100
+
+.mailbox
+	SKIP MAILBOX_SIZE
+
+.mailbox_end				\ place after the last byte the PC has put in
+	EQUB 0
+	EQUS "ONEROM REMOTE 1"
 
 .files
 
