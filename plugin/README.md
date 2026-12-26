@@ -4,7 +4,7 @@
 
 A One ROM user plugin that resets a 6502 host and records its data bus, one byte per PHI2 cycle, until the buffer is full. One ROM keeps serving its ROM. `../tools/onerom_trace.py` runs it from the PC.
 
-**Status:** version 0.4.0. The whole capture is tested only on a PC, with the PIO programs in an emulator. On a real One ROM (Fire 28 A, firmware 0.8.2, no leads) version 0.1.0 started, talked over USB and loaded ROM images. Version 0.2.0, which adds revisions A and B, ran on a Fire 28 A in a running Master (MOS 3.50) with no leads fitted: its serial port and ROM loading work, and a capture ends cleanly with no samples. **Version 0.4.0 made the first real recording on 26 December 2026,** from that Master with only PHI2 connected: 393,212 cycles of the MOS at the BASIC prompt. PHI2 was a steady 2 MHz. `decode6502` gave 107,503 lines with no failed predictions (started 5 bytes in), and all 106,868 instructions it placed in the MOS match the MOS 3.50 ROM. Ten recordings of `LOOP` (3,932,120 cycles) then had every byte right. RESET has not been tried on hardware. 
+**Status:** version 0.5.0, which adds live decoding (see "Live decoding" below), proven on a real Master. A capture from a reset is tested only on a PC, with the PIO programs in an emulator. On a real One ROM (Fire 28 A, firmware 0.8.2, no leads) version 0.1.0 started, talked over USB and loaded ROM images. Version 0.2.0, which adds revisions A and B, ran on a Fire 28 A in a running Master (MOS 3.50) with no leads fitted: its serial port and ROM loading work, and a capture ends cleanly with no samples. **Version 0.4.0 made the first real recording on 26 December 2026,** from that Master with only PHI2 connected: 393,212 cycles of the MOS at the BASIC prompt. PHI2 was a steady 2 MHz. `decode6502` gave 107,503 lines with no failed predictions (started 5 bytes in), and all 106,868 instructions it placed in the MOS match the MOS 3.50 ROM. Ten recordings of `LOOP` (3,932,120 cycles) then had every byte right. RESET has not been tried on hardware.
 
 ## Needs
 
@@ -29,7 +29,7 @@ Fit both with the power off.
 
 ## Leads: revisions A and B
 
-These have no X pads, so the leads go to the SEL pads. **Those pads are 3.3 V only: never connect the BBC straight to them.** This wiring has not been tried on hardware yet.
+These have no X pads, so the leads go to the SEL pads. **Those pads are 3.3 V only: never connect the BBC straight to them.** The PHI2 half works on a real Master; the RESET half has not been tried on hardware yet.
 
 `adapter/` has a stripboard layout for both that plugs onto the header of a revision A2, A3 or A4. It uses a transistor for RESET instead of a level shifter board.
 
@@ -53,6 +53,16 @@ make test       # the plugin and PC tool against an emulated One ROM and BBC
 ```
 
 Both expect `one-rom` in the `working` folder beside this repository. The tests also need `epio` and `apio` there, at the versions in `one-rom/firmware/test.mk`. Set `ONE_ROM`, `EPIO` or `APIO` to use others.
+
+`make test` runs two suites, which can also be run alone:
+
+- `make test-plugin` runs the plugin and the PC tool against the emulated One ROM. That can't run ARM code, so its live decoding is all in C.
+- `make test-fast` runs the decoder's real ARM code in an emulator and checks that it agrees with the C at every stop: on the recordings, on damaged ones, and on invented instructions covering every opcode. It needs the Python package `unicorn`, and says it is skipped without it. To install that in an environment of its own:
+
+```
+python3 -m venv ~/unicorn && ~/unicorn/bin/pip install unicorn
+make test PYTHON=~/unicorn/bin/python
+```
 
 To make a complete image for a Model B, serving the test ROM (use `fire-28-d` for revision D):
 
@@ -83,6 +93,42 @@ onerom firmware build --board fire-28-c --plugin usb --plugin file=build/trace_p
 
 Ctrl-Break ends the loop. `decode6502` can start in the middle of a program, but may guess a register wrongly at first and then report false errors, so don't judge such a capture by its error count.
 
+## Live decoding
+
+The One ROM can decode a Master's instructions as they run. It needs only PHI2.
+
+```
+../tools/onerom_trace.py vdu                  show what the Master prints, until Ctrl-C
+../tools/onerom_trace.py decode --seconds 10  check that it keeps up
+```
+
+`vdu` sends the PC each byte that goes through OSWRCH's `JMP (&020E)`, with the character in A. `--codes` shows VDU codes as numbers and `--raw` writes the bytes themselves. It can't see text a program writes straight into screen memory.
+
+**How it works.** DMA puts the bus in a 32 KB ring. The decoder has only the data, so it follows the registers and flags to know how long each instruction takes. It checks every value the CPU writes that it can predict. If one is wrong it forgets everything and finds its place again, which takes up to about 15,000 cycles (7.5 ms) in normal use.
+
+| File | What |
+| --- | --- |
+| `src/trace_decode.c` | The whole decoder in C, with every rule. It is the reference |
+| `src/trace_fast.S` | The common instructions in Cortex-M33 assembler, one routine for each opcode |
+| `src/trace_fast.c` | Passes work between them |
+
+The assembler never decides that something is wrong. When it meets a 1 MHz address, decimal arithmetic, a likely interrupt or a value it didn't expect, it changes nothing and leaves that instruction to the C. Both are copied to RAM to run, so they may not refer to anything outside themselves; `make` checks that.
+
+**Measured on a real Master with MOS 3.50 (26 December 2026),** at 150 MHz, where 2 MHz allows 75 clocks for each cycle:
+
+| Running | Cycles | Lost | Values checked | Wrong | Clocks for each cycle |
+| --- | --- | --- | --- | --- | --- |
+| BASIC prompt, 40 s | 79,952,906 | 0 | 2,637,341 | 0 | 11.5 |
+| `LOOP`, 30 s | 59,964,251 | 0 | 2,855,440 | 0 | 11.6 |
+
+The C alone, from flash, took 55 at the prompt.
+
+**Limits:**
+
+- The Master's 65C12 only, not the Model B's NMOS 6502.
+- 1 MHz accesses are allowed for by address, for absolute addressing only, as `decode6502` does.
+- Starting part way through the power-on memory clear, it can't find its place until that ends.
+
 ## Differences from the Phase 1 specification
 
 - **Sampling.** The specification latches the data just after PHI2 falls, with the input synchronisers bypassed. This samples throughout PHI2 high, with the synchronisers on, and keeps a sample taken 7 to 27 ns before PHI2 is seen to fall. So a late PHI2 does no harm.
@@ -101,6 +147,8 @@ The plugin uses the USB plugin's second serial port, named "One ROM Trace". Comm
 | `capture hold=100 reset=x1 phi2=x2 bytes=N phi2cycles=N rom=staged` | Runs a capture. Every option may be left out. `reset=none` records without a reset. The pads are `sel_b` and `sel_a` on revisions A and B |
 | `get what=samples first=N count=N` | Sends 1,024-byte blocks of the last capture. `what=phi2` sends the PHI2 timings |
 | `load size=N crc=HEX` | Takes a ROM image for the next capture: replies `load = ready`, then reads N bytes |
+| `decode ms=N send=vdu` | Decodes live for N ms, or for ever if N is 0, until any byte arrives. Then sends its counts. `send=vdu` sends the VDU bytes as well |
+| `decode from=samples` | Decodes the last capture and sends the counts, to compare with the PC's |
 | `stage slot=N` | Takes a stored ROM slot for the next capture |
 
-Replies are frames: `O`, `T`, type, 0, then a sequence number, payload length, payload and CRC-32 of all before it, with numbers as little-endian 32-bit. Types are `T` (a `key = value` line), `S` and `P` (sample and PHI2 blocks, numbered by block), `K` (done) and `E` (refused, with the reason).
+Replies are frames: `O`, `T`, type, 0, then a sequence number, payload length, payload and CRC-32 of all before it, with numbers as little-endian 32-bit. Types are `T` (a `key = value` line), `S` and `P` (sample and PHI2 blocks, numbered by block), `V` (VDU bytes, numbered by how many came before), `K` (done) and `E` (refused, with the reason).

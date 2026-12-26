@@ -16,20 +16,21 @@ APIO ?= $(WORKING)/apio
 
 CROSS ?= arm-none-eabi-
 HOST_CC ?= cc
+PYTHON ?= python3
 
 ORA := $(ONE_ROM)/firmware/ora
 USB := $(ONE_ROM)/plugins/system/usb/include
 
 BUILD := build
 NAME := trace_plugin
-SRC := src/trace_main.c src/trace_hw.c
-HDR := src/trace_hw.h src/trace_pio.h Makefile
+SRC := src/trace_main.c src/trace_hw.c src/trace_decode.c src/trace_fast.c src/trace_fast.S
+HDR := src/trace_hw.h src/trace_pio.h src/trace_decode.h src/trace_fast.h Makefile
 
 WARN := -Wall -Wextra -Werror -std=c11
 CFLAGS := -mcpu=cortex-m33 -mthumb -mfloat-abi=hard -mfpu=fpv5-sp-d16 -Os $(WARN) -ffreestanding -ffunction-sections -fdata-sections -fstack-usage -I$(ORA) -I$(USB)
 LDFLAGS := -nostdlib -L$(ORA) -T$(ORA)/plugin.ld -Wl,--defsym,PLUGIN_TYPE=1 -Wl,--fatal-warnings -Wl,--gc-sections -Wl,-Map=$(BUILD)/$(NAME).map
 
-.PHONY: all test clean
+.PHONY: all test test-fast test-plugin clean
 
 all: $(BUILD)/$(NAME).bin
 
@@ -37,7 +38,23 @@ $(BUILD)/%.o: src/%.c $(HDR)
 	@mkdir -p $(BUILD)
 	$(CROSS)gcc $(CFLAGS) -c $< -o $@
 
-$(BUILD)/$(NAME).elf: $(BUILD)/trace_main.o $(BUILD)/trace_hw.o
+$(BUILD)/trace_fast_asm.o: src/trace_fast.S $(HDR)
+	@mkdir -p $(BUILD)
+	$(CROSS)gcc $(CFLAGS) -c $< -o $@
+
+# The decoder has to keep up with the bus.
+$(BUILD)/trace_fast.o: CFLAGS += -O2
+$(BUILD)/trace_decode.o: CFLAGS += -O2 -fPIC
+
+# Both halves of the decoder are copied to RAM, so they must fit and refer to
+# nothing else.
+$(BUILD)/trace_decode.checked: $(BUILD)/trace_decode.o $(BUILD)/trace_fast_asm.o
+	@! $(CROSS)readelf -r $^ | grep -E -A99 "text.(decode|fast)_run'" | grep R_ARM || (echo "The decoder refers to something else"; false)
+	@$(CROSS)nm -S $(BUILD)/trace_decode.o | awk '$$4 == "decode_run" { n = strtonum("0x" $$2) } END { print "decode_run is " n " bytes of 6144"; exit !(n && n <= 6144) }'
+	@$(CROSS)nm $(BUILD)/trace_fast_asm.o | awk '$$3 == "fast_run_end" { n = strtonum("0x" $$1) } END { print "fast_run is " n " bytes of 12288"; exit !(n && n <= 12288) }'
+	@touch $@
+
+$(BUILD)/$(NAME).elf: $(BUILD)/trace_main.o $(BUILD)/trace_hw.o $(BUILD)/trace_decode.o $(BUILD)/trace_fast.o $(BUILD)/trace_fast_asm.o | $(BUILD)/trace_decode.checked
 	$(CROSS)gcc $(CFLAGS) $(LDFLAGS) $^ -lc -lgcc -o $@
 
 $(BUILD)/$(NAME).bin: $(BUILD)/$(NAME).elf
@@ -52,11 +69,28 @@ $(BUILD)/epio.o: $(EPIO_SRC)
 	cd $(BUILD)/epio && $(HOST_CC) -O2 -w $(addprefix -I,$(abspath $(EPIO)/include $(APIO)/include)) -DAPIO_EMULATION=1 -c $(abspath $(EPIO_SRC))
 	ld -r $(BUILD)/epio/*.o -o $@
 
-$(BUILD)/fake_device: test/fake_device.c src/trace_main.c $(HDR) $(BUILD)/epio.o
+$(BUILD)/fake_device: test/fake_device.c src/trace_main.c src/trace_decode.c src/trace_fast.c $(HDR) $(BUILD)/epio.o
 	@mkdir -p $(BUILD)
-	$(HOST_CC) -O2 -g $(WARN) -D_GNU_SOURCE -DORA_HOST_TEST=1 -fshort-enums -Isrc -I$(ORA) -I$(USB) $(EPIO_FLAGS) test/fake_device.c src/trace_main.c $(BUILD)/epio.o -o $@
+	$(HOST_CC) -O2 -g $(WARN) -D_GNU_SOURCE -DORA_HOST_TEST=1 -DEXIT_TIMEOUT_MS=100u -fshort-enums -Isrc -I$(ORA) -I$(USB) $(EPIO_FLAGS) test/fake_device.c src/trace_main.c src/trace_decode.c src/trace_fast.c $(BUILD)/epio.o -o $@
 
-test: all $(BUILD)/fake_device
+$(BUILD)/decode_file: test/decode_file.c src/trace_decode.c $(HDR)
+	@mkdir -p $(BUILD)
+	$(HOST_CC) -O2 -g $(WARN) -Isrc test/decode_file.c src/trace_decode.c -o $@
+
+# The plugin's decoder alone, to run in an ARM emulator.
+$(BUILD)/test_fast.elf: $(BUILD)/trace_decode.o $(BUILD)/trace_fast.o $(BUILD)/trace_fast_asm.o
+	$(CROSS)gcc $(CFLAGS) -nostdlib -Wl,-Ttext=0x10000000,-e,decode_fast $^ -lgcc -o $@
+
+$(BUILD)/test_fast.bin: $(BUILD)/test_fast.elf
+	$(CROSS)objcopy -O binary $< $@
+
+test: test-fast test-plugin
+
+# PYTHON needs the package unicorn for this one. It is skipped without.
+test-fast: $(BUILD)/test_fast.bin $(BUILD)/decode_file
+	$(PYTHON) test/test_fast.py ../captures/master-mos350-prompt.bin ../captures/master-mos350-loop.bin
+
+test-plugin: all $(BUILD)/fake_device $(BUILD)/decode_file
 	python3 test/run_tests.py
 
 clean:

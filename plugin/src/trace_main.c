@@ -17,13 +17,15 @@
 #include <plugin.h>
 #include <usb_peer.h>
 
+#include "trace_decode.h"
+#include "trace_fast.h"
 #include "trace_hw.h"
 #include "trace_pio.h"
 
 #define VERSION_MAJOR		0
-#define VERSION_MINOR		4
+#define VERSION_MINOR		5
 #define VERSION_PATCH		0
-#define VERSION_TEXT		"0.4.0"
+#define VERSION_TEXT		"0.5.0"
 
 #define TX_CHANNEL			ORA_LOG_CHANNEL_2
 #define RX_CHANNEL			ORA_LOG_CHANNEL_3
@@ -35,13 +37,30 @@
 #define MAX_HOLD_MS			10000u
 #define DEFAULT_PHI2_CYCLES	16384u
 #define MAX_PHI2_CYCLES		65536u
+// The tests use a shorter one, because the emulator is slow.
+#ifndef EXIT_TIMEOUT_MS
 #define EXIT_TIMEOUT_MS		1000u
+#endif
 #define STALL_MS			10u
 #define LEAD_CHECK_MS		2u
 #define SWAPPED_EDGES		16u
 
 #define BLOCK_SIZE			1024u
 #define LINE_MAX_LEN		80u
+
+// Live decoding: the ring the bus goes into, how close to full it may get, and
+// how many cycles to decode between looks at anything else.
+#define RING_BITS			15u
+#define RING_SIZE			(1u << RING_BITS)
+#define RING_MARGIN			2048u
+#define DECODE_BURST		1024u
+// Wait for this many first, because starting takes time. It is 128 us.
+#define DECODE_BATCH		256u
+#define DEFAULT_DECODE_MS	1000u
+#define MAX_DECODE_MS		600000u
+// VDU bytes are sent when there are this many, or the first is this old.
+#define VDU_MAX				192u
+#define VDU_WAIT_MS			20u
 #define NO_GPIO				0xFFu
 #define NO_SLOT				0xFFu
 
@@ -74,8 +93,23 @@ struct Sm
 };
 
 typedef struct State State;
+// Kept at the end of the capture buffer's RAM.
+typedef struct DecodeRam DecodeRam;
+struct DecodeRam
+{
+	uint8_t order[256];
+	Instruction instructions[256];
+	uint8_t vdu[VDU_MAX];
+	uint32_t handlers[256];
+	uint8_t code[DECODE_CODE_MAX] __attribute__((aligned(16)));
+	uint8_t fast[FAST_CODE_MAX] __attribute__((aligned(16)));
+};
+#define DECODE_RAM_SIZE		24576u
+_Static_assert(sizeof(DecodeRam) <= DECODE_RAM_SIZE, "DECODE_RAM_SIZE is too small");
+
 struct State
 {
+	DecodeCode decode;
 	Api api;
 	ora_lookup_fn_t lookup;
 	const char *setup_error;
@@ -574,7 +608,7 @@ static void find_buffer(void)
 	if ((count > 2u) && (s.api.slot_info(2, &addr, NULL, NULL) == ORA_RESULT_OK))
 	{
 		s.buffer_addr = addr;
-		s.buffer_size = (count - 2u) * s.slot_size;
+		s.buffer_size = (count - 2u) * s.slot_size - DECODE_RAM_SIZE;
 	}
 }
 
@@ -930,8 +964,6 @@ static void arm_capture(const Capture *c)
 	load_program(capture_program, CAPTURE_LEN, p);
 	hw_sm_setup(s.block, s.timer.sm, SM_EXEC_WRAP(e + EXIT_WRAP_BOTTOM, e + EXIT_WRAP_TOP) | SM_EXEC_JMP_PIN((uint32_t)c->reset & 31u), SM_SHIFT_AUTOPUSH_32 | SM_SHIFT_IN_RIGHT | SM_SHIFT_JOIN_RX, 0, e);
 	hw_sm_setup(s.block, s.capture.sm, SM_EXEC_WRAP(p + CAPTURE_WRAP_BOTTOM, p + CAPTURE_WRAP_TOP) | SM_EXEC_JMP_PIN((uint32_t)c->phi2), SM_SHIFT_AUTOPUSH_32 | SM_SHIFT_IN_RIGHT | SM_SHIFT_JOIN_RX | SM_SHIFT_IN_COUNT(8u), SM_PIN_IN_BASE((uint32_t)s.data_base), p);
-	hw_dma_start(s.dma, s.block, s.capture.sm, s.samples_addr, c->sample_words);
-	hw_sm_enable(s.block, s.capture.sm);
 }
 
 // Release RESET and time how long it takes to go high.
@@ -1100,6 +1132,8 @@ static const char *cmd_capture(void)
 	}
 	stop_phi2_timing(&c);
 	arm_capture(&c);
+	hw_dma_start(s.dma, s.block, s.capture.sm, s.samples_addr, c.sample_words);
+	hw_sm_enable(s.block, s.capture.sm);
 	if (c.reset != NO_GPIO)
 	{
 		leave_reset(&c);
@@ -1154,6 +1188,276 @@ static const char *cmd_get(void)
 	return NULL;
 }
 
+static void send_decoder(const Decoder *d)
+{
+	static const char *const names[] = { "pc", "a", "x", "y", "s" };
+	const int32_t values[] = { d->pc, d->a, d->x, d->y, d->s };
+
+	send_uint("instructions", d->instructions);
+	send_uint("interrupts", d->interrupts);
+	send_uint("checks", d->checks);
+	send_uint("mismatches", d->mismatches);
+	send_uint("unsure_cycles", d->unsure_cycles);
+	send_uint("in_step", d->in_step);
+	for (uint32_t i = 0; i < 5u; i++)
+	{
+		if (values[i] < 0)
+		{
+			send_text(names[i], "unknown");
+		}
+		else
+		{
+			send_hex(names[i], (uint32_t)values[i]);
+		}
+	}
+}
+
+// Bytes the machine has sent to its VDU.
+typedef struct Vdu Vdu;
+struct Vdu
+{
+	uint32_t held;
+	uint32_t sent;
+	uint32_t unknown;
+	uint32_t since;
+};
+
+// How long decoding took: 150 MHz gives 7500 hundredths of a clock for each
+// 2 MHz cycle.
+static void send_speed(uint64_t clocks, uint32_t cycles)
+{
+	send_uint("clocks_per_100_cycles", (cycles == 0u) ? 0u : (uint32_t)((clocks * 100u) / cycles));
+	send_uint("sysclk_mhz", s.sysclk_mhz);
+}
+
+// Put what the decoder needs in the RAM kept for it, where it runs faster.
+static void set_up_decoder(Decoder *d, uint32_t scrambled)
+{
+	uint32_t base = s.buffer_addr + s.buffer_size;
+	DecodeRam *ram = ORA_SRAM_PTR(base);
+
+	for (uint32_t i = 0; i < 256u; i++)
+	{
+		uint32_t out = 0;
+		for (uint32_t bit = 0; bit < 8u; bit++)
+		{
+			out |= ((i >> (scrambled ? s.data_bit[bit] : bit)) & 1u) << bit;
+		}
+		ram->order[i] = (uint8_t)out;
+		ram->instructions[i] = decode_table[i];
+	}
+	d->order = ram->order;
+	d->table = ram->instructions;
+	s.decode.run = (DecodeRun)hw_copy_code((uintptr_t)decode_run, base + (uint32_t)offsetof(DecodeRam, code), DECODE_CODE_MAX);
+#if !defined(ORA_HOST_TEST)
+	// The tests have the C do everything. test_fast.py tests this half.
+	s.decode.fast = (FastRun)hw_copy_code((uintptr_t)fast_run, base + (uint32_t)offsetof(DecodeRam, fast), FAST_CODE_MAX);
+	s.decode.handlers = ram->handlers;
+	fast_set_handlers(ram->handlers, ram->order, base + (uint32_t)offsetof(DecodeRam, fast));
+#endif
+}
+
+// Decode the last capture.
+static const char *decode_samples(Decoder *d)
+{
+	uint64_t clocks = 0;
+
+	if (s.samples_bytes < DECODE_LOOKAHEAD)
+	{
+		return "no samples: capture first";
+	}
+	set_up_decoder(d, 0);
+	d->ring = ORA_SRAM_PTR(s.samples_addr);
+	d->mask = 0xFFFFFFFFu;
+	decode_restart(d, 0);
+	while (d->pos + DECODE_LOOKAHEAD <= s.samples_bytes)
+	{
+		uint32_t start = hw_clocks();
+		uint32_t last = s.samples_bytes - DECODE_LOOKAHEAD;
+		if (last - d->pos > DECODE_BURST)
+		{
+			last = d->pos + DECODE_BURST;
+		}
+		(void)decode_fast(d, &s.decode, last);
+		clocks += hw_clocks() - start;
+		pause();
+	}
+	send_uint("cycles", d->pos);
+	send_decoder(d);
+	send_speed(clocks, d->pos);
+	return NULL;
+}
+
+// Send the VDU bytes collected so far, in a 'V' frame: how many so far, then
+// the bytes.
+static void send_vdu(Vdu *v)
+{
+	DecodeRam *ram = ORA_SRAM_PTR(s.buffer_addr + s.buffer_size);
+
+	frame_begin('V', v->sent, v->held);
+	tx_body(ram->vdu, v->held);
+	frame_end();
+	v->sent += v->held;
+	v->held = 0;
+}
+
+// Bytes in the ring that haven't been decoded. The last word or two may still
+// be on their way to memory, so they are left out.
+static uint32_t ring_waiting(const Decoder *d)
+{
+	uint32_t waiting = (hw_dma_ring_words(s.dma) * 4u - d->pos) & (HW_RING_COUNT * 4u - 1u);
+
+	return (waiting > 8u) ? waiting - 8u : 0u;
+}
+
+// Decode the bus as it happens, for ms (0 is for ever) or until the PC sends
+// something. After 35 minutes the counts go round to 0.
+static const char *decode_live(Decoder *d, uint32_t ms, uint32_t send_wrch)
+{
+	Capture c = { 0 };
+	Vdu v = { 0 };
+	DecodeRam *ram = ORA_SRAM_PTR(s.buffer_addr + s.buffer_size);
+	const char *stop_reason = "time is up";
+	uint64_t clocks = 0;
+	uint32_t cycles = 0;
+	uint32_t lost = 0;
+	uint32_t gaps = 0;
+	uint32_t most_waiting = 0;
+	uint32_t start = s.api.uptime();
+	uint32_t last_data = start;
+	uint32_t got = 0;
+	uint8_t ch;
+
+	if ((s.buffer_size < RING_SIZE + FAST_GUARD) || ((s.buffer_addr & (RING_SIZE - 1u)) != 0u))
+	{
+		return "not enough spare RAM slots to decode live";
+	}
+	c.reset = NO_GPIO;
+	c.phi2 = s.pad_gpio[1];
+	s.samples_bytes = 0;
+	s.phi2_bytes = 0;
+	set_up_decoder(d, s.data_scrambled);
+	d->ring = ORA_SRAM_PTR(s.buffer_addr);
+	d->mask = RING_SIZE - 1u;
+
+	arm_capture(&c);
+	hw_dma_start_ring(s.dma, s.block, s.capture.sm, s.buffer_addr, RING_BITS);
+	decode_restart(d, 0);
+	hw_sm_enable(s.block, s.capture.sm);
+	while (((ms == 0u) || ((uint32_t)(s.api.uptime() - start) < ms)) && !s.tx_failed)
+	{
+		uint32_t waiting = ring_waiting(d);
+		uint32_t from = d->pos;
+		uint32_t began;
+
+		if (waiting > most_waiting)
+		{
+			most_waiting = waiting;
+		}
+		if (waiting > RING_SIZE - RING_MARGIN)
+		{
+			// Fell behind, and the oldest may be overwritten. Go on from now.
+			gaps++;
+			lost += waiting;
+			decode_restart(d, d->pos + waiting);
+			last_data = s.api.uptime();
+			continue;
+		}
+		if (waiting >= DECODE_BATCH)
+		{
+			DecodeResult result;
+			began = hw_clocks();
+			waiting -= DECODE_LOOKAHEAD;
+			result = decode_fast(d, &s.decode, from + ((waiting < DECODE_BURST) ? waiting : DECODE_BURST));
+			clocks += hw_clocks() - began;
+			cycles += d->pos - from;
+			last_data = s.api.uptime();
+			if ((result == DECODE_WRCH) && send_wrch)
+			{
+				if (d->a < 0)
+				{
+					// At the start it may be joining in half way through one.
+					v.unknown += d->in_step;
+				}
+				else
+				{
+					if (v.held == 0u)
+					{
+						v.since = last_data;
+					}
+					ram->vdu[v.held++] = (uint8_t)d->a;
+				}
+			}
+		}
+		else if ((uint32_t)(s.api.uptime() - last_data) > STALL_MS)
+		{
+			stop_reason = "no PHI2 for 10 ms";
+			break;
+		}
+		if ((v.held == VDU_MAX) || ((v.held != 0u) && ((uint32_t)(s.api.uptime() - v.since) >= VDU_WAIT_MS)))
+		{
+			send_vdu(&v);
+		}
+		(void)s.api.read(RX_CHANNEL, &ch, 1, &got);
+		if (got != 0u)
+		{
+			stop_reason = "stopped by the PC";
+			break;
+		}
+		pause();
+	}
+	hw_sm_disable(s.block, s.capture.sm);
+	hw_dma_stop(s.dma);
+	if (v.held != 0u)
+	{
+		send_vdu(&v);
+	}
+	send_text("stop_reason", stop_reason);
+	if (send_wrch)
+	{
+		send_uint("vdu_bytes", v.sent);
+		send_uint("vdu_unknown", v.unknown);
+	}
+	send_uint("ran_ms", s.api.uptime() - start);
+	send_uint("cycles", cycles);
+	send_uint("lost_cycles", lost);
+	send_uint("gaps", gaps);
+	send_uint("most_waiting", most_waiting);
+	send_uint("waiting_limit", RING_SIZE - RING_MARGIN);
+	send_decoder(d);
+	send_speed(clocks, cycles);
+	return NULL;
+}
+
+// "decode ms=" decodes live, and with "send=vdu" sends what the machine writes
+// to its VDU. "decode from=samples" does the last capture, so
+// that the PC can check the result.
+static const char *cmd_decode(void)
+{
+	Decoder d = { 0 };
+	uint32_t ms = DEFAULT_DECODE_MS;
+	const char *from = option("from");
+	const char *send = option("send");
+
+	if (s.setup_error != NULL)
+	{
+		return s.setup_error;
+	}
+	if ((send != NULL) && !is_word(send, "vdu"))
+	{
+		return "send must be vdu";
+	}
+	if (from != NULL)
+	{
+		return is_word(from, "samples") ? decode_samples(&d) : "from must be samples";
+	}
+	if (!number_option("ms", 10, &ms) || (ms > MAX_DECODE_MS))
+	{
+		return "ms must be 0 to 600000";
+	}
+	return decode_live(&d, ms, send != NULL);
+}
+
 static const char *cmd_status(void)
 {
 	ora_get_metadata_str_fn_t get_str = s.lookup(ORA_ID_GET_METADATA_STR);
@@ -1203,6 +1507,10 @@ static void run_command(void)
 	else if (is_word(s.line, "get"))
 	{
 		error = cmd_get();
+	}
+	else if (is_word(s.line, "decode"))
+	{
+		error = cmd_decode();
 	}
 	else if (is_word(s.line, "load"))
 	{

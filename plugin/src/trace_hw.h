@@ -35,9 +35,25 @@ uint32_t hw_sm_rx_pop(uint32_t block, uint32_t sm);
 // Start a DMA channel moving words from a state machine's RX FIFO to SRAM.
 void hw_dma_start(uint32_t channel, uint32_t block, uint32_t sm, uint32_t dest, uint32_t words);
 
+// The same without end, going round a ring of 2^ring_bits bytes, which must be
+// aligned to its size.
+void hw_dma_start_ring(uint32_t channel, uint32_t block, uint32_t sm, uint32_t dest, uint32_t ring_bits);
+
+// Words a ring's DMA has moved, counting from 0 to HW_RING_COUNT - 1 and round
+// again.
+#define HW_RING_COUNT		(1u << 27)
+uint32_t hw_dma_ring_words(uint32_t channel);
+
 uint32_t hw_dma_remaining(uint32_t channel);
 
 void hw_dma_stop(uint32_t channel);
+
+// A count of system clocks, going round every 28 s at 150 MHz.
+uint32_t hw_clocks(void);
+
+// Copy a self-contained function to RAM. Returns the copy's address, to call.
+// Flash is too slow for the decoder.
+uintptr_t hw_copy_code(uintptr_t function, uint32_t dest, uint32_t size);
 
 // Start a state machine and, a clock or two later, stop driving a GPIO.
 void hw_enable_and_release(uint32_t block, uint32_t sm, uint32_t gpio);

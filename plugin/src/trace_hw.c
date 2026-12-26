@@ -42,11 +42,19 @@
 #define DMA_EN				(1u << 0)
 #define DMA_SIZE_32			(2u << 2)
 #define DMA_INCR_WRITE		(1u << 6)
+#define DMA_RING_WRITE(bits)	(((bits) << 8) | (1u << 12))
 #define DMA_CHAIN_TO(ch)	((ch) << 13)
 #define DMA_TREQ(n)			((n) << 17)
 #define DMA_IRQ_QUIET		(1u << 23)
 #define DMA_BUSY			(1u << 26)
+#define DEMCR				0xE000EDFCu
+#define DEMCR_TRCENA		(1u << 24)
+#define DWT_CTRL			0xE0001000u
+#define DWT_CYCCNTENA		1u
+#define DWT_CYCCNT			0xE0001004u
+
 #define DMA_COUNT_MASK		0x0FFFFFFFu
+#define DMA_TRIGGER_SELF	(1u << 28)
 
 void hw_pin_input(uint32_t gpio)
 {
@@ -118,6 +126,19 @@ void hw_dma_start(uint32_t channel, uint32_t block, uint32_t sm, uint32_t dest, 
 	REG(DMA_CH(channel, DMA_CTRL_TRIG)) = DMA_EN | DMA_SIZE_32 | DMA_INCR_WRITE | DMA_CHAIN_TO(channel) | DMA_TREQ(block * 8u + 4u + sm) | DMA_IRQ_QUIET;
 }
 
+void hw_dma_start_ring(uint32_t channel, uint32_t block, uint32_t sm, uint32_t dest, uint32_t ring_bits)
+{
+	REG(DMA_CH(channel, DMA_READ_ADDR)) = PIO_BASE(block) + PIO_RXF(sm);
+	REG(DMA_CH(channel, DMA_WRITE_ADDR)) = dest;
+	REG(DMA_CH(channel, DMA_COUNT)) = DMA_TRIGGER_SELF | HW_RING_COUNT;
+	REG(DMA_CH(channel, DMA_CTRL_TRIG)) = DMA_EN | DMA_SIZE_32 | DMA_INCR_WRITE | DMA_RING_WRITE(ring_bits) | DMA_CHAIN_TO(channel) | DMA_TREQ(block * 8u + 4u + sm) | DMA_IRQ_QUIET;
+}
+
+uint32_t hw_dma_ring_words(uint32_t channel)
+{
+	return (HW_RING_COUNT - hw_dma_remaining(channel)) & (HW_RING_COUNT - 1u);
+}
+
 uint32_t hw_dma_remaining(uint32_t channel)
 {
 	return REG(DMA_CH(channel, DMA_COUNT)) & DMA_COUNT_MASK;
@@ -131,6 +152,26 @@ void hw_dma_stop(uint32_t channel)
 	while ((REG(DMA_CHAN_ABORT) & (1u << channel)) || (REG(DMA_CH(channel, DMA_CTRL_TRIG)) & DMA_BUSY))
 	{
 	}
+}
+
+uint32_t hw_clocks(void)
+{
+	REG(DEMCR) |= DEMCR_TRCENA;
+	REG(DWT_CTRL) |= DWT_CYCCNTENA;
+	return REG(DWT_CYCCNT);
+}
+
+uintptr_t hw_copy_code(uintptr_t function, uint32_t dest, uint32_t size)
+{
+	const uint32_t *from = (const uint32_t *)(function & ~(uintptr_t)1u);
+
+	for (uint32_t i = 0; i < size; i += 4u)
+	{
+		REG(dest + i) = from[i / 4u];
+	}
+	__asm volatile ("dsb\n\tisb" : : : "memory");
+	// The low bit says it is Thumb code.
+	return dest | 1u;
 }
 
 void hw_enable_and_release(uint32_t block, uint32_t sm, uint32_t gpio)

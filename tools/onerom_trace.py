@@ -7,13 +7,16 @@ Talk to a One ROM running the trace recorder plugin.
   onerom_trace.py status
   onerom_trace.py capture NAME              reset the host and record NAME.bin
   onerom_trace.py capture NAME --rom FILE   ... running FILE instead
+  onerom_trace.py vdu                       show what a Master prints, as it prints it
+  onerom_trace.py decode --seconds 10       check that live decoding keeps up
 
 capture writes three files:
   NAME.bin    one byte per PHI2 cycle, from the first cycle after RESET high
   NAME.txt    the capture record, "key = value" lines
   NAME.phi2   PHI2 high and low times during the reset hold
 
-Exit status: 0 done, 1 the One ROM refused or the capture is not from a reset,
+Exit status: 0 done, 1 the One ROM refused, the capture is not from a reset or
+live decoding missed something,
 2 no One ROM or no reply.
 """
 
@@ -22,12 +25,15 @@ import datetime
 import glob
 import os
 import select
+import signal
 import struct
 import sys
 import termios
 import time
 import tty
 import zlib
+
+from vdu_text import VduText
 
 PORT_NAME = "One ROM Trace"     # the plugin's name for its USB serial port
 BLOCK_SIZE = 1024
@@ -75,9 +81,10 @@ class Link:
 		while data:
 			data = data[os.write(self.fd, data[:256]):]
 
-	def frame(self, timeout: float):
-		"""Return the next good frame as (type, sequence, payload). Damaged bytes are skipped."""
-		deadline = time.monotonic() + timeout
+	def frame(self, timeout):
+		"""Return the next good frame as (type, sequence, payload). Damaged bytes are skipped.
+		A timeout of None waits for ever."""
+		deadline = None if timeout is None else time.monotonic() + timeout
 		while True:
 			start = self.buffer.find(b"OT")
 			if start > 0:
@@ -95,8 +102,8 @@ class Link:
 						return chr(body[2]), seq, body[12:]
 					self.buffer = self.buffer[2:]
 					continue
-			left = deadline - time.monotonic()
-			if left <= 0 or not select.select([self.fd], [], [], left)[0]:
+			left = None if deadline is None else deadline - time.monotonic()
+			if (left is not None and left <= 0) or not select.select([self.fd], [], [], left)[0]:
 				raise NoReply("the One ROM stopped replying")
 			self.buffer += os.read(self.fd, 65536)
 
@@ -203,6 +210,79 @@ def do_capture(link: Link, args) -> int:
 	return 0
 
 
+def do_decode(link: Link, args) -> int:
+	if args.samples:
+		r = link.command("decode from=samples", extra=10)
+	else:
+		r = link.command("decode ms=%d" % round(args.seconds * 1000), extra=args.seconds)
+	if args.record:
+		print("".join("%s = %s\n" % item for item in r.items()), end="")
+	n = {key: int(value) for key, value in r.items() if value.isdigit()}
+	print("%d cycles, %d instructions, %d interrupts decoded" % (n["cycles"], n["instructions"], n["interrupts"]))
+	print("%d values written by the CPU checked, %d wrong; not sure of its place for %d cycles" % (n["checks"], n["mismatches"], n["unsure_cycles"]))
+	ok = n["mismatches"] == 0 and n["in_step"] == 1
+	if n["clocks_per_100_cycles"]:
+		print("Decoding took %.1f of the One ROM's clocks for each cycle; 2 MHz allows %d" % (n["clocks_per_100_cycles"] / 100, n["sysclk_mhz"] / 2))
+	if not args.samples:
+		if r["stop_reason"] != "time is up":
+			print("Stopped early: %s" % r["stop_reason"])
+			ok = False
+		print("Furthest behind: %d cycles of %d allowed; fell too far behind %d times, losing %d cycles" % (n["most_waiting"], n["waiting_limit"], n["gaps"], n["lost_cycles"]))
+		ok = ok and n["gaps"] == 0
+	print("Result: %s" % ("PASS" if ok else "FAIL"))
+	return 0 if ok else 1
+
+
+def do_vdu(link: Link, args) -> int:
+	"""Show what the machine prints as it prints it, until the time is up or Ctrl-C."""
+	if not args.raw:
+		sys.stdout.reconfigure(encoding="utf-8")
+	text = VduText(sys.stdout, args.codes, True)
+	link.send(b"decode send=vdu ms=%d\n" % round(args.seconds * 1000))
+	record = {}
+	received = lost = 0
+	timeout = None if args.seconds == 0 else args.seconds + link.timeout
+
+	def stop(*_):
+		# Any byte stops it. The rest of the VDU bytes and the counts follow. A
+		# second Ctrl-C ends this program.
+		signal.signal(signal.SIGINT, signal.default_int_handler)
+		link.send(b"\n")
+
+	signal.signal(signal.SIGINT, stop)
+	while True:
+		kind, seq, payload = link.frame(timeout)
+		if kind == "V":
+			lost += seq - received
+			received = seq + len(payload)
+			if args.raw:
+				sys.stdout.buffer.write(payload)
+				sys.stdout.buffer.flush()
+			else:
+				for value in payload:
+					text.byte(value)
+		elif kind == "T":
+			key, value = payload.decode("ascii", "replace").split(" = ", 1)
+			record[key] = value
+		elif kind == "E":
+			raise TraceError(payload.decode("ascii", "replace"))
+		elif kind == "K":
+			break
+	if not args.raw:
+		text.finish()
+	lost += int(record["vdu_bytes"]) - received
+	print("%s VDU bytes" % record["vdu_bytes"], file=sys.stderr)
+	ok = True
+	for count, what in ((lost, "VDU bytes were lost on the way to the PC"), (int(record["vdu_unknown"]), "VDU bytes had a value the decoder didn't know"), (int(record["gaps"]), "times it fell too far behind, so text may be missing"), (int(record["mismatches"]), "times it lost its place, so text may be missing or wrong")):
+		if count:
+			print("Warning: %d %s" % (count, what), file=sys.stderr)
+			ok = False
+	if record["stop_reason"] not in ("time is up", "stopped by the PC"):
+		print("Stopped early: %s" % record["stop_reason"], file=sys.stderr)
+		ok = False
+	return 0 if ok else 1
+
+
 def main() -> int:
 	ap = argparse.ArgumentParser(description="Record a 6502's data bus with a One ROM.")
 	ap.add_argument("--port", help="serial port (default: find it)")
@@ -220,12 +300,24 @@ def main() -> int:
 	source.add_argument("--rom", help="serve this ROM image from the reset onwards")
 	source.add_argument("--slot", type=int, help="serve this stored ROM slot, counting from 0 without plugins")
 	cap.add_argument("--pad", choices=("low", "high", "mirror"), help="how to fill the ROM if the image is smaller")
+	dec = sub.add_parser("decode", help="have the One ROM decode a Master's instructions as they run, and say if it kept up")
+	dec.add_argument("--seconds", type=float, default=1.0, help="how long for (default 1, at most 600)")
+	dec.add_argument("--samples", action="store_true", help="decode the last capture instead")
+	dec.add_argument("--record", action="store_true", help="show everything the One ROM reported")
+	vdu = sub.add_parser("vdu", help="show what a Master prints, as it prints it")
+	vdu.add_argument("--seconds", type=float, default=0, help="how long for (default: until Ctrl-C)")
+	vdu.add_argument("--codes", action="store_true", help="show VDU codes as numbers in brackets, e.g. [22,7]")
+	vdu.add_argument("--raw", action="store_true", help="write the VDU bytes themselves")
 	args = ap.parse_args()
 
 	try:
 		link = Link(args.port or find_port(), args.timeout)
 		if args.action == "capture":
 			return do_capture(link, args)
+		if args.action == "vdu":
+			return do_vdu(link, args)
+		if args.action == "decode":
+			return do_decode(link, args)
 		link.send(b"status\n")
 		while True:
 			kind, _, payload = link.frame(args.timeout)

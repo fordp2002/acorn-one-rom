@@ -100,6 +100,9 @@ static uint32_t dma_block;
 static uint32_t dma_sm;
 static uint32_t dma_dest;
 static uint32_t dma_left;
+// 0, or the size of the ring the DMA goes round.
+static uint32_t dma_ring;
+static uint32_t dma_moved;
 
 static uint32_t claimed_sms;
 static uint32_t claimed_instrs;
@@ -228,7 +231,15 @@ static void clock_once(void)
 		}
 		memcpy(&sram[dma_dest - SRAM_BASE_ADDR], &word, 4);
 		dma_dest += 4u;
-		dma_left--;
+		if ((dma_ring != 0u) && ((dma_dest & (dma_ring - 1u)) == 0u))
+		{
+			dma_dest -= dma_ring;
+		}
+		if (dma_ring == 0u)
+		{
+			dma_left--;
+		}
+		dma_moved++;
 	}
 }
 
@@ -337,7 +348,26 @@ void hw_dma_start(uint32_t channel, uint32_t block, uint32_t sm, uint32_t dest, 
 	dma_sm = sm;
 	dma_dest = dest;
 	dma_left = words;
+	dma_ring = 0;
 	dma_active = 1;
+}
+
+void hw_dma_start_ring(uint32_t channel, uint32_t block, uint32_t sm, uint32_t dest, uint32_t ring_bits)
+{
+	hw_dma_start(channel, block, sm, dest, 1);
+	dma_ring = 1u << ring_bits;
+	dma_moved = 0;
+	if ((dest & (dma_ring - 1u)) != 0u)
+	{
+		fprintf(stderr, "DMA ring not aligned: %08x\n", dest);
+		exit(3);
+	}
+}
+
+uint32_t hw_dma_ring_words(uint32_t channel)
+{
+	(void)channel;
+	return dma_moved;
 }
 
 uint32_t hw_dma_remaining(uint32_t channel)
@@ -350,6 +380,18 @@ void hw_dma_stop(uint32_t channel)
 {
 	(void)channel;
 	dma_active = 0;
+}
+
+uint32_t hw_clocks(void)
+{
+	return 0;
+}
+
+uintptr_t hw_copy_code(uintptr_t function, uint32_t dest, uint32_t size)
+{
+	(void)dest;
+	(void)size;
+	return function;
 }
 
 void hw_enable_and_release(uint32_t block, uint32_t sm, uint32_t gpio)
@@ -389,9 +431,16 @@ static uint32_t api_uptime(void)
 
 static ora_result_t api_yield(uint8_t *paused)
 {
+	static uint32_t looks;
+
 	(void)paused;
 	if (any_sm_enabled())
 	{
+		// Hold the plugin up for longer than its ring lasts, once.
+		if (is_fault("stall") && (++looks == 2000u))
+		{
+			run_clocks(75u * 40000u);
+		}
 		run_clocks(100);
 	}
 	return ORA_RESULT_OK;

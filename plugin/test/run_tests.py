@@ -11,9 +11,11 @@ verdict. Cases run at the same time. Build with "make test".
 
 import concurrent.futures
 import os
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,6 +25,9 @@ TRACE = os.path.join(ONEROM, "tools", "onerom_trace.py")
 CHECK = os.path.join(ONEROM, "tools", "check_capture.py")
 MAKE = os.path.join(ONEROM, "tools", "make_test_capture.py")
 ROM = os.path.join(ONEROM, "rom", "trace_test_rom.bin")
+DECODE = os.path.join(HERE, "..", "build", "decode_file")
+PROMPT = os.path.join(ONEROM, "captures", "master-mos350-prompt.bin")
+LOOP_BIN = os.path.join(ONEROM, "captures", "master-mos350-loop.bin")
 LOOP = os.path.join(ONEROM, "tools", "check_loop.py")
 sys.path.insert(0, os.path.join(ONEROM, "tools"))
 import check_loop
@@ -134,7 +139,7 @@ def full_buffer(folder, bus):
 		status, text = device.trace("capture", name)
 		expect(status == 0, "onerom_trace.py failed", text)
 	size = os.path.getsize(name + ".bin")
-	expect(size == 14 * 32768 - 65540, "the buffer gave %d cycles" % size, text)
+	expect(size == 14 * 32768 - 24576 - 65540, "the buffer gave %d cycles" % size, text)
 	expect(os.path.getsize(name + ".phi2") == 65536, "wrong number of PHI2 timings")
 	status, text = run(CHECK, name + ".bin")
 	expect("Test 2  Clock:   PASS" in text and "Test 5  Zero page and stack: PASS" in text, "bad verdict", text)
@@ -204,7 +209,93 @@ def rom_from_pc(folder, bus):
 		expect(status == 0 and "rom_crc32 = %08x" % zlib.crc32(b"\xF1" * 16384) in open(name + ".txt").read(), "stored slot not served", text)
 
 
-CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc]
+def decode_file(name):
+	p = subprocess.run([DECODE, name], capture_output=True, text=True, timeout=100)
+	return p.returncode, dict(item.split("=") for item in p.stderr.split())
+
+
+def decode_live(folder, bus):
+	with Device(PROMPT, "--board", "a", "--free-run", "yes", "--phi2-lag", "2", "--hold", "1") as device:
+		status, text = device.trace("decode", "--seconds", "0.05")
+		expect(status == 0 and "Result: PASS" in text and "behind 0 times" in text, "live decoding failed", text)
+		decoded = int(text.split(" instructions")[0].split()[-1])
+		expect(20000 < decoded < 40000, "%d instructions in 50 ms" % decoded, text)
+
+
+def decode_stall(folder, bus):
+	# Held up for longer than the ring lasts: it must say so, and recover.
+	with Device(PROMPT, "--board", "a", "--free-run", "yes", "--fault", "stall") as device:
+		status, text = device.trace("decode", "--seconds", "0.08", "--record")
+		expect(status == 1 and "gaps = 1\n" in text, "a gap was not reported", text)
+		expect("mismatches = 0\n" in text and "in_step = 1\n" in text, "decoding didn't recover from a gap", text)
+
+
+def decode_no_phi2(folder, bus):
+	with Device(PROMPT, "--board", "a", "--free-run", "yes", "--fault", "no-phi2") as device:
+		status, text = device.trace("decode", "--seconds", "0.05")
+		expect(status == 1 and "no PHI2" in text, "a missing PHI2 was not reported", text)
+
+
+def decode_samples(folder, bus):
+	name = os.path.join(folder, "cap")
+	with Device(PROMPT, "--board", "a", "--free-run", "yes") as device:
+		status, text = device.trace("decode", "--samples")
+		expect(status == 1 and "capture first" in text, "decoded samples that weren't there", text)
+		status, text = device.trace("capture", name, "--hold", "10", "--bytes", "100000", "--no-reset")
+		expect(status == 0, "capture failed", text)
+		status, text = device.trace("decode", "--samples", "--record")
+		expect(status == 0, "decoding the samples failed", text)
+	_, want = decode_file(name + ".bin")
+	for key in ("instructions", "interrupts", "checks", "mismatches", "unsure_cycles"):
+		expect("\n%s = %s\n" % (key, want[key]) in text, "%s should be %s" % (key, want[key]), text)
+
+
+def decode_recordings(folder, bus):
+	# From a real Master. decode6502 finds the same instructions in them.
+	for name, instructions, interrupts in ((PROMPT, "107450", "47"), (LOOP_BIN, "149791", "0")):
+		status, got = decode_file(name)
+		expect(status == 0 and got["instructions"] == instructions and got["interrupts"] == interrupts, name, str(got))
+
+
+def vdu_bus(text, at=0x3000):
+	"""The bus while a loop prints text: LDA #c, JSR &FFEE for each, then JMP back."""
+	bus = b""
+	pc = at
+	for c in text:
+		back = pc + 4
+		bus += bytes([0xA9, c, 0x20, 0xEE, 0x5A, back >> 8, back & 0xFF, 0xFF])
+		bus += bytes([0x6C, 0x0E, 0x02, 0x5A, 0x10, 0x40])
+		bus += bytes([0x60, 0xA9, 0x5A, back & 0xFF, back >> 8, 0x5A])
+		pc += 5
+	return bus + bytes([0x4C, at & 0xFF, at >> 8])
+
+
+def vdu(folder, bus):
+	text = b"Hello \x11\x02from the BBC\r\n"
+	name = os.path.join(folder, "vdu.bin")
+	with open(name, "wb") as f:
+		# The capture takes words, so make the loop a whole number of them.
+		f.write(vdu_bus(text) * 4)
+	with Device(name, "--board", "a", "--free-run", "yes") as device:
+		p = subprocess.run([sys.executable, TRACE, "--port", device.port, "--timeout", "60", "vdu", "--raw", "--seconds", "0.05"], capture_output=True, timeout=100)
+		expect(p.returncode == 0, "vdu failed", p.stderr.decode())
+		got = p.stdout
+		expect(len(got) > 4000 and got[-60:] in text * (len(got) // len(text) + 2), "%d bytes" % len(got), repr(got[:80]))
+		start = got.find(text)
+		expect(0 <= start < 2 * len(text), "the text isn't there", repr(got[:80]))
+		body = got[start:]
+		expect(body == (text * (len(body) // len(text) + 1))[:len(body)], "VDU bytes missing or wrong")
+		# The same for ever, until it is stopped.
+		p = subprocess.Popen([sys.executable, TRACE, "--port", device.port, "--timeout", "60", "vdu"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+		for _ in range(20):
+			line = p.stdout.readline()
+		expect(line == b"Hello from the BBC\n", "live text", repr(line))
+		p.send_signal(signal.SIGINT)
+		out, err = p.communicate(timeout=60)
+		expect(p.returncode == 0 and b"VDU bytes" in err, "stopping with Ctrl-C", err.decode())
+
+
+CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc, decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, vdu]
 
 
 def main() -> int:
@@ -217,14 +308,15 @@ def main() -> int:
 		def one(case):
 			folder = os.path.join(top, case.__name__)
 			os.mkdir(folder)
+			start = time.monotonic()
 			case(folder, bus)
+			return time.monotonic() - start
 
 		with concurrent.futures.ThreadPoolExecutor(max_workers=max(2, (os.cpu_count() or 2) // 2)) as pool:
 			jobs = {case: pool.submit(one, case) for case in CASES}
 			for case, job in jobs.items():
 				try:
-					job.result()
-					print("ok    %s" % case.__name__)
+					print("ok    %-18s %4.1f s" % (case.__name__, job.result()))
 				except Exception as e:
 					failed += 1
 					print("FAIL  %s: %s" % (case.__name__, e))

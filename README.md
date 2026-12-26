@@ -6,7 +6,7 @@ This folder adds a 6502 bus trace recorder for [One ROM](https://github.com/pier
 
 Licensed under the GNU GPL v3, as the rest of this repository (see `../LICENSE.txt`).
 
-**Status:** the One ROM plugin has a first version, in `plugin/`, tested only in emulation. This folder also holds the first test ROM, for the BBC Model B, and the PC checker for its captures, both tested only against synthetic captures so far. It also holds a tool that shows the VDU output in a capture, tested on real Master 128 and Model B captures. See `HANDOVER.md` for what comes next.
+**Status:** the One ROM plugin, in `plugin/`, records a real Master and decodes its instructions live, with only PHI2 connected. Recording from a reset is tested only in emulation. This folder also holds the first test ROM, for the BBC Model B, and the PC checker for its captures, both tested only against synthetic captures so far. It also holds a tool that shows the VDU output in a capture, tested on real Master 128 and Model B captures. See `HANDOVER.md` for what comes next.
 
 ## First test ROM (BBC Model B)
 
@@ -40,7 +40,7 @@ No further tests are added until these are proven on hardware.
 | `tools/selftest_vdu.sh` | Tests `vdu_text.py` against hoglet67's real reset captures |
 | `speed_test/run.sh` | Estimates whether the decoder could keep up with a live 6502 on an RP2350 |
 | `plugin/` | The One ROM plugin, its wiring and its tests |
-| `tools/onerom_trace.py` | Runs the plugin from the PC and saves captures |
+| `tools/onerom_trace.py` | Runs the plugin from the PC: saves captures, and shows what a Master prints as it prints it |
 | `rom/rfs_header.6502` | Service code for a ROM Filing System ROM |
 | `rom/rfs_demo.rom` | Demo ROM with five files in it |
 | `tools/rfs_rom.py` | Packs files into a ROM Filing System ROM |
@@ -91,6 +91,16 @@ tools/onerom_remote.py files NEW.rom       # swap in other files, until the One 
 The PC writes to a mailbox in the One ROM's copy of the ROM, and the MOS polls the ROM 100 times a second. With the trace plugin and its PHI2 lead, the PC also watches the bus to see that the BBC took each byte.
 
 It needs the MOS's interrupts, so it can't recover a crashed machine; that needs the RESET lead. OS 1.20 has no such polling, so it doesn't work on a Model B. Proven on a real Master with MOS 3.50 (26 December 2026): typing, Escape, both resets, and loading a file after swapping the ROM with no Break. Just after a reset the BBC can take over 10 seconds to start reading its keyboard; what was sent waits for it.
+
+## Live text from a Master
+
+With the plugin and its PHI2 lead, the One ROM decodes the Master's instructions as they run and sends the PC what it prints:
+
+```
+tools/onerom_trace.py vdu
+```
+
+Ctrl-C stops it. See "Live decoding" in `plugin/README.md`.
 
 ## How the ROM keeps the trace predictable
 
@@ -186,7 +196,7 @@ It does not see text drawn straight into screen memory, or code that calls the o
   - **Addressing faults** pass 5a but fail in 5c, because a byte was overwritten through another address. They are reported as the address line that explains it, e.g. "A8 suspected".
 - **Writes that don't match** what the CPU wrote point at the data bus itself, not the RAM.
 
-## Verified so far (no hardware yet)
+## Verified so far for the test ROM (no hardware yet)
 
 - The ROM builds with BeebASM 1.11.
 - hoglet's decode6502 decodes a synthetic 200,000-cycle capture with no prediction or memory-model failures, so this cycle model and the decoder agree independently.
