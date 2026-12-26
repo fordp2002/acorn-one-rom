@@ -156,7 +156,9 @@ tools/program_megarom.py IMAGE.rom --firmware NEW.bin
 
 ## Changing a ROM in a Master's MegaROM
 
-This is for a One ROM in the MegaROM socket, with the stock Host Control plugin. The change itself has been tested only in an emulator, against a stand-in for the One ROM.
+**From the PC** this works: write the bank over USB, then put the ROM's type in the MOS's table. See section 4 of `docs/acorn-one-rom-guide.md`.
+
+**From the Master it doesn't work yet.** The program below uses One ROM's stock Host Control plugin, which counts chip select pulses, and the Master wires the MegaROM's select to 0V. On the real Master it says "no answer from the One ROM" and changes nothing. It works in an emulator, against a stand-in that sees every read.
 
 `rom/mega_put.bin` loads at &2000 and the new 16 KB ROM at &3000:
 

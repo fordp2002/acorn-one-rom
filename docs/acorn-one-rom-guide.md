@@ -4,7 +4,7 @@
 
 A starting point for a new project that uses [One ROM](https://github.com/piersfinlayson/one-rom) in Acorn computers: serving and changing a Master 128's MegaROM, putting files on a machine with no disc, tracing its 6502, and controlling it from a PC. It holds what was learnt in the `onerom` folder of a fork of hoglet67's 6502Decoder. Paths are relative to that folder.
 
-**Contents:** [What works](#1-what-works) · [Equipment](#2-equipment) · [The MegaROM](#3-the-megarom) · [Changing a ROM from the Master](#4-changing-a-megarom-bank-from-the-master) · [How the MOS finds ROMs](#5-how-the-mos-finds-roms) · [Files in a ROM](#6-files-in-a-rom) · [Remote control](#7-remote-control) · [Tracing](#8-tracing) · [Testing in an emulator](#9-testing-in-an-emulator) · [Working on the real machine](#10-working-on-the-real-machine) · [Starting a new project](#11-starting-a-new-project) · [Open questions](#12-open-questions) · [Changes](#13-changes)
+**Contents:** [What works](#1-what-works) · [Equipment](#2-equipment) · [The MegaROM](#3-the-megarom) · [Changing a MegaROM bank](#4-changing-a-megarom-bank) · [How the MOS finds ROMs](#5-how-the-mos-finds-roms) · [Files in a ROM](#6-files-in-a-rom) · [Remote control](#7-remote-control) · [Tracing](#8-tracing) · [Testing in an emulator](#9-testing-in-an-emulator) · [Working on the real machine](#10-working-on-the-real-machine) · [Starting a new project](#11-starting-a-new-project) · [Open questions](#12-open-questions) · [Changes](#13-changes)
 
 **Keeping it up to date.** Update this in the same piece of work that proves, disproves or adds something, and add a line to [Changes](#13-changes). Correct what turned out wrong; don't add a note beside it. Say how each thing is known:
 
@@ -21,8 +21,9 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Serve a Master's MegaROM from a One ROM | Proven, MOS 3.53 | Section 3 |
 | Read a Master's whole MegaROM over USB | Proven, 44 s, every byte right | `tools/read_megarom.py` |
 | Program the MegaROM's One ROM with the Master on, with no reset | Proven once | `tools/program_megarom.py` |
-| Change a MegaROM bank from the Master itself | Emulated, on MOS 3.20, 3.50 and 3.53 | `rom/mega_put.6502` |
-| Use a new ROM without any Break | Emulated | Section 5 |
+| Change a MegaROM bank from the PC, with the Master running | Proven, 4 s | Section 4 |
+| Change a MegaROM bank from the Master itself | **Doesn't work** with stock One ROM: it can't see the Master's reads | Section 4 |
+| Use a new ROM without any Break | Proven, on MOS 3.53 | Section 5 |
 | Load files from a ROM, with no disc | Proven on a Master; emulated on a Model B | `tools/rfs_rom.py` |
 | Type, press Shift, Escape or Break, and read the replies, over USB | Proven on a Master; can't work on OS 1.20 | `tools/onerom_remote.py` |
 | Read and write the Master's memory, and see its mode 7 screen | Proven | `tools/onerom_remote.py` |
@@ -39,7 +40,7 @@ The full arrangement uses **two One ROMs in one Master, both on USB**. A One ROM
 | One ROM | Socket | User plugin | Job |
 | --- | --- | --- | --- |
 | Trace | Ordinary sideways ROM, banks 6 and 7 | This project's trace plugin | Files, remote control, tracing |
-| MegaROM | MegaROM | One ROM's stock Host Control | The operating system and its ROMs |
+| MegaROM | MegaROM | None needed. One ROM's Host Control is installed but can't be used there: section 4 | The operating system and its ROMs |
 
 Both boards used here report themselves as **Fire 28 revision A**. The revision matters:
 
@@ -71,6 +72,8 @@ The Master's 128 KB system ROM. As a One ROM image it is chip type `231024`, `cs
 | &18000 | 14 | VIEW |
 | &1C000 | 15 | Terminal, and MOS code |
 
+**Its chip select is always on.** On the Master 128's [circuit diagram](https://www.theoddys.com/acorn/acorn_system_computers/bbc_master/BBC%20Master%20Schematic.pdf) the MegaROM is IC24, with pin 20 wired to 0V. Its data goes on lines of its own to the memory controller, IC20, which passes it to the CPU when it is wanted. So the ROM sees every address the machine uses, RAM included, and nothing marks the ones meant for it. Measurements agree: with the Master running only from RAM, the select was low in all 49 samples and the One ROM was still driving its outputs. The ordinary ROM sockets have normal selects.
+
 Bank *n* starts at (*n* − 8) × &4000. This order is proven.
 
 - **Don't replace banks 9 or 15.** Parts of the MOS live there; `*INSERT` and `*SRLOAD` run from bank 15. VIEW's bank is also said to hold MOS code in some versions, which hasn't been checked.
@@ -99,35 +102,43 @@ tools/program_megarom.py MEGAROM.rom --firmware NEW.bin
 
 The new image must hold **the same MegaROM as the one running**. If it doesn't, or the programming fails, the Master waits for ever. Don't press Break: program it again. If that One ROM no longer answers on USB, it must come out for recovery.
 
-## 4. Changing a MegaROM bank from the Master
+## 4. Changing a MegaROM bank
 
-The MegaROM socket has no write line. Host Control's answer is the [ROM Bus Control Protocol](https://github.com/piersfinlayson/rom-bus-control-protocol) (RBCP): the host sends a byte by reading an address whose low 8 bits are that byte, and reads replies from the ROM. **Use it; don't invent another.** It has a 6502 library.
+### From the PC
 
-`rom/mega_put.6502` is a working example, emulated so far. Put the program at &2000 and a 16 KB ROM at &3000, then:
+Proven. Write the ROM into the One ROM's live image over USB, then tell the MOS (section 5). For bank 13 the offset is &14000:
 
 ```
-?&70=13
-CALL &2000
+onerom --serial MEGAROM_ONE_ROM control poke live --address 0x14000 --input NEW.rom
+tools/onerom_remote.py run '?(&2A1+13)=TYPE'       # TYPE is the byte at offset 6 of NEW.rom
 ```
 
-1. Copy the stored MegaROM to a RAM slot that isn't in use (`LOAD_SLOT`).
-2. Write the new ROM into that copy, a byte at a time (`SLOT_POKE`).
-3. Read the ROM back (`SLOT_PEEK`), and compare the copy's MOS with the running one.
-4. Only if both are right, switch to the copy (`SWITCH_AND_EXIT`).
-5. Tell the MOS about the ROM (section 5).
+- The Master can stay at its prompt, but **nothing may be using the bank** while it changes. An unplugged one is ideal. Don't do this to banks 9, 12 or 15 or the MOS.
+- Read the live image back with `inspect peek live` and compare it, before writing the table entry.
+- `NEW.rom` should be a full 16 KB, or part of the old ROM stays behind.
+- The change is lost when the One ROM loses power, counting USB power too. Stored images are changed by programming (section 3).
 
-It takes about 3.5 seconds in emulation. If anything is wrong it changes nothing, and `?&71` says what.
+### From the Master
 
-**Rules for any RBCP program on a Master:**
+One ROM's Host Control plugin follows the [ROM Bus Control Protocol](https://github.com/piersfinlayson/rom-bus-control-protocol) (RBCP): the host sends a byte by reading an address whose low 8 bits are that byte, and reads replies from the ROM.
+
+**It can't work in the Master 128's MegaROM socket as it stands.** The plugin records one address each time the chip select becomes active, and there it never becomes inactive. After hours of running, the plugin's ring of captured addresses held a single entry. The protocol itself assumes a select that marks each access.
+
+What could make it work, none of it tried:
+
+- One ROM could treat one page of the ROM as its select, capturing an address when the bus moves into that page. In the one case measured, reads of RAM put bank 12's address on the top lines and not bank 13's, so RAM reads may not disturb a page in bank 13. This needs a change to One ROM or a plugin of our own.
+- A lead to pin 20 doesn't look simple, as the signal that says "the CPU is reading the MegaROM" stays inside IC20.
+
+It should work in an ordinary ROM socket, whose selects are normal, but that hasn't been tried either.
+
+`rom/mega_put.6502` is a complete RBCP program for changing a bank. In emulation it passes with a stand-in that sees every read. On the real Master it reported "no answer from the One ROM" and changed nothing, as it should. **Rules for any RBCP program on a Master:**
 
 - Run from RAM with interrupts off for the whole session, because replies appear in the ROM being served.
 - Clear bit 3 (&08) of ACCCON (&FE34) before reading the MOS at &C000 to &DFFF, or RAM may be there instead. Put it back afterwards.
-- Use the bank being replaced for commands and replies, and only if nothing is using it.
 - &FC00 to &FEFF is I/O. Never read it as if it were ROM.
 - Pick the "complete" and "OK" values so that they differ from what is already there, and never use &AA as a command's last argument.
+- Make changes in a copy, check the copy, then switch.
 - Expect no answer, and time out.
-
-**What lasts.** A change to a RAM slot is lost when the One ROM loses power, counting USB power too. The host can keep only 4 KB of its own data permanently. Stored ROM images are changed over USB.
 
 ## 5. How the MOS finds ROMs
 
@@ -140,7 +151,7 @@ The MOS keeps a table at **&2A1 + bank**, with a copy of each ROM's type byte (&
 | `*UNPLUG n`, `*INSERT n` | None. They change the setting in battery-backed memory, for next time |
 | `*SRLOAD ... I`, MOS 3.50 and 3.53 | Checks the ROM is valid, then writes its entry |
 
-So **a new ROM needs no Break: check it, then store its type byte at &2A1 + bank**, as the `I` option does. That works on MOS 3.20 too (emulated). Two exceptions:
+So **a new ROM needs no Break: check it, then store its type byte at &2A1 + bank**, as the `I` option does. It is proven on MOS 3.53, even with the bank unplugged, and works on MOS 3.20 in emulation. Two exceptions:
 
 - If the bank is unplugged, `*INSERT` it as well, or the next Ctrl-Break hides the ROM again.
 - A ROM that sets itself up at a reset, such as a filing system, may still need a Break.
@@ -222,7 +233,7 @@ What makes these tests worth having:
 - To load another MegaROM, copy the MOS to `cpu.ramRomOs` at `cpu.osOffset`, and bank *n* to `cpu.romOffset` + *n* × 16384.
 - `reset(false)` is a plain Break. For Ctrl-Break, hold `ControlLeft` down while calling it.
 
-An emulator doesn't show real bus timing, or how the real plugin behaves. The trace plugin's own tests run its ARM code in an emulator and compare it with the C.
+**A stand-in is only as good as its assumptions.** The one for Host Control assumed that One ROM sees each read, and the real socket doesn't allow that. Check such things on the circuit diagram before writing the program. An emulator doesn't show real bus timing either. The trace plugin's own tests run its ARM code in an emulator and compare it with the C.
 
 ## 10. Working on the real machine
 
@@ -236,7 +247,8 @@ Each of these was learnt by getting it wrong, or from the machine's owner.
 6. **Make changes in a copy,** check the copy, then switch.
 7. **Check that nothing else is using the One ROM.** Another program or Claude session on the same PC can take it over, and our lock doesn't stop the `onerom` tool.
 8. **Ask the owner** before programming or changing a One ROM in their machine.
-9. **Read One ROM's own documentation first.** What you need may already be there.
+9. **Read One ROM's own documentation first.** What you need may already be there. Then check the machine's circuit diagram for the socket you mean to use.
+10. **When a One ROM doesn't respond, look inside it.** `onerom inspect gpio` shows its pins, and `inspect peek memory` its RAM. Host Control's 64 captured addresses are at 0x20081C00 (version 0.1.8).
 
 ## 11. Starting a new project
 
@@ -257,7 +269,7 @@ Take these, with their tests:
 
 ## 12. Open questions
 
-- Does `mega_put` work with the real Host Control plugin, and does a revision A board have the spare RAM slot it needs?
+- Can One ROM be made to hear the host when its chip select is always on? Does Host Control work in the Master's ordinary ROM sockets?
 - Does recording from a reset work on hardware, and can the RESET lead rescue a crashed Master?
 - Which MOS versions keep code in VIEW's bank?
 - Can several operating systems be stored and chosen from the Master, with a way back if one won't start?
@@ -268,4 +280,5 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 26 December 2026 | Host Control can't work in the MegaROM socket, whose select is wired to 0V. Changing a bank from the PC, and using it without a Break, proven |
 | 26 December 2026 | First version. MegaROM's One ROM programmed with the Master on. `mega_put` emulated only |
