@@ -162,7 +162,7 @@ def full_buffer(folder, bus):
 		status, text = device.trace("capture", name)
 		expect(status == 0, "onerom_trace.py failed", text)
 	size = os.path.getsize(name + ".bin")
-	expect(size == 14 * 32768 - 28672 - 65540, "the buffer gave %d cycles" % size, text)
+	expect(size == 14 * 32768 - 32768 - 65540, "the buffer gave %d cycles" % size, text)
 	expect(os.path.getsize(name + ".phi2") == 65536, "wrong number of PHI2 timings")
 	status, text = run(CHECK, name + ".bin")
 	expect("Test 2  Clock:   PASS" in text and "Test 5  Zero page and stack: PASS" in text, "bad verdict", text)
@@ -348,7 +348,7 @@ def trigger(folder, bus):
 	with Device(loop, "--board", "a", "--free-run", "yes") as device:
 		# The JSR that prints "K", 26 bytes of LDA and JSR in.
 		at = 0x3000 + 5 * 10 + 2
-		for options, before, after in (([], None, 1024), (["--before", "5001", "--after", "7"], 5001, 7), (["--before", "0", "--after", "1"], 0, 1), (["--before", "1000", "--after", "50000"], 1000, 50000), (["--before", "360000", "--after", "432"], 360000, 432)):
+		for options, before, after in (([], None, 1024), (["--before", "5001", "--after", "7"], 5001, 7), (["--before", "0", "--after", "1"], 0, 1), (["--before", "1000", "--after", "50000"], 1000, 50000), (["--before", "355904", "--after", "432"], 355904, 432)):
 			status, out = device.trace("trigger", "%x" % at, name, "--show", "3", "--seconds", "5", *options)
 			expect(status == 0 and "Reached &%04X\n" % at in out, "trigger %s" % options, out)
 			got = open(name + ".bin", "rb").read()
@@ -365,7 +365,7 @@ def trigger(folder, bus):
 		expect(status == 1 and "no instruction at &4000: time is up" in out, "an address that isn't reached", out)
 		got = open(name + ".bin", "rb").read()
 		history = int([line for line in device.trace("status")[1].splitlines() if line.startswith("history")][0].split()[-1])
-		expect(len(got) == history + 36864 and history == 360432, "%d cycles kept" % len(got))
+		expect(len(got) == history + 36864 and history == 356336, "%d cycles kept" % len(got))
 		start = data.index(got[:len(one)])
 		expect(got == data[start:start + len(got)], "the history is out of order")
 		# Ctrl-C keeps the last cycles.
@@ -375,7 +375,7 @@ def trigger(folder, bus):
 		p.send_signal(signal.SIGINT)
 		out, err = p.communicate(timeout=60)
 		expect(p.returncode == 1 and "stopped by the PC" in out and 4000 <= os.path.getsize(name + ".bin") < 4004, "stopping with Ctrl-C", out + err)
-		for bad in (["--after", "0"], ["--after", "360433"], ["--before", "360000"]):
+		for bad in (["--after", "0"], ["--after", "356337"], ["--before", "360000"]):
 			status, out = device.trace("trigger", "4000", name, *bad)
 			expect(status == 1 and "Refused" in out, "%s accepted" % bad, out)
 
@@ -649,6 +649,80 @@ def stack(folder, bus):
 		expect(status == 1 and "hasn't set S" in out, "no reason given", out)
 
 
+def ram_of(name):
+	"""The bytes known in NAME.ram."""
+	ram = {}
+	for line in open(name + ".ram"):
+		at = int(line[:4], 16)
+		ram.update({at + i: int(text, 16) for i, text in enumerate(line[6:53].split()) if text != ".."})
+	return ram
+
+
+def cache(folder, bus):
+	"""The copy of the machine's RAM."""
+	name = os.path.join(folder, "cap")
+	loop = os.path.join(folder, "access.bin")
+	with open(loop, "wb") as f:
+		f.write(access_bus(range(16, 80)) * 8)
+	with Device(loop, "--board", "a", "--free-run", "yes") as device:
+		def go(*options):
+			status, out = device.trace("trigger", *options, "--seconds", "0.15", "--show", "0")
+			return status, out, record_of(name)
+
+		status, out, record = go("70", name, "--on", "write", "--value", "41", "--cache", "256")
+		ram = ram_of(name)
+		expect(status == 0 and ram[0x70] == 0x40 and max(ram) < 256, "zero page before the write", (out, ram))
+		expect("of the 256 bytes from &0000 to &00FF are known, from the last " in out and "\n  0070  40" in out, "zero page isn't shown", out)
+		expect(len(ram) == int(record["cache_known"]) and int(record["cache_cycles"]) > 1000, "the counts", record)
+		at = int(record["pc"], 16) + 2
+		status, out, record = go("%x" % at, name, "--cache", "&8000")
+		ram = ram_of(name)
+		expect(status == 0 and ram[0x70] == int(record["a"], 16) and 0x2000 in ram, "after the write", (record, ram))
+		status, out = device.trace("trigger", "70", name, "--cache", "&8000", "--before", "290000")
+		expect(status == 1 and "more than the history holds" in out, "the copy took no room", out)
+		status, out, record = go("%x" % at, name, "--cache", "112")
+		expect(0x6F not in ram_of(name) and 0x70 not in ram_of(name), "the limit is one too high", ram_of(name))
+		status, out, record = go("%x" % at, name, "--cache", "113")
+		expect(0x70 in ram_of(name), "the limit is one too low", ram_of(name))
+		os.remove(name + ".ram")
+		status, out, record = go("%x" % at, name, "--cache", "0")
+		expect(status == 0 and "RAM" not in out and "cache" not in record and not os.path.exists(name + ".ram"), "0 isn't off", out)
+		for bad in ("-1", "32769", "zz"):
+			status, out = device.trace("trigger", "70", name, "--cache=" + bad)
+			expect(status == 2 and "isn't from 0" in out, "%s accepted" % bad, out)
+
+
+def cache_paging(folder, bus):
+	"""Only main RAM goes in the copy, and nothing that may have changed unseen."""
+	name = os.path.join(folder, "cap")
+	loop = os.path.join(folder, "paging.bin")
+	with open(loop, "wb") as f:
+		f.write(paging_bus() * 400)
+	with Device(loop, "--board", "a", "--free-run", "yes") as device:
+		status, out = device.trace("trigger", "2000", name, "--count", "9", "--cache", "&8000", "--seconds", "0.2", "--show", "0")
+		ram = ram_of(name)
+		expect(status == 0 and ram == {0x4000: 0x10, 0x4003: 0x14, 0x4004: 0x15, 0x4006: 0x1C}, "main and shadow", (out, ram))
+	p = Program(0x3000)
+	p.store(0x2100, 0x41)
+	p.store(0x2200, 0x42)
+	p.store(0x0150, 0x43)
+	seen = p.pc
+	p.store(0x2000, 0x44)
+	# STA &2080,X, with an X that it never shows.
+	p.bus += bytes([0x9D, 0x80, 0x20, 0x5A, 0x44])
+	p.pc += 3
+	wiped = p.pc
+	p.jump(0x3000)
+	with open(loop, "wb") as f:
+		f.write(p.bus * 400)
+	with Device(loop, "--board", "a", "--free-run", "yes") as device:
+		status, out = device.trace("trigger", "%x" % seen, name, "--count", "5", "--cache", "&3000", "--seconds", "0.2", "--show", "0")
+		expect(status == 0 and ram_of(name) == {0x2000: 0x44, 0x2100: 0x41, 0x2200: 0x42}, "before the unknown index", (out, ram_of(name)))
+		expect("doesn't know what is in the stack's page" in out, "S isn't known, and it doesn't say so", out)
+		status, out = device.trace("trigger", "%x" % wiped, name, "--count", "5", "--cache", "&3000", "--seconds", "0.2", "--show", "0")
+		expect(status == 0 and ram_of(name) == {0x2000: 0x44, 0x2200: 0x42}, "after the unknown index", (out, ram_of(name)))
+
+
 def trigger_no_phi2(folder, bus):
 	"""A machine whose clock stops: keep what came before."""
 	name = os.path.join(folder, "cap")
@@ -669,7 +743,7 @@ def trigger_stall(folder, bus):
 	expect(len(got) > 1000 and got in real, "%d bytes, not one piece of the bus" % len(got))
 
 
-CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, no_crc, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc, decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, vdu, trigger, watch, paging, sequence, stack, trigger_no_phi2, trigger_master, trigger_stall]
+CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, no_crc, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc, decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, vdu, trigger, watch, paging, sequence, stack, cache, cache_paging, trigger_no_phi2, trigger_master, trigger_stall]
 
 NEED_RECORDINGS = [decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, trigger_master, trigger_stall]
 

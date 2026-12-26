@@ -247,6 +247,35 @@ static int find_stops(uint32_t len, int32_t stop, uint32_t watch, uint32_t low, 
 	return 0;
 }
 
+// The copy of RAM after it all: address and byte for each one known.
+static int show_cache(uint32_t len, uint32_t limit)
+{
+	static uint16_t cache[CACHE_MAX];
+	Decoder d = { 0 };
+
+	d.ring = data;
+	d.order = order;
+	d.table = decode_table;
+	d.mask = FILE_MAX - 1u;
+	d.stop = DECODE_UNKNOWN;
+	d.cache = cache;
+	d.cache_limit = limit;
+	decode_restart(&d, 0);
+	while (d.pos + DECODE_LOOKAHEAD <= len)
+	{
+		(void)decode_run(&d, len - DECODE_LOOKAHEAD, 1000);
+	}
+	printf("pos=%u s=%d stale=%u clears=%u\n", d.pos, d.s, d.cache_stale, d.cache_clears);
+	for (uint32_t i = 0; i < limit; i++)
+	{
+		if (cache[i] != 0u)
+		{
+			printf("%u %u\n", i, cache[i]);
+		}
+	}
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	Decoder d = { 0 };
@@ -276,6 +305,18 @@ int main(int argc, char **argv)
 		len = (uint32_t)fread(data, 1, sizeof(data), f);
 		fclose(f);
 		return try_starts(len, (uint32_t)atoi(argv[3]));
+	}
+	if ((argc == 4) && (strcmp(argv[1], "--cache") == 0) && (atoi(argv[3]) <= (int)CACHE_MAX))
+	{
+		f = fopen(argv[2], "rb");
+		if (f == NULL)
+		{
+			fprintf(stderr, "Can't open the file\n");
+			return 2;
+		}
+		len = (uint32_t)fread(data, 1, sizeof(data), f);
+		fclose(f);
+		return show_cache(len, (uint32_t)atoi(argv[3]));
 	}
 	if (((argc == 4) && (strcmp(argv[1], "--stop") == 0)) || ((argc >= 6) && (argc <= 9) && (strcmp(argv[1], "--watch") == 0)))
 	{

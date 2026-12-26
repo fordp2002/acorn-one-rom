@@ -38,6 +38,11 @@ struct Fast
 	int32_t watch_value;
 	uint32_t watch_raw;
 	uint32_t skip;
+	uint16_t *cache;
+	// Where it ends for the VDU drivers, and for the rest.
+	uint32_t cache_end_vdu;
+	uint32_t cache_end;
+	const uint32_t *usual;
 };
 
 enum FastResult
@@ -52,6 +57,10 @@ uint32_t fast_run(Fast *f);
 extern const uint8_t fast_run_end[];
 extern const uint16_t fast_offsets[256];
 extern const uint16_t fast_watch_offsets[JINDX + 1];
+// By CacheKind, to CACHE_MODIFY, and Mode from ZP to ABSY.
+extern const uint16_t fast_cache_offsets[CACHE_PUSH][ABSY - ZP + 1];
+// By CacheKind, from CACHE_PUSH to CACHE_RTI.
+extern const uint16_t fast_cache_stack[CACHE_RTI - CACHE_PUSH + 1];
 
 typedef uint32_t (*FastRun)(Fast *f);
 
@@ -68,7 +77,8 @@ struct DecodeCode
 	DecodeRun run;
 	FastRun fast;
 	// The fast half's handlers, in the order of the bus's own data bits: 256 for
-	// watching memory, then the usual 256.
+	// watching memory, 256 for copying RAM, then the usual 256. The first two go on
+	// to the next, and are the same as it for an opcode with nothing to do.
 	const uint32_t *handlers;
 };
 
@@ -77,10 +87,12 @@ struct DecodeCode
 // The most cycles for one call of decode_fast.
 #define FAST_MAX			16384u
 // Room for copies of fast_run and decode_fast.
-#define FAST_CODE_MAX		13824u
-#define SHARE_CODE_MAX		1024u
+#define FAST_CODE_MAX		16128u
+#define SHARE_CODE_MAX		1408u
 
-// Fill in the 512 handlers and watch_raw, for a fast half at base. Call it again whenever what
+#define FAST_HANDLERS		768u
+
+// Fill in the FAST_HANDLERS handlers and watch_raw, for a fast half at base. Call it again whenever what
 // d watches for changes, though not for stopping and starting the same watch.
 void fast_set_handlers(uint32_t *handlers, Decoder *d, uint32_t base);
 

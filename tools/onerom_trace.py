@@ -249,6 +249,29 @@ def byte(text: str) -> int:
 	return int(digits.group(1), 16)
 
 
+def cache_limit(text: str) -> int:
+	text = text.strip()
+	try:
+		limit = int(text[1:], 16) if text[:1] in "&$" else int(text, 0)
+	except ValueError:
+		limit = -1
+	if not 0 <= limit <= 0x8000:
+		raise argparse.ArgumentTypeError("%s isn't from 0 to 32768 (&8000)" % text)
+	return limit
+
+
+def ram_lines(cache: bytes) -> list:
+	"""The copy of the Master's RAM, with .. for each byte it doesn't know. Rows of those are left out."""
+	entries = struct.unpack("<%dH" % (len(cache) // 2), cache)
+	lines = []
+	for at in range(0, len(entries), 16):
+		row = entries[at:at + 16]
+		if any(row):
+			text = " ".join("%02X" % (n & 0xFF) if n else ".." for n in row)
+			lines.append("%04X  %-47s  %s" % (at, text, "".join("." if not n or not 32 <= n & 0xFF < 127 else chr(n & 0xFF) for n in row)))
+	return lines
+
+
 def add_condition(parser):
 	"""The arguments that say what to look for."""
 	parser.add_argument("address", help="address of an instruction, or with --on of memory: hex, a MOS name such as OSWRCH, or a label from --labels, with +N or -N in hex if wanted")
@@ -352,6 +375,8 @@ def do_trigger(link: Link, args) -> int:
 		command += " steps=%d" % len(firsts)
 	if args.acccon is not None:
 		command += " acccon=%x" % args.acccon
+	if args.cache:
+		command += " cache=%d" % args.cache
 	if args.before is not None:
 		command += " before=%d" % args.before
 	for n, (first, _) in enumerate(firsts, 1):
@@ -377,8 +402,12 @@ def do_trigger(link: Link, args) -> int:
 		if key in status:
 			record[key] = status[key]
 	samples = link.fetch("samples", int(record["samples"]))
+	ram = ram_lines(link.fetch("cache", 2 * args.cache)) if args.cache else []
 	with open(args.name + ".bin", "wb") as f:
 		f.write(samples)
+	if args.cache:
+		with open(args.name + ".ram", "w") as f:
+			f.write("".join(line + "\n" for line in ram))
 	with open(args.name + ".txt", "w") as f:
 		f.write("".join("%s = %s\n" % item for item in record.items()))
 
@@ -408,6 +437,14 @@ def do_trigger(link: Link, args) -> int:
 		if int(record["hits"]):
 			print("It happened %s" % ("once" if record["hits"] == "1" else "%s times" % record["hits"]))
 	print("Registers %s: %s" % ("before that instruction" if reached else "at the end", " ".join("%s=%s" % (key.upper(), record[key].upper()[4 if key == "pc" else 6:] if record[key] != "unknown" else "??") for key in ("pc", "a", "x", "y", "s")) + " " + record["flags"]))
+	if args.cache:
+		print("RAM %s: %s of the %d bytes from &0000 to &%04X are known, from the last %.2f seconds. They are in %s.ram" % ("before that instruction" if reached else "at the end", record["cache_known"], args.cache, args.cache - 1, int(record["cache_cycles"]) / 2000000, args.name))
+		if args.cache <= 256:
+			print("\n".join("  " + line for line in ram))
+		if args.cache > 0x100 and record["s"] == "unknown":
+			print("The program hasn't set S, so the One ROM doesn't know what is in the stack's page")
+		if args.cache > 0x3000 and record["acccon"] == "unknown":
+			print("The program hasn't used ACCCON, so the One ROM can't tell main RAM from shadow above &3000: see --acccon")
 	if not reached:
 		waiting = ([parser.parse_args(shlex.split(text)) for text in args.first] + [args])[met]
 		first = names.address(waiting.address)
@@ -533,6 +570,7 @@ def main() -> int:
 	tri.add_argument("--first", action="append", default=[], metavar="'ADDRESS ...'", help="something that must happen before it starts looking, as an address and any of the options above, in quotes. Up to 3, met in turn")
 	tri.add_argument("--labels", metavar="FILE", help="names for addresses: what beebasm -d prints, or lines like name = &1234")
 	tri.add_argument("--acccon", type=byte, help="what &FE34 holds now, in hex, if you know. Otherwise --in mos, hazel, main and shadow find nothing until the program uses it")
+	tri.add_argument("--cache", type=cache_limit, default=0, metavar="LIMIT", help="keep a copy of the Master's main RAM, one past the highest address to keep: 0 is off (default), 256 is zero page, 32768 or &8000 is all of it. Decimal, or hex after & or 0x. It goes in NAME.ram, and makes the recording 2 cycles shorter for each byte")
 	tri.add_argument("--before", type=int, help="record this many cycles before looking for it, and keep them (default: look at once, and keep what there is, up to about 0.18 seconds)")
 	tri.add_argument("--after", type=int, default=1024, help="cycles to record from it on (default 1024)")
 	tri.add_argument("--seconds", type=float, default=0, help="how long to wait for it (default: until Ctrl-C, at most 600)")

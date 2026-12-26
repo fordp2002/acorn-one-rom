@@ -4,7 +4,7 @@
 
 A One ROM user plugin that resets a 6502 host and records its data bus, one byte per PHI2 cycle, until the buffer is full. One ROM keeps serving its ROM. `../tools/onerom_trace.py` runs it from the PC.
 
-**Status:** version 0.9.0, which records what leads up to an address being run, read or written, in a chosen bank if wanted, the Nth time or after other things have happened (see "Recording up to an address" below). That and live decoding are proven on a real Master. A capture from a reset is tested only on a PC, with the PIO programs in an emulator. On a real One ROM (Fire 28 A, firmware 0.8.2, no leads) version 0.1.0 started, talked over USB and loaded ROM images. Version 0.2.0, which adds revisions A and B, ran on a Fire 28 A in a running Master (MOS 3.50) with no leads fitted: its serial port and ROM loading work, and a capture ends cleanly with no samples. **Version 0.4.0 made the first real recording on 26 December 2026,** from that Master with only PHI2 connected: 393,212 cycles of the MOS at the BASIC prompt. PHI2 was a steady 2 MHz. `decode6502` gave 107,503 lines with no failed predictions (started 5 bytes in), and all 106,868 instructions it placed in the MOS match the MOS 3.50 ROM. Ten recordings of `LOOP` (3,932,120 cycles) then had every byte right. RESET has not been tried on hardware.
+**Status:** version 0.10.0, which records what leads up to an address being run, read or written, in a chosen bank if wanted, the Nth time or after other things have happened, with a copy of the machine's RAM (see "Recording up to an address" below). That and live decoding are proven on a real Master. A capture from a reset is tested only on a PC, with the PIO programs in an emulator. On a real One ROM (Fire 28 A, firmware 0.8.2, no leads) version 0.1.0 started, talked over USB and loaded ROM images. Version 0.2.0, which adds revisions A and B, ran on a Fire 28 A in a running Master (MOS 3.50) with no leads fitted: its serial port and ROM loading work, and a capture ends cleanly with no samples. **Version 0.4.0 made the first real recording on 26 December 2026,** from that Master with only PHI2 connected: 393,212 cycles of the MOS at the BASIC prompt. PHI2 was a steady 2 MHz. `decode6502` gave 107,503 lines with no failed predictions (started 5 bytes in), and all 106,868 instructions it placed in the MOS match the MOS 3.50 ROM. Ten recordings of `LOOP` (3,932,120 cycles) then had every byte right. RESET has not been tried on hardware.
 
 The Master in all these tests was thought to have MOS 3.50. It has MOS 3.53, which differs in 80 bytes.
 
@@ -157,7 +157,7 @@ In the flags, a capital is set, a small letter clear and `?` not known. Ctrl-C, 
 - **It must be the first byte of an instruction** that runs, unless you watch memory (below). An interrupt that comes just before the instruction there doesn't count.
 - An address from &8000 to &BFFF is in all the sideways banks. Use `--in` to choose one (below).
 - **It doesn't look until it is sure of its place,** at most about 7.5 ms after it starts in normal use, nor until it has the cycles `--before` asks for. An address passed only in that time is missed.
-- `--before` and `--after` can add up to 360,432 cycles on a Fire 28 A. Without `--before` it looks at once and keeps what there is.
+- `--before` and `--after` can add up to 356,336 cycles on a Fire 28 A. Without `--before` it looks at once and keeps what there is.
 
 ### Watching memory
 
@@ -180,6 +180,27 @@ In the flags, a capital is set, a small letter clear and `?` not known. Ctrl-C, 
 - **An index it doesn't know yet** hides the address, so it can miss an access soon after it starts.
 - A write to a ROM's address is reported with the byte on the bus, which may be the ROM's.
 - With `--value`, many accesses near that byte but not of it can make it fall behind. It says so if it does.
+
+### A copy of the Master's RAM
+
+```
+../tools/onerom_trace.py trigger 5007 NAME --cache 256       zero page, as it was when &5007 was reached
+../tools/onerom_trace.py trigger 5007 NAME --cache "&8000"   all of main RAM
+```
+
+`--cache` is one past the highest address to keep: 0 is off, which is the default, 256 is zero page, 512 adds the stack, and 32768 or `&8000` is the most. Unlike the other addresses it is decimal, or hex after `&` or `0x`. The One ROM can't read the Master's memory, so it puts the copy together from what it sees the program read and write while it waits. `NAME.ram` has it as it was just before the instruction, with `..` for a byte that hasn't been seen:
+
+```
+RAM before that instruction: 59 of the 256 bytes from &0000 to &00FF are known, from the last 4.98 seconds. They are in NAME.ram
+  0070  40 .. .. .. .. .. .. .. .. .. .. .. .. .. .. ..  @...............
+```
+
+- **It never guesses.** If the decoder falls behind or loses its place, it may have missed writes, so it forgets everything and starts again: that is why it says how many seconds the copy covers. A write with an index that it doesn't know makes it forget the 256 bytes that could have changed.
+- **Only main RAM.** Shadow RAM, which has the same addresses from &3000, is left out, and so is a screen in it. Until the program has used ACCCON it can't tell them apart, and keeps nothing from &3000 up: give it `--acccon`.
+- **The stack's page needs S,** as for watching pushes and pulls above. If S isn't known at the end, that page isn't shown.
+- Bytes that were only run as instructions aren't in it, nor the vector that an interrupt reads.
+- It takes 2 bytes of the recording's room for each address, so all of main RAM leaves about 0.16 seconds instead of 0.2.
+- It takes about 7 clocks more for each cycle. With `--cache 0` it takes none.
 
 ### The Nth time, and one thing after another
 
@@ -244,6 +265,8 @@ Watching memory, on the same day: the MOS's writes to &FE30, and the one &9C amo
 
 Counts, sequences and the stack, on the same day: the third character of `HELLO`; the sixth of `AHELLO` as a sequence of three; 1,092,481 passes of a loop in 3 seconds with nothing lost; and a program's push, `JSR` and pull with S known.
 
+The copy of RAM, on the same day: 512 bytes that a BASIC loop wrote were all known, and all the same as `onerom_remote.py read` then showed. With all of main RAM kept, the prompt took 21 clocks for each cycle, printing numbers 23, a loop that copies memory 19, and one that pushes and pulls 19. The worst found was 48, in a tight loop of `LDA (&74,X)`, which the assembler leaves to the C. Nothing was lost. The tests compare the assembler's copy with the C's, and the C's with the last access that `decode6502` has for each address below &3000.
+
 ## Differences from the Phase 1 specification
 
 That is an early design document, which isn't published.
@@ -262,12 +285,12 @@ The plugin uses the USB plugin's second serial port, named "One ROM Trace". Comm
 | --- | --- |
 | `status` | Versions, claims, buffer size and pin levels |
 | `capture hold=100 reset=x1 phi2=x2 bytes=N phi2cycles=N rom=staged crc=no` | Runs a capture. `crc=no` leaves out the served ROM's checksum, which takes about 0.2 s. Every option may be left out. `reset=none` records without a reset. The pads are `sel_b` and `sel_a` on revisions A and B |
-| `get what=samples first=N count=N` | Sends 1,024-byte blocks of the last capture. `what=phi2` sends the PHI2 timings |
+| `get what=samples first=N count=N` | Sends 1,024-byte blocks of the last capture. `what=phi2` sends the PHI2 timings, and `what=cache` the copy of RAM that the last `trigger` left: 2 bytes for each address, the byte and then 1, or 0 and 0 if it isn't known |
 | `load size=N crc=HEX` | Takes a ROM image for the next capture: replies `load = ready`, then reads N bytes |
 | `decode ms=N send=vdu` | Decodes live for N ms, or for ever if N is 0, until any byte arrives. Then sends its counts. `send=vdu` sends the VDU bytes as well |
 | `decode from=samples` | Decodes the last capture and sends the counts, to compare with the PC's |
 | `first n=N pc=HEX count=N` | Condition N, from 1 to 3 and given in order, to be met before the next `trigger` looks for its own. It takes the same options as `trigger` for what to look for |
-| `trigger pc=HEX count=N steps=N before=N after=N ms=N` | Decodes live until the program reaches the address, or with `read=HEX`, `write=HEX` or `access=HEX` in place of `pc=` until it does that to it. `to=HEX` makes it a range, and `value=HEX` asks for one byte. `in=` is a bank or a memory's name, and `acccon=HEX` what &FE34 holds. `count=` is how many times it must happen, and `steps=` how many conditions `first` has given. Keeps the bus around it for `get what=samples`. Sends `reached`, `conditions_met`, `hits` (of the last one looked for), `met_1_before` to `met_3_before` (cycles from each `first` to the end), `trigger_sample` (where the instruction starts), the registers before it, `access_address`, `access_read`, `access_written` and `access_interrupt` if watching, `romsel`, `acccon` and the counts. `ms`, 0 for ever, or any byte ends the wait |
+| `trigger pc=HEX count=N steps=N before=N after=N cache=N ms=N` | Decodes live until the program reaches the address, or with `read=HEX`, `write=HEX` or `access=HEX` in place of `pc=` until it does that to it. `to=HEX` makes it a range, and `value=HEX` asks for one byte. `in=` is a bank or a memory's name, and `acccon=HEX` what &FE34 holds. `count=` is how many times it must happen, and `steps=` how many conditions `first` has given. Keeps the bus around it for `get what=samples`. `cache=` is one past the last address of RAM to copy, for `get what=cache`. With it, `cache_known`, `cache_cycles` and `cache_restarts` say how much is known, since when, and how often it had to start again. Sends `reached`, `conditions_met`, `hits` (of the last one looked for), `met_1_before` to `met_3_before` (cycles from each `first` to the end), `trigger_sample` (where the instruction starts), the registers before it, `access_address`, `access_read`, `access_written` and `access_interrupt` if watching, `romsel`, `acccon` and the counts. `ms`, 0 for ever, or any byte ends the wait |
 | `stage slot=N` | Takes a stored ROM slot for the next capture |
 
-Replies are frames: `O`, `T`, type, 0, then a sequence number, payload length, payload and CRC-32 of all before it, with numbers as little-endian 32-bit. Types are `T` (a `key = value` line), `S` and `P` (sample and PHI2 blocks, numbered by block), `V` (VDU bytes, numbered by how many came before), `K` (done) and `E` (refused, with the reason).
+Replies are frames: `O`, `T`, type, 0, then a sequence number, payload length, payload and CRC-32 of all before it, with numbers as little-endian 32-bit. Types are `T` (a `key = value` line), `S`, `P` and `M` (sample, PHI2 and RAM blocks, numbered by block), `V` (VDU bytes, numbered by how many came before), `K` (done) and `E` (refused, with the reason).

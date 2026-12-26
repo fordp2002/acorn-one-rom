@@ -150,6 +150,18 @@ struct Decoder
 	uint32_t bank;
 	// Go past this many of what it would stop at first. Each takes one off.
 	uint32_t skip;
+
+	// A copy of the machine's main RAM below cache_limit, or 0 for none, as far as
+	// its instructions, their pointers and the stack have shown it: CACHE_SEEN and
+	// the byte, or 0 if it isn't known. Page 1 means nothing while S is unknown,
+	// as then nobody knows where pushes go. While stale, writes may have been
+	// missed. The next instruction clears it, once in step.
+	uint16_t *cache;
+	uint32_t cache_limit;
+	uint32_t cache_stale;
+	uint32_t cache_clears;
+	// Where the last clear was.
+	uint32_t cache_since;
 };
 
 #define ROMSEL_BANK			0x0Fu
@@ -173,7 +185,7 @@ typedef DecodeResult (*DecodeRun)(Decoder *d, uint32_t last, uint32_t count);
 DecodeResult decode_run(Decoder *d, uint32_t last, uint32_t count);
 
 // Room for the copy.
-#define DECODE_CODE_MAX		9216u
+#define DECODE_CODE_MAX		10240u
 
 // What an instruction did that was watched for. A byte it didn't read or write
 // is DECODE_UNKNOWN.
@@ -189,8 +201,55 @@ struct Access
 // stack.
 uint32_t decode_access_kinds(const Instruction *in, uint32_t *stack);
 
-// Does an instruction at pc find d's place at the addresses it is about? The
-// VDU drivers have an ACCCON bit of their own, for as long as they are there.
+// How the assembler puts what an instruction accesses in the copy of RAM.
+enum CacheKind
+{
+	CACHE_READ,
+	CACHE_STORE,
+	CACHE_MODIFY,
+	// One byte, or two or three.
+	CACHE_PUSH,
+	CACHE_JSR,
+	CACHE_PULL,
+	CACHE_RTS,
+	CACHE_RTI,
+	// Leave it to the C.
+	CACHE_C,
+	CACHE_NONE
+};
+typedef enum CacheKind CacheKind;
+
+CacheKind decode_cache_kind(const Instruction *in);
+
+#define CACHE_SEEN			0x100u
+// Where shadow RAM starts, and the most cache_limit can be.
+#define CACHE_SHADOW		0x3000u
+#define CACHE_MAX			0x8000u
+
+// Does an instruction at pc use shadow RAM? The VDU drivers have an ACCCON bit of
+// their own, for as long as they are there. ACCCON must be known.
+static INLINE uint32_t uses_shadow(const Decoder *d, int32_t pc)
+{
+	uint32_t acccon = (uint32_t)d->acccon;
+
+	if (((acccon & ACCCON_Y) == 0u) && ((pc >> 13) == 6))
+	{
+		return (acccon & ACCCON_E) != 0u;
+	}
+	return (acccon & ACCCON_X) != 0u;
+}
+
+// Where the copy of RAM ends for an instruction at pc: it hasn't shadow RAM.
+static INLINE uint32_t cache_end(const Decoder *d, int32_t pc)
+{
+	if ((d->cache_limit > CACHE_SHADOW) && ((d->acccon < 0) || uses_shadow(d, pc)))
+	{
+		return CACHE_SHADOW;
+	}
+	return d->cache_limit;
+}
+
+// Does an instruction at pc find d's place at the addresses it is about?
 static INLINE uint32_t in_place(const Decoder *d, int32_t pc)
 {
 	uint32_t romsel = (uint32_t)d->romsel;
@@ -217,11 +276,7 @@ static INLINE uint32_t in_place(const Decoder *d, int32_t pc)
 	{
 		return ((acccon & ACCCON_Y) != 0u) == (d->place == PLACE_HAZEL);
 	}
-	if (((acccon & ACCCON_Y) == 0u) && ((pc >> 13) == 6))
-	{
-		return ((acccon & ACCCON_E) != 0u) == (d->place == PLACE_SHADOW);
-	}
-	return ((acccon & ACCCON_X) != 0u) == (d->place == PLACE_SHADOW);
+	return uses_shadow(d, pc) == (d->place == PLACE_SHADOW);
 }
 
 // Could an instruction, wherever it is, find d's place at its addresses now?
@@ -232,7 +287,7 @@ static INLINE uint32_t decode_place_possible(const Decoder *d)
 
 // After DECODE_STOP, for the Decoder as it was then, and the cycles the
 // instruction turned out to take: did it do what is watched for? It may
-// have been an interrupt instead. This and decode_access_kinds run from flash.
+// have been an interrupt instead. This and the two above run from flash.
 uint32_t decode_access(const Decoder *d, uint32_t cycles, uint32_t interrupt, Access *access);
 
 #endif

@@ -34,6 +34,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Find what reads or writes an address, or a byte there | Proven on a Master | `tools/onerom_trace.py trigger --on write` |
 | Tell sideways banks, ANDY, HAZEL and shadow RAM apart in a trigger | Proven on a Master | `tools/onerom_trace.py trigger --in 9` |
 | Stop the Nth time, after other things have happened, or by name | Proven on a Master | `tools/onerom_trace.py trigger OSWRCH --count 3 --first 5007` |
+| See the Master's RAM at the moment of a trigger, as far as it has been read or written | Proven on a Master | `tools/onerom_trace.py trigger 5007 --cache 256` |
 | Decode a Master's instructions as they run | Proven, 80 million cycles with none lost or wrong | `tools/onerom_trace.py decode` |
 | Test ROM that diagnoses a broken Model B | Tested on made-up captures only | `rom/trace_test_rom.6502` |
 
@@ -240,6 +241,8 @@ tools/onerom_trace.py trigger 70 NAME --on write --first OSWORD --count 3  # the
 - **Count in the fast path.** A tight loop reaches an address every 5 cycles, which is 375 clocks. Leaving the assembler and coming back each time took about 670, and data was lost.
 - **BASIC doesn't call OSWRCH at &FFEE to print.** It jumps through WRCHV, so wait for the address in that. `TIME` uses OSWORD.
 - **Only one tool can use the One ROM at a time.** To catch something you start yourself, give the Master a command that waits a few seconds first, such as `T%=TIME:REPEAT UNTIL TIME>T%+300:` and then the thing, and start the trigger while it waits.
+- **A copy of RAM can be kept from the bus alone** (`trigger --cache`), but only of what the program touches, and it is wrong for ever after one missed write. So forget it all if the decoder loses its place or falls behind, forget a page after a write with an unknown index, and leave out the stack's page until S is known. Keep a "seen" bit with each byte, so that nothing is guessed.
+- **A Master may have its screen in shadow RAM,** even in mode 7, with ACCCON's E bit set. Then text that is printed doesn't appear in a copy of main RAM at &7C00.
 - **Several memories share addresses on a Master,** and the data bus doesn't say which is in use. Follow the writes and reads of &FE30 and &FE34 (`trigger --in` does):
   - &FE30 bits 0 to 3 are the sideways bank, and bit 7 puts ANDY over &8000 to &8FFF.
   - &FE34 bit 3 (Y) puts HAZEL at &C000 to &DFFF.
@@ -317,6 +320,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 26 December 2026 | A trigger can keep a copy of the Master's RAM |
 | 26 December 2026 | Triggers count, follow a sequence, take names and see the stack. The live decoder runs wholly from RAM |
 | 26 December 2026 | One command to put a ROM in a MegaROM bank, proven |
 | 26 December 2026 | Why the live decoder loses its place while `mega_put` runs |

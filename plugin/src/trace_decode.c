@@ -198,6 +198,7 @@ static INLINE void forget(Decoder *d)
 	d->settled = 0;
 	d->unsure = 0;
 	d->phase_known = 0;
+	d->cache_stale = 1;
 }
 
 void decode_restart(Decoder *d, uint32_t pos)
@@ -684,6 +685,31 @@ uint32_t decode_access_kinds(const Instruction *in, uint32_t *stack)
 	return access_kinds(in->op, in->mode);
 }
 
+CacheKind decode_cache_kind(const Instruction *in)
+{
+	uint32_t kind;
+	uint32_t cycle;
+	uint32_t count = stack_bytes(in->op, &kind, &cycle);
+
+	if (count != 0u)
+	{
+		if (kind == WATCH_READ)
+		{
+			return (CacheKind)(CACHE_PULL + count - 1u);
+		}
+		return (count == 1u) ? CACHE_PUSH : ((count == 2u) ? CACHE_JSR : CACHE_C);
+	}
+	if (access_kinds(in->op, in->mode) == 0u)
+	{
+		return CACHE_NONE;
+	}
+	if ((in->mode == INDX) || (in->mode >= JIND))
+	{
+		return CACHE_C;
+	}
+	return (in->op < OP_ASL) ? CACHE_READ : ((in->op < OP_STA) ? CACHE_MODIFY : CACHE_STORE);
+}
+
 // The address of the pointer an instruction reads, and the cycle it is read in,
 // or DECODE_UNKNOWN. The high byte is in the next cycle.
 static INLINE int32_t pointer_address(const Decoder *d, uint32_t mode, uint32_t *cycle)
@@ -987,6 +1013,87 @@ static INLINE DecodeResult interrupt(Decoder *d, uint32_t p, uint32_t cycles)
 	return DECODE_INTERRUPT;
 }
 
+// It isn't known what is in these.
+static INLINE void cache_forget(Decoder *d, uint32_t first, uint32_t count)
+{
+	// volatile, or the compiler would call memset, which isn't in the copy.
+	volatile uint16_t *cache = d->cache;
+
+	for (uint32_t i = first; (i < first + count) && (i < d->cache_limit); i++)
+	{
+		cache[i] = 0;
+	}
+}
+
+// An instruction at pc read or wrote this byte.
+static INLINE void cache_set(Decoder *d, int32_t pc, uint32_t address, uint32_t value)
+{
+	if (address >= d->cache_limit)
+	{
+		return;
+	}
+	if ((address >= CACHE_SHADOW) && (pc < 0))
+	{
+		// It may be main RAM or shadow.
+		d->cache[address] = 0;
+	}
+	else if (address < cache_end(d, pc))
+	{
+		d->cache[address] = (uint16_t)(CACHE_SEEN | value);
+	}
+}
+
+// What an instruction, or an interrupt as OP_BRK, pushes or pulls.
+static INLINE void cache_stack(Decoder *d, uint32_t op)
+{
+	uint32_t kind;
+	uint32_t cycle;
+	uint32_t count = stack_bytes(op, &kind, &cycle);
+
+	for (uint32_t i = 0; (i < count) && (d->s >= 0); i++)
+	{
+		cache_set(d, 0, stack_address(d, kind, i), bus(d, cycle + i));
+	}
+}
+
+// The pointer it reads.
+static INLINE void cache_pointer(Decoder *d, uint32_t mode, int32_t pc)
+{
+	uint32_t cycle;
+	int32_t address = pointer_address(d, mode, &cycle);
+
+	if (address >= 0)
+	{
+		cache_set(d, pc, (uint32_t)address, bus(d, cycle));
+		cache_set(d, pc, pointer_high(mode, (uint32_t)address), bus(d, cycle + 1u));
+	}
+}
+
+// The byte it works on, which is in the last cycle. The registers must be as they
+// were before it.
+static INLINE void cache_data(Decoder *d, uint32_t op, uint32_t mode, int32_t pc, uint32_t cycles)
+{
+	int32_t address;
+
+	if ((mode < ZP) || (mode >= JIND) || (op == OP_NOP) || (op == OP_JMP) || (op == OP_JSR))
+	{
+		return;
+	}
+	address = data_address(d, mode);
+	if (address >= 0)
+	{
+		// In decimal the last cycle is an extra one.
+		uint32_t extra = (d->d == 1) && ((op == OP_ADC) || (op == OP_SBC));
+		cache_set(d, pc, (uint32_t)address, bus(d, cycles - 1u - extra));
+	}
+	else if (op >= OP_ASL)
+	{
+		// It has written somewhere in the page from there on.
+		uint32_t first = (mode == INDY) ? (bus(d, 2) | (bus(d, 3) << 8)) : (bus(d, 1) | (bus(d, 2) << 8));
+		cache_forget(d, (mode < ABS) && (mode != INDY) ? 0u : first, 256);
+	}
+}
+
 // It has come to something to stop at. Is it one to go past?
 static INLINE uint32_t skipped(Decoder *d)
 {
@@ -1012,7 +1119,15 @@ static INLINE DecodeResult decode_step(Decoder *d)
 	int32_t next = pc;
 	uint32_t value;
 	uint32_t rom = 0;
+	uint32_t caching = d->in_step && (d->cache_limit != 0u);
 
+	if (caching && d->cache_stale)
+	{
+		cache_forget(d, 0, d->cache_limit);
+		d->cache_stale = 0;
+		d->cache_clears++;
+		d->cache_since = d->pos;
+	}
 	d->instruction_pc = pc;
 	d->opcode = opcode;
 	d->operand = op1;
@@ -1028,6 +1143,10 @@ static INLINE DecodeResult decode_step(Decoder *d)
 				return DECODE_STOP;
 			}
 			d->interrupts++;
+			if (caching)
+			{
+				cache_stack(d, OP_BRK);
+			}
 			passed(d, 2);
 			return interrupt(d, p, 7);
 		}
@@ -1049,6 +1168,11 @@ static INLINE DecodeResult decode_step(Decoder *d)
 		}
 	}
 
+	if (caching)
+	{
+		cache_stack(d, op);
+		cache_pointer(d, mode, pc);
+	}
 	if (length == 3u)
 	{
 		address |= bus(d, (op == OP_JSR) ? 5u : 2u) << 8;
@@ -1087,6 +1211,7 @@ static INLINE DecodeResult decode_step(Decoder *d)
 			taken = (op1 >= 0x80u);
 			d->evidence = 0;
 			d->in_step = 0;
+			d->cache_stale = 1;
 		}
 		if (taken)
 		{
@@ -1146,6 +1271,10 @@ static INLINE DecodeResult decode_step(Decoder *d)
 
 	// What it does. Most use the last byte.
 	value = (mode == IMM) ? op1 : bus(d, cycles - 1u);
+	if (caching)
+	{
+		cache_data(d, op, mode, pc, cycles);
+	}
 	if ((length == 3u) && (address >= 0xFD00u))
 	{
 		follow_paging(d, op, mode, value);
@@ -1434,6 +1563,11 @@ static INLINE DecodeResult decode_step(Decoder *d)
 
 		case OP_TXS:
 		{
+			if (d->s < 0)
+			{
+				// Pushes have gone there unseen.
+				cache_forget(d, 0x100, 256);
+			}
 			d->s = d->x;
 		}
 		break;

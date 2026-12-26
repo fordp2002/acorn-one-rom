@@ -23,9 +23,9 @@
 #include "trace_pio.h"
 
 #define VERSION_MAJOR		0
-#define VERSION_MINOR		9
+#define VERSION_MINOR		10
 #define VERSION_PATCH		0
-#define VERSION_TEXT		"0.9.0"
+#define VERSION_TEXT		"0.10.0"
 
 #define TX_CHANNEL			ORA_LOG_CHANNEL_2
 #define RX_CHANNEL			ORA_LOG_CHANNEL_3
@@ -154,6 +154,9 @@ struct Trigger
 	Decoder found;
 	Access access;
 	uint32_t interrupt;
+	// The copy of the machine's RAM ends here, or 0 for none. It comes after the
+	// history.
+	uint32_t cache_limit;
 };
 
 typedef struct State State;
@@ -167,12 +170,12 @@ struct DecodeRam
 	// Here because the stack is so small.
 	Decoder decoder;
 	Trigger trigger;
-	uint32_t handlers[512];
+	uint32_t handlers[FAST_HANDLERS];
 	uint8_t code[DECODE_CODE_MAX] __attribute__((aligned(16)));
 	uint8_t fast[FAST_CODE_MAX] __attribute__((aligned(16)));
 	uint8_t share[SHARE_CODE_MAX] __attribute__((aligned(16)));
 };
-#define DECODE_RAM_SIZE		28672u
+#define DECODE_RAM_SIZE		32768u
 _Static_assert(sizeof(DecodeRam) <= DECODE_RAM_SIZE, "DECODE_RAM_SIZE is too small");
 
 struct State
@@ -193,6 +196,8 @@ struct State
 	uint32_t phi2_bytes;
 	uint32_t samples_addr;
 	uint32_t samples_bytes;
+	uint32_t cache_addr;
+	uint32_t cache_bytes;
 
 	// CRC-32 of the image waiting in the staging slot.
 	uint32_t staged_crc;
@@ -1176,6 +1181,7 @@ static const char *cmd_capture(void)
 	}
 	s.phi2_bytes = 0;
 	s.samples_bytes = 0;
+	s.cache_bytes = 0;
 	s.samples_addr = s.buffer_addr + s.buffer_size - c.sample_words * 4u;
 
 	start = s.api.uptime();
@@ -1230,7 +1236,8 @@ static const char *cmd_capture(void)
 // Other commands
 // ----------------------------------------------------------------------------
 
-// "get what=phi2|samples first=N count=N": send blocks of the last capture.
+// "get what=phi2|samples|cache first=N count=N": send blocks of the last capture,
+// or of the copy of the machine's RAM that the last trigger left.
 static const char *cmd_get(void)
 {
 	const char *what = option("what");
@@ -1250,9 +1257,15 @@ static const char *cmd_get(void)
 		bytes = s.phi2_bytes;
 		type = 'P';
 	}
+	else if ((what != NULL) && is_word(what, "cache"))
+	{
+		addr = s.cache_addr;
+		bytes = s.cache_bytes;
+		type = 'M';
+	}
 	else if ((what == NULL) || !is_word(what, "samples"))
 	{
-		return "what must be phi2 or samples";
+		return "what must be phi2, samples or cache";
 	}
 	for (uint32_t block = first; (count != 0u) && (block < (bytes + BLOCK_SIZE - 1u) / BLOCK_SIZE) && !s.tx_failed; block++)
 	{
@@ -1477,6 +1490,28 @@ static void reverse_words(uint32_t *first, uint32_t *end)
 	}
 }
 
+// Get the copy of RAM ready for "get", without what it can't be sure of.
+static void cache_finish(Trigger *t, const Decoder *d)
+{
+	uint32_t known = 0;
+
+	for (uint32_t i = 0; i < t->cache_limit; i++)
+	{
+		if (d->cache_stale || ((d->s < 0) && (i >> 8 == 1u)))
+		{
+			d->cache[i] = 0;
+		}
+		known += (d->cache[i] != 0u);
+	}
+	s.cache_addr = s.buffer_addr + HISTORY_OFFSET + t->size;
+	s.cache_bytes = t->cache_limit * 2u;
+	send_uint("cache", t->cache_limit);
+	send_uint("cache_known", known);
+	send_uint("cache_cycles", d->cache_stale ? 0u : d->pos - d->cache_since);
+	// The first is only the start.
+	send_uint("cache_restarts", (d->cache_clears != 0u) ? d->cache_clears - 1u : 0u);
+}
+
 // Put the history in order, and make the part that was asked for the capture
 // that "get" sends.
 static void history_finish(Trigger *t)
@@ -1553,6 +1588,7 @@ static uint32_t trigger_hit(Trigger *t, Decoder *d)
 	// Only these need to know more than that it happened.
 	uint32_t look = (c->watch != 0u) && (end || (c->value >= 0));
 	uint32_t pos = d->pos;
+	uint32_t cache_limit = d->cache_limit;
 	DecodeResult result;
 
 	if (end && !look)
@@ -1566,6 +1602,11 @@ static uint32_t trigger_hit(Trigger *t, Decoder *d)
 	}
 	d->stop = DECODE_UNKNOWN;
 	d->watch = 0;
+	if (end)
+	{
+		// The copy of RAM must stay as it was before the instruction.
+		d->cache_limit = 0;
+	}
 	result = s.decode.run(d, d->pos, 1);
 	t->interrupt = (result == DECODE_INTERRUPT);
 	if ((result != DECODE_MISMATCH) && (!look || decode_access(&t->found, d->pos - t->found.pos, t->interrupt, &t->access)))
@@ -1585,6 +1626,14 @@ static uint32_t trigger_hit(Trigger *t, Decoder *d)
 			t->hits = 0;
 			look_for(d, c);
 		}
+	}
+	if (end && (cache_limit != 0u))
+	{
+		// It wasn't the end, so do it again with the copy.
+		*d = t->found;
+		d->stop = DECODE_UNKNOWN;
+		d->watch = 0;
+		(void)s.decode.run(d, d->pos, 1);
 	}
 	d->stop = c->pc;
 	d->watch = c->watch;
@@ -1619,6 +1668,7 @@ static const char *decode_live(uint32_t ms, uint32_t send_wrch, Trigger *t)
 	c.reset = NO_GPIO;
 	c.phi2 = s.pad_gpio[1];
 	s.samples_bytes = 0;
+	s.cache_bytes = 0;
 	s.phi2_bytes = 0;
 	d = set_up_decoder(s.data_scrambled);
 	d->ring = ORA_SRAM_PTR(s.buffer_addr);
@@ -1626,6 +1676,8 @@ static const char *decode_live(uint32_t ms, uint32_t send_wrch, Trigger *t)
 	if (t != NULL)
 	{
 		history_restart(t, 0);
+		d->cache = ORA_SRAM_PTR(s.buffer_addr + HISTORY_OFFSET + t->size);
+		d->cache_limit = t->cache_limit;
 		look_for(d, &t->steps[0]);
 	}
 
@@ -1760,6 +1812,10 @@ static const char *decode_live(uint32_t ms, uint32_t send_wrch, Trigger *t)
 	if (t != NULL)
 	{
 		history_finish(t);
+		if (t->cache_limit != 0u)
+		{
+			cache_finish(t, d);
+		}
 	}
 	if (send_wrch)
 	{
@@ -1922,7 +1978,8 @@ static const char *cmd_first(void)
 // "trigger pc=HEX before=N after=N ms=N": record until N cycles after a
 // condition is met (see read_condition), and keep N from before it. steps= says
 // how many conditions "first" has given, to be met before it. acccon= says
-// what &FE34 holds, which otherwise it learns when the program uses it. With
+// what &FE34 holds, which otherwise it learns when the program uses it. cache= keeps
+// a copy of the machine's RAM below that address, for "get". With
 // before= it looks only once there are that many. If it isn't met within ms (0
 // is for ever), or the PC sends something first, keep the last ones instead. The
 // registers sent are those before the instruction there.
@@ -1933,6 +1990,8 @@ static const char *cmd_trigger(void)
 	uint32_t acccon = 0;
 	uint32_t steps = 0;
 	uint32_t queued = s.queued;
+	uint32_t cache_limit = 0;
+	uint32_t cache_bytes;
 	uint32_t most;
 	const char *error;
 
@@ -1941,7 +2000,12 @@ static const char *cmd_trigger(void)
 	{
 		return s.setup_error;
 	}
-	if (s.buffer_size < HISTORY_OFFSET + HISTORY_SPARE + RING_SIZE)
+	if (!number_option("cache", 10, &cache_limit) || (cache_limit > CACHE_MAX))
+	{
+		return "cache must be 0 to 32768";
+	}
+	cache_bytes = (cache_limit * 2u + 3u) & ~3u;
+	if (s.buffer_size < HISTORY_OFFSET + HISTORY_SPARE + RING_SIZE + cache_bytes)
 	{
 		return "not enough spare RAM slots for a history";
 	}
@@ -1964,7 +2028,8 @@ static const char *cmd_trigger(void)
 	t->reached = 0;
 	t->pos = 0;
 	t->fill = 0;
-	t->size = (s.buffer_size - HISTORY_OFFSET) & ~3u;
+	t->cache_limit = cache_limit;
+	t->size = (s.buffer_size - HISTORY_OFFSET - cache_bytes) & ~3u;
 	t->after = DEFAULT_AFTER;
 	if (!number_option("acccon", 16, &acccon) || (acccon > 0xFFu))
 	{

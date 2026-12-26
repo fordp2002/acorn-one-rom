@@ -15,7 +15,7 @@ _Static_assert((offsetof(Fast, counts) == 14u * sizeof(uint32_t)) || (sizeof(voi
 // 1 MHz clock's phase doesn't matter, because the C does all that depends on it.
 static INLINE uint32_t can_be_fast(const Decoder *d)
 {
-	return d->in_step && (d->pc >= 0) && ((d->n < 0) == (d->z < 0));
+	return d->in_step && (d->pc >= 0) && ((d->n < 0) == (d->z < 0)) && !((d->cache_limit != 0u) && d->cache_stale);
 }
 
 static INLINE uint32_t run_fast(Decoder *d, const DecodeCode *code, uint32_t last)
@@ -61,6 +61,10 @@ static INLINE uint32_t run_fast(Decoder *d, const DecodeCode *code, uint32_t las
 	// If it takes more than the address to tell, the C counts them.
 	skip = in_place(d, d->stop) ? d->skip : 0u;
 	f.skip = skip;
+	f.cache = d->cache;
+	f.cache_end_vdu = cache_end(d, 0xC000);
+	f.cache_end = cache_end(d, 0);
+	f.usual = code->handlers + 512;
 	f.watch_low = d->watch_low;
 	f.watch_span = d->watch_span;
 	f.watch_value = d->watch_value;
@@ -97,6 +101,7 @@ void fast_set_handlers(uint32_t *handlers, Decoder *d, uint32_t base)
 	{
 		uint32_t stack;
 		uint32_t kinds;
+		CacheKind cache_kind;
 		uint32_t opcode = d->order[i];
 		const Instruction *in = &d->table[opcode];
 		uint32_t offset = fast_offsets[opcode];
@@ -106,6 +111,27 @@ void fast_set_handlers(uint32_t *handlers, Decoder *d, uint32_t base)
 			d->watch_raw = i * 0x01010101u;
 		}
 		// The low bit says it is Thumb code.
+		handlers[512u + i] = (base + offset) | 1u;
+		cache_kind = (d->cache_limit != 0u) ? decode_cache_kind(in) : CACHE_NONE;
+		if (offset == fast_offsets[0])
+		{
+			// The C does it, whatever it is.
+		}
+		else if (cache_kind <= CACHE_MODIFY)
+		{
+			offset = fast_cache_offsets[cache_kind][in->mode - ZP];
+		}
+		else if (cache_kind <= CACHE_RTI)
+		{
+			if (d->cache_limit > 0x100u)
+			{
+				offset = fast_cache_stack[cache_kind - CACHE_PUSH];
+			}
+		}
+		else if (cache_kind == CACHE_C)
+		{
+			offset = fast_offsets[0];
+		}
 		handlers[256u + i] = (base + offset) | 1u;
 		// Zero page instructions can't touch anything else.
 		kinds = decode_access_kinds(in, &stack);

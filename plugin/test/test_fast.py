@@ -39,8 +39,9 @@ STACK = RAM + 0x8000
 BITS = [7, 6, 5, 0, 1, 2, 3, 4]		# where D0 to D7 are in a raw byte
 LOOKAHEAD = 12
 DECODE6502 = os.path.join(HERE, "..", "..", "..", "6502Decoder", "decode6502")
+CACHE = 0x20100000
 STOPPED = 4			# DECODE_STOP
-FIELDS = "ring table order mask pos a x y s pc n v d i z c romsel acccon phase phase_known opcode operand instruction_pc evidence in_step unsure instructions interrupts checks mismatches unsure_cycles settled stop watch watch_low watch_span watch_value watch_raw place bank skip".split()
+FIELDS = "ring table order mask pos a x y s pc n v d i z c romsel acccon phase phase_known opcode operand instruction_pc evidence in_step unsure instructions interrupts checks mismatches unsure_cycles settled stop watch watch_low watch_span watch_value watch_raw place bank skip cache cache_limit cache_stale cache_clears cache_since".split()
 
 
 class Fast:
@@ -52,10 +53,12 @@ class Fast:
 		self.uc.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M33)
 		self.uc.mem_map(CODE, 0x10000)
 		self.uc.mem_map(RAM, 0x20000)
+		self.uc.mem_map(CACHE, 0x10000)
 		self.uc.mem_write(CODE, image)
 		order = bytes(sum(((i >> BITS[bit]) & 1) << bit for bit in range(8)) for i in range(256))
 		self.scramble = bytes(order.index(i) for i in range(256))
 		self.d, self.code, self.order, self.handlers = RAM, RAM + 0x200, RAM + 0x300, RAM + 0x400
+		self.cache_limit = 0
 		self.watch = (0, 0, 0, -1)
 		self.place = (0, 0)
 		self.uc.mem_write(self.order, order)
@@ -73,6 +76,11 @@ class Fast:
 		"""The opcodes the assembler has handlers for."""
 		offsets = struct.unpack("<256H", self.uc.mem_read(self.symbols["fast_offsets"], 512))
 		return {i for i in range(256) if offsets[i] != self.symbols["leave"] - self.symbols["fast_run"]}
+
+	def copy(self):
+		"""The copy of the machine's RAM: byte and CACHE_SEEN by address."""
+		entries = struct.unpack("<32768H", self.uc.mem_read(CACHE, 2 * 0x8000))
+		return {i: n for i, n in enumerate(entries) if n}
 
 	def call(self, name, *args):
 		for reg, value in zip((arm.UC_ARM_REG_R0, arm.UC_ARM_REG_R1, arm.UC_ARM_REG_R2), args):
@@ -95,6 +103,8 @@ class Fast:
 		self.uc.mem_write(self.d + 4 * FIELDS.index("watch"), struct.pack("<IIIi", *self.watch))
 		self.uc.mem_write(self.d + 4 * FIELDS.index("place"), struct.pack("<II", *self.place))
 		self.uc.mem_write(self.d + 4 * FIELDS.index("skip"), struct.pack("<I", skip))
+		self.uc.mem_write(CACHE, bytes(2 * 0x8000))
+		self.uc.mem_write(self.d + 4 * FIELDS.index("cache"), struct.pack("<II", CACHE, self.cache_limit))
 		self.set_stop(stop)
 		self.call("fast_set_handlers", self.handlers, self.d, self.base)
 		self.call("decode_restart", self.d, 0)
@@ -379,10 +389,74 @@ def compare_watches(name, data, seed):
 	return "ok    %s: stopped at %d accesses in 24 watches, and %d in one memory of several" % (name, total, placed)
 
 
-def cost(name, data, watch):
+def c_copy(data, limit):
+	"""The C's copy of RAM after data, and the first line, which says how it ended."""
+	with tempfile.NamedTemporaryFile() as f:
+		f.write(data)
+		f.flush()
+		lines = subprocess.run([os.path.join(BUILD, "decode_file"), "--cache", f.name, str(limit)], capture_output=True, text=True, check=True).stdout.splitlines()
+	return {int(a): int(b) for a, b in (line.split() for line in lines[1:])}, dict(word.split("=") for word in lines[0].split())
+
+
+def compare_copies(name, data, seed):
+	"""The copy of RAM: the assembler's must be the same as the C's, wherever it ends."""
+	rng = random.Random(seed)
+	total = 0
+	for limit in (0x8000, rng.randrange(0x3000, 0x8000), rng.randrange(0x101, 0x3000), 256, rng.randrange(1, 256)):
+		part = data[:rng.randrange(len(data) // 2, len(data))]
+		want, end = c_copy(part, limit)
+		fast = Fast()
+		fast.cache_limit = limit
+		if limit & 1:
+			# Watching memory as well, which comes first.
+			fast.watch = (3, 0x7000, 0x40, -1)
+		for _, state in fast.run(part, lambda: rng.choice(MIXED)):
+			pass
+		if (state["pos"], state["cache_clears"]) != (int(end["pos"]), int(end["clears"])):
+			raise AssertionError("%s, copy to %X: ended at %s, should be %s" % (name, limit, state, end))
+		got = fast.copy()
+		if got != want:
+			odd = sorted(a for a in set(got) | set(want) if got.get(a) != want.get(a))
+			raise AssertionError("%s, copy to %X: %d differ, such as %s" % (name, limit, len(odd), [("%04X" % a, got.get(a), want.get(a)) for a in odd[:4]]))
+		total += len(want)
+	return "ok    %s: the same copy of RAM, %d bytes in 5 sizes" % (name, total)
+
+
+def compare_copy_with_decode6502(name, data):
+	"""The C's copy of RAM against the last access decode6502 has for each address."""
+	data = with_stack(data)
+	settled = 40000
+	known = 0
+	for end in (len(data), len(data) * 2 // 3, len(data) // 3):
+		part = data[:end]
+		copy, how = c_copy(part, 0x8000)
+		last = {}
+		seen = set()
+		with tempfile.NamedTemporaryFile() as f:
+			f.write(part)
+			f.flush()
+			for place, address, _, value in accesses_seen(f.name):
+				# The C stops a little before the end.
+				if address < 0x3000 and place < int(how["pos"]):
+					last[address] = value
+					if place > settled:
+						seen.add(address)
+		if how["s"] == "-1":
+			copy = {a: n for a, n in copy.items() if a >> 8 != 1}
+			seen = {a for a in seen if a >> 8 != 1}
+		wrong = ["%04X: %02X, not %02X" % (a, n & 0xFF, last.get(a, -1)) for a, n in copy.items() if a < 0x3000 and n & 0xFF != last.get(a)]
+		missing = ["%04X" % a for a in seen if a not in copy]
+		if wrong or missing:
+			raise AssertionError("%s to %d: %d wrong %s, %d missing %s" % (name, end, len(wrong), wrong[:4], len(missing), missing[:4]))
+		known += len(seen)
+	return "ok    %s: %d bytes of RAM as decode6502 last saw them" % (name, known)
+
+
+def cost(name, data, watch, cache_limit=0):
 	"""ARM instructions run for each cycle, once it has found its place."""
 	fast = Fast()
 	fast.watch = watch
+	fast.cache_limit = cache_limit
 	count = [0]
 	places = []
 
@@ -431,6 +505,7 @@ def compare_invented(seeds):
 			subprocess.run([os.path.join(BUILD, "decode_file"), "--invent", name, "20000", str(seed)], check=True)
 			data = open(name, "rb").read()
 			text = subprocess.run([os.path.join(BUILD, "decode_file"), name, "-v"], capture_output=True, text=True).stdout
+		compare_copies("invented instructions, seed %d" % seed, data, seed)
 		watched += int(compare_watches("invented instructions, seed %d" % seed, data, seed).split(" stopped at ")[1].split()[0])
 		opcodes.update(int(line.split()[3], 16) for line in text.splitlines() if len(line.split()) > 4)
 		total += int(compare("invented instructions, seed %d" % seed, data, seed, left).split(" places, ")[1].split()[0])
@@ -449,10 +524,12 @@ def main():
 		for path in args[1:]:
 			for what, watch in (("", (0, 0, 0, -1)), (", watching", (3, 0x3FF0, 0, -1)), (", watching all RAM for &5B", (3, 0, 0x7FFF, 0x5B))):
 				print(cost(os.path.basename(path) + what, open(path, "rb").read()[:60000], watch))
+			for limit in (256, 0x8000):
+				print(cost(os.path.basename(path) + ", copying RAM below &%X" % limit, open(path, "rb").read()[:60000], (0, 0, 0, -1), limit))
 		return 0
 	failed = 0
 	with concurrent.futures.ProcessPoolExecutor(max_workers=max(2, (os.cpu_count() or 2) // 2)) as pool:
-		work = [pool.submit(compare, *job) for job in jobs(args)] + [pool.submit(compare_stops, os.path.basename(path), open(path, "rb").read()[:300000], seed) for path in args for seed in (1, 2)] + [pool.submit(compare_watches, os.path.basename(path), open(path, "rb").read()[:200000], seed) for path in args for seed in (1, 2)] + [pool.submit(compare_watches, os.path.basename(path) + " with S known", with_stack(open(path, "rb").read()[:200000]), 3) for path in args if "loop" not in path] + [pool.submit(compare_with_decode6502, os.path.basename(path), open(path, "rb").read()) for path in args if os.path.exists(DECODE6502)] + [pool.submit(compare_banks, os.path.basename(path), open(path, "rb").read()) for path in args if os.path.exists(DECODE6502)] + [pool.submit(compare_invented, range(n, n + 12)) for n in range(1, 73, 12)]
+		work = [pool.submit(compare, *job) for job in jobs(args)] + [pool.submit(compare_stops, os.path.basename(path), open(path, "rb").read()[:300000], seed) for path in args for seed in (1, 2)] + [pool.submit(compare_watches, os.path.basename(path), open(path, "rb").read()[:200000], seed) for path in args for seed in (1, 2)] + [pool.submit(compare_watches, os.path.basename(path) + " with S known", with_stack(open(path, "rb").read()[:200000]), 3) for path in args if "loop" not in path] + [pool.submit(compare_with_decode6502, os.path.basename(path), open(path, "rb").read()) for path in args if os.path.exists(DECODE6502)] + [pool.submit(compare_copies, os.path.basename(path) + how, change(open(path, "rb").read()[:200000]), seed) for path in args for seed, how, change in ((1, "", bytes), (2, " with S", with_stack))] + [pool.submit(compare_copy_with_decode6502, os.path.basename(path), open(path, "rb").read()) for path in args if os.path.exists(DECODE6502)] + [pool.submit(compare_banks, os.path.basename(path), open(path, "rb").read()) for path in args if os.path.exists(DECODE6502)] + [pool.submit(compare_invented, range(n, n + 12)) for n in range(1, 73, 12)]
 		for job in work:
 			try:
 				print(job.result())

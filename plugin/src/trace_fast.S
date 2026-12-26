@@ -49,6 +49,10 @@
 	.equ	F_VALUE, 72
 	.equ	F_RAW, 76
 	.equ	F_SKIP, 80
+	.equ	F_CACHE, 84
+	.equ	F_END_VDU, 88
+	.equ	F_END, 92
+	.equ	F_USUAL, 96
 
 	// enum FastResult
 	.equ	DONE, 0
@@ -907,12 +911,12 @@ jmp_jind:
 
 // ----------------------------------------------------------------------------
 // While watching memory, opcodes that might do what is watched for come here
-// first. Their usual handlers are 256 further on in the table. If the address is
+// first. Their next handlers are 256 further on in the table. If the address is
 // a watched one, or it isn't simple to tell, and the byte watched for is there,
 // the C does the instruction.
 // ----------------------------------------------------------------------------
 
-.macro	usual_handler
+.macro	next_handler
 	ldrb	r2, [r0]
 	add		r2, r2, #256
 	ldr		pc, [r11, r2, lsl #2]
@@ -975,12 +979,12 @@ watched:
 	blt.w	leave
 	leave_if_byte	2
 	leave_if_byte	6
-	usual_handler
+	next_handler
 
 watch_zp:
 	bus		r3, 1
 	leave_if_watched
-	usual_handler
+	next_handler
 
 .macro	watch_zp_index	name, index
 \name:
@@ -988,7 +992,7 @@ watch_zp:
 	add_index	\index, uxtb
 	leave_if_watched
 1:
-	usual_handler
+	next_handler
 .endm
 
 	watch_zp_index	watch_zpx, r5
@@ -997,7 +1001,7 @@ watch_zp:
 watch_abs:
 	address_at	1, 2
 	leave_if_watched
-	usual_handler
+	next_handler
 
 .macro	watch_abs_index	name, index
 \name:
@@ -1005,7 +1009,7 @@ watch_abs:
 	add_index	\index, uxth
 	leave_if_watched
 1:
-	usual_handler
+	next_handler
 .endm
 
 	watch_abs_index	watch_absx, r5
@@ -1017,17 +1021,259 @@ watch_indy:
 	add_index	r6, uxth
 	leave_if_watched
 1:
-	usual_handler
+	next_handler
 
 watch_ind:
 	leave_if_pointer
 	address_at	2, 3
 	leave_if_watched
+	next_handler
+
+// ----------------------------------------------------------------------------
+// While copying RAM, opcodes that read or write memory come here first. This puts
+// the bytes in the copy, then goes to the usual handler. If that leaves the
+// instruction to the C, it does the same again.
+// ----------------------------------------------------------------------------
+
+.macro	usual_handler
+	ldrb	r2, [r0]
+	ldr		r11, [r10, #F_HANDLERS]
+	ldr		r3, [r10, #F_USUAL]
+	ldr		pc, [r3, r2, lsl #2]
+.endm
+
+// Put the byte in a cycle, counted from register "from", at the address in r3,
+// which is below the end. It uses r11 as well.
+.macro	copy_byte	cycle, from=r0
+	ldrb	r2, [\from, #\cycle]
+	ldrb	r2, [r1, r2]
+	orr		r2, r2, #0x100
+	ldr		r11, [r10, #F_CACHE]
+	strh	r2, [r11, r3, lsl #1]
+.endm
+
+// Go to 1f if the address in r3 isn't in the copy. In zero page it makes no
+// difference where the instruction is.
+.macro	in_copy_zp
+	ldr		r2, [r10, #F_END]
+	cmp		r3, r2
+	bhs		1f
+.endm
+
+// The VDU drivers, at &C000 to &DFFF, may have another idea of what is there.
+.macro	in_copy
+	lsr		r2, r9, #13
+	cmp		r2, #6
+	ite		eq
+	ldreq	r2, [r10, #F_END_VDU]
+	ldrne	r2, [r10, #F_END]
+	cmp		r3, r2
+	bhs		1f
+.endm
+
+.macro	copy_zp	name, cycle
+\name:
+	bus		r3, 1
+	in_copy_zp
+	copy_byte	\cycle
+1:
+	usual_handler
+.endm
+
+// "unknown" is where to go with an unknown index: the C, if it writes.
+.macro	copy_zp_index	name, index, cycle, unknown
+\name:
+	cmp		\index, #0
+	blt.w	\unknown
+	bus		r3, 1
+	add		r3, \index
+	uxtb	r3, r3
+	in_copy_zp
+	copy_byte	\cycle
+1:
+	usual_handler
+.endm
+
+.macro	copy_abs	name, cycle
+\name:
+	address_at	1, 2
+	in_copy
+	copy_byte	\cycle
+1:
+	usual_handler
+.endm
+
+// Add the index to r3. To read over a page boundary takes a cycle more, so then
+// r11 is one more than r0.
+.macro	index_and_cross	index
+	uxtb	r2, r3
+	add		r2, \index
+	add		r11, r0, r2, lsr #8
+	add		r3, \index
+	uxth	r3, r3
+.endm
+
+.macro	copy_abs_index_read	name, index, cycle
+\name:
+	cmp		\index, #0
+	blt.w	copy_nothing
+	address_at	1, 2
+	index_and_cross	\index
+	in_copy
+	copy_byte	\cycle, r11
+1:
+	usual_handler
+.endm
+
+.macro	copy_abs_index_write	name, index, cycle
+\name:
+	cmp		\index, #0
+	blt.w	leave
+	address_at	1, 2
+	add		r3, \index
+	uxth	r3, r3
+	in_copy
+	copy_byte	\cycle
+1:
+	usual_handler
+.endm
+
+// Both bytes of a pointer in zero page.
+.macro	copy_pointer
+	bus		r3, 1
+	in_copy_zp
+	copy_byte	2
+1:
+	adds	r3, #1
+	uxtb	r3, r3
+	in_copy_zp
+	copy_byte	3
+1:
+.endm
+
+copy_nothing:
+	usual_handler
+
+	copy_zp		copy_zp_2, 2
+	copy_zp		copy_zp_4, 4
+	copy_zp_index	copy_zpx_read, r5, 3, copy_nothing
+	copy_zp_index	copy_zpx_store, r5, 3, leave
+	copy_zp_index	copy_zpx_modify, r5, 5, leave
+	copy_zp_index	copy_zpy_read, r6, 3, copy_nothing
+	copy_zp_index	copy_zpy_store, r6, 3, leave
+	copy_abs	copy_abs_3, 3
+	copy_abs	copy_abs_5, 5
+	copy_abs_index_read	copy_absx_read, r5, 3
+	copy_abs_index_read	copy_absy_read, r6, 3
+	copy_abs_index_write	copy_absx_store, r5, 4
+	copy_abs_index_write	copy_absy_store, r6, 4
+	copy_abs_index_write	copy_absx_modify, r5, 6
+
+copy_indy_read:
+	copy_pointer
+	cmp		r6, #0
+	blt		copy_nothing
+	address_at	2, 3
+	index_and_cross	r6
+	in_copy
+	copy_byte	4, r11
+1:
+	usual_handler
+
+copy_indy_store:
+	cmp		r6, #0
+	blt.w	leave
+	copy_pointer
+	address_at	2, 3
+	add		r3, r6
+	uxth	r3, r3
+	in_copy
+	copy_byte	5
+1:
+	usual_handler
+
+copy_ind:
+	copy_pointer
+	address_at	2, 3
+	in_copy
+	copy_byte	4
+1:
+	usual_handler
+
+// A byte pushed or pulled in a cycle, so far from S. S is known.
+.macro	copy_stack_byte	cycle, offset
+	ldr		r3, [r10, #F_S]
+	.if \offset
+	add		r3, #\offset
+	.endif
+	uxtb	r3, r3
+	add		r3, r3, #0x100
+	in_copy_zp
+	copy_byte	\cycle
+1:
+.endm
+
+.macro	need_s
+	ldr		r2, [r10, #F_S]
+	cmp		r2, #0
+	blt.w	copy_nothing
+.endm
+
+copy_push:
+	need_s
+	copy_stack_byte	2, 0
+	usual_handler
+
+copy_jsr:
+	need_s
+	copy_stack_byte	3, 0
+	copy_stack_byte	4, -1
+	usual_handler
+
+copy_pull:
+	need_s
+	copy_stack_byte	3, 1
+	usual_handler
+
+copy_rti:
+	need_s
+	copy_stack_byte	5, 3
+copy_rts:
+	need_s
+	copy_stack_byte	3, 1
+	copy_stack_byte	4, 2
 	usual_handler
 
 	.balign	4
 	.global	fast_run_end
 fast_run_end:
+
+// Where to go for each CacheKind and Mode while copying RAM.
+	.section .rodata.fast_cache_offsets, "a", %progbits
+	.balign	2
+	.global	fast_cache_offsets
+fast_cache_offsets:
+	// ZP, ZPX, ZPY, INDX, INDY, IND, ABS, ABSX, ABSY
+	// CACHE_READ
+	.hword	copy_zp_2 - fast_run, copy_zpx_read - fast_run, copy_zpy_read - fast_run
+	.hword	leave - fast_run, copy_indy_read - fast_run, copy_ind - fast_run
+	.hword	copy_abs_3 - fast_run, copy_absx_read - fast_run, copy_absy_read - fast_run
+	// CACHE_STORE
+	.hword	copy_zp_2 - fast_run, copy_zpx_store - fast_run, copy_zpy_store - fast_run
+	.hword	leave - fast_run, copy_indy_store - fast_run, copy_ind - fast_run
+	.hword	copy_abs_3 - fast_run, copy_absx_store - fast_run, copy_absy_store - fast_run
+	// CACHE_MODIFY, of which there are few
+	.hword	copy_zp_4 - fast_run, copy_zpx_modify - fast_run, leave - fast_run
+	.hword	leave - fast_run, leave - fast_run, leave - fast_run
+	.hword	copy_abs_5 - fast_run, copy_absx_modify - fast_run, leave - fast_run
+
+	.section .rodata.fast_cache_stack, "a", %progbits
+	.balign	2
+	.global	fast_cache_stack
+fast_cache_stack:
+	// CACHE_PUSH, CACHE_JSR, CACHE_PULL, CACHE_RTS, CACHE_RTI
+	.hword	copy_push - fast_run, copy_jsr - fast_run, copy_pull - fast_run
+	.hword	copy_rts - fast_run, copy_rti - fast_run
 
 // Where to go for each Mode while watching.
 	.section .rodata.fast_watch_offsets, "a", %progbits
