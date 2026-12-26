@@ -13,6 +13,8 @@ Control a Master over USB, through a One ROM serving an RFS ROM.
   onerom_remote.py escape             press Escape
   onerom_remote.py break              reset, as Break does
   onerom_remote.py power-on           reset, as at power-on: BASIC programs are lost
+  onerom_remote.py read ADDRESS [LENGTH]
+                                      show the BBC's memory. Both are in hex
   onerom_remote.py files FILE.rom     swap in another ROM from rfs_rom.py, until
                                       the One ROM next restarts
   onerom_remote.py program FILE.bin   program the One ROM. The BBC waits in RAM
@@ -44,7 +46,11 @@ ONEROM = os.environ.get("ONEROM", os.path.join(HERE, "../../../working/one-rom/r
 ROM_SIZE = 16384
 MAILBOX, MAILBOX_SIZE = 0x100, 128
 END = 0x180
-SIGNATURE = b"ONEROM REMOTE 2"
+SIGNATURE = b"ONEROM REMOTE "
+# After it comes the version, a digit. 2 has Shift and parking, 3 reads memory.
+OLDEST, READS_MEMORY = 2, 3
+PEEK_COUNT, PEEK_ADDRESS = 0x190, 0x191
+PEEK_MAX = 255
 SHIFT_UP, SHIFT_DOWN, PARK, BREAK, POWER_ON = 0xFB, 0xFC, 0xFD, 0xFE, 0xFF
 ESCAPE = 27
 CHUNK = 64
@@ -84,10 +90,18 @@ def poke(address: int, data: bytes):
 		onerom("control", "poke", "live", "--address", str(address), "--input", name)
 
 
-def mailbox_end() -> int:
-	data = peek(END, 1 + len(SIGNATURE))
-	if data[1:] != SIGNATURE or data[0] >= MAILBOX_SIZE:
-		raise RemoteError("the One ROM isn't serving a ROM with remote control")
+def version_of(data: bytes) -> int:
+	"""The version of remote control in the bytes after the mailbox, or 0."""
+	digit = data[1 + len(SIGNATURE):2 + len(SIGNATURE)]
+	return int(digit) if data[1:1 + len(SIGNATURE)] == SIGNATURE and digit.isdigit() else 0
+
+
+def mailbox_end(needed: int = OLDEST) -> int:
+	data = peek(END, 2 + len(SIGNATURE))
+	if data[0] >= MAILBOX_SIZE or version_of(data) < OLDEST:
+		raise RemoteError("the One ROM isn't serving a ROM with remote control, or it is an old one")
+	if version_of(data) < needed:
+		raise RemoteError("the ROM in the One ROM is too old for this: program a newer one")
 	return data[0]
 
 
@@ -154,6 +168,65 @@ def state_of(bus: bytes) -> int:
 
 def state(link) -> int:
 	return state_of(look(link))
+
+
+def find_peek(bus: bytes, address: int, count: int):
+	"""Find the bytes the ROM read from memory. The address is on the bus with
+	each of them, so nothing else can be taken for them. None if they aren't there."""
+	low, high = address & 255, address >> 8
+	at = bus.find(bytes((0xB1, 0xF6, low, high)))
+	while at >= 0:
+		data = bytearray()
+		place = at
+		for y in range(count):
+			# LDA (&F6),Y takes a cycle more when the address goes into the next page.
+			extra = low + y > 255
+			end = place + 5 + extra
+			# INY, DEX, BNE
+			if bus[place:place + 4] != bytes((0xB1, 0xF6, low, high)) or bus[end:end + 5] != b"\xC8\xCA\xCA\xD0\xD0":
+				break
+			data.append(bus[end - 1])
+			place = end + 7
+		if len(data) == count:
+			return bytes(data)
+		at = bus.find(bytes((0xB1, 0xF6, low, high)), at + 1)
+	return None
+
+
+def read_memory(link, address: int, length: int) -> bytes:
+	"""Read the BBC's memory, as the ROM sees it, while it carries on."""
+	end = address + length
+	if address < 0 or length < 1 or end > 0x10000:
+		raise RemoteError("that isn't in the BBC's 64 KB")
+	if address < 0xC000 and end > 0x8000:
+		raise RemoteError("&8000 to &BFFF would only be this ROM")
+	if address < 0xFF00 and end > 0xFC00:
+		raise RemoteError("&FC00 to &FEFF is input and output, where reading can change things")
+	mailbox_end(READS_MEMORY)
+	data = b""
+	try:
+		while len(data) < length:
+			at = address + len(data)
+			count = min(PEEK_MAX, length - len(data))
+			poke(PEEK_COUNT, b"\0")
+			poke(PEEK_ADDRESS, bytes((at & 255, at >> 8)))
+			poke(PEEK_COUNT, bytes([count]))
+			for _ in range(5):
+				part = find_peek(look(link), at, count)
+				if part is not None:
+					break
+			else:
+				raise RemoteError("the BBC didn't read &%04X. It is %s" % (at, STATES[state(link)]))
+			data += part
+	finally:
+		poke(PEEK_COUNT, b"\0")
+	return data
+
+
+def dump(address: int, data: bytes):
+	for i in range(0, len(data), 16):
+		row = data[i:i + 16]
+		print("%04X  %-47s  %s" % (address + i, row.hex(" ").upper(), "".join(chr(c) if 32 <= c < 127 else "." for c in row)))
 
 
 def need_trace():
@@ -349,13 +422,17 @@ def wait_back(seconds: float):
 	raise RemoteError("the One ROM was programmed, but the BBC is %s" % (STATES[now] if now is not None else "out of sight"))
 
 
+def hex_number(text: str) -> int:
+	return int(text.lstrip("&"), 16)
+
+
 def report(link):
 	print("Done: the BBC has taken it" if link else "Sent. Without PHI2 there is no way to see whether the BBC took it")
 
 
 def files(name: str):
 	image = bytearray(open(name, "rb").read())
-	if len(image) != ROM_SIZE or image[END + 1:END + 1 + len(SIGNATURE)] != SIGNATURE:
+	if len(image) != ROM_SIZE or version_of(image[END:END + 2 + len(SIGNATURE)]) < OLDEST:
 		raise RemoteError("%s is not a 16 KB ROM from this version of rfs_rom.py" % name)
 	mailbox_end()
 	# Keep the mailbox as it is, or the BBC would type what it found there.
@@ -416,6 +493,9 @@ def main() -> int:
 	running = sub.add_parser("run", help="type text at the prompt and show the reply")
 	running.add_argument("--timeout", type=float, default=60, help="seconds to wait for BASIC's prompt to come back (default 60)")
 	running.add_argument("text")
+	reading = sub.add_parser("read", help="show the BBC's memory")
+	reading.add_argument("address", type=hex_number, help="in hex")
+	reading.add_argument("length", type=hex_number, nargs="?", default=1, help="in hex (default 1)")
 	sub.add_parser("files", help="swap in another RFS ROM").add_argument("rom")
 	sub.add_parser("program", help="program the One ROM with the BBC parked").add_argument("firmware")
 	args = ap.parse_args()
@@ -436,6 +516,8 @@ def main() -> int:
 				run(args.text, timeout=args.timeout, on_bytes=show)
 			finally:
 				show.finish()
+		elif args.command == "read":
+			dump(args.address, read_memory(need_trace(), args.address, args.length))
 		elif args.command == "files":
 			files(args.rom)
 		elif args.command == "state":

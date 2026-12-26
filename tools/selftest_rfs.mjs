@@ -28,6 +28,16 @@ const machines = {
 	mos350: { model: "Master", bank: 8, os: mos350 },
 };
 
+// Where the ROM's LDA (&F6),Y, INY is
+function peekLoop(rom, base) {
+	for (let i = 0; i < BANK; i++) {
+		if (rom[base + i] === 0xb1 && rom[base + i + 1] === 0xf6 && rom[base + i + 2] === 0xc8) {
+			return 0x8000 + i;
+		}
+	}
+	throw new Error("no peek loop in the ROM");
+}
+
 async function test(name) {
 	const { model, bank, os } = machines[name];
 	const m = new TestMachine(model);
@@ -135,6 +145,39 @@ async function test(name) {
 		if (word(0x228) !== keyv) {
 			throw new Error("Shift: KEYV was not put back after pressing it twice");
 		}
+
+		// Read memory. What the ROM loads must be what is there, and the RFS's
+		// pointer in &F6 must be left alone.
+		const loop = peekLoop(cpu.ramRomOs, base);
+		const loaded = [];
+		const watching = cpu.debugInstruction.add((pc) => {
+			if (pc === loop + 2) {
+				loaded.push(cpu.a);
+			}
+			return false;
+		});
+		for (const [at, count] of [[0x2ff0, 1], [0x2ff0, 255], [0x0200, 54], [0xffff, 1]]) {
+			for (let i = 0; i < count && at < 0x8000 && at >= 0x2000; i++) {
+				m.writebyte(at + i, (i * 11 + 3) & 255);
+			}
+			const pointer = word(0xf6);
+			loaded.length = 0;
+			cpu.ramRomOs[base + 0x191] = at & 255;
+			cpu.ramRomOs[base + 0x192] = at >> 8;
+			cpu.ramRomOs[base + 0x190] = count;
+			await m.runFor(50_000);
+			cpu.ramRomOs[base + 0x190] = 0;
+			await m.runFor(50_000);
+			const want = [...Array(count)].map((_, i) => m.readbyte(at + i));
+			if (loaded.length < 2 * count || loaded.length % count || loaded.some((value, i) => value !== want[i % count])) {
+				throw new Error(`peek at ${at.toString(16)}: ${loaded.slice(0, count)} not ${want}`);
+			}
+			if (word(0xf6) !== pointer) {
+				throw new Error("peek: &F6 was changed");
+			}
+		}
+		watching?.remove?.();
+		await remote(chars("P.6*7\r"), 1, "42\n");
 
 		// Park while the ROM is gone, as when the One ROM is programmed. Nothing
 		// may run from the ROM meanwhile, and it must reset once the ROM is back.

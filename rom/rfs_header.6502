@@ -23,6 +23,8 @@
 \   &FF      reset, as at power-on
 \   others   typed on the keyboard; 27 acts as Escape
 \ Until the keyboard buffer has room, the byte stays in the mailbox.
+\ While peek_count isn't 0, each poll also reads that many bytes of memory from
+\ peek_address, so that the PC can see them on the bus.
 \ OS 1.20 has no such polling, so on a Model B only the files work.
 \ ============================================================================
 
@@ -136,6 +138,12 @@ ORG &8000
 .poll
 	TYA
 	PHA
+	LDX peek_count
+	BEQ no_peek
+	JSR peek
+
+.no_peek
+	LDX THISROM
 	LDY TAKEN, X
 	CPY mailbox_end
 	BEQ polled
@@ -200,7 +208,40 @@ SKIPTO &8100
 .mailbox_end				\ place after the last byte the PC has put in
 	EQUB 0
 .signature
-	EQUS "ONEROM REMOTE 2"
+	EQUS "ONEROM REMOTE 3"
+
+.peek_count					\ write this last
+	EQUB 0
+
+.peek_address
+	EQUW 0
+
+\ X = how many, read only once: if the PC could change it on the way, this might
+\ go on into the I/O. onerom_remote.py knows what the loop puts on the bus.
+.peek
+	LDA ROMPTR
+	PHA
+	LDA ROMPTR + 1
+	PHA
+	LDA peek_address
+	STA ROMPTR
+	LDA peek_address + 1
+	STA ROMPTR + 1
+	LDY #0
+
+.peek_byte
+	LDA (ROMPTR), Y
+	INY
+	DEX
+	BNE peek_byte
+	PLA
+	STA ROMPTR + 1
+	PLA
+	STA ROMPTR
+	RTS
+
+ASSERT peek_count = &8190
+ASSERT HI(peek_byte) = HI(P%)
 
 \ A = KEYS_SHIFT_DOWN or KEYS_SHIFT_UP. Interrupts are off.
 .shift
