@@ -6,7 +6,7 @@ This folder adds a 6502 bus trace recorder for [One ROM](https://github.com/pier
 
 Licensed under the GNU GPL v3, as the rest of this repository (see `../LICENSE.txt`).
 
-**Status:** the One ROM plugin is not written yet. This folder holds the first test ROM, for the BBC Model B, and the PC checker for its captures, both tested only against synthetic captures so far. It also holds a tool that shows the VDU output in a capture, tested on real Master 128 and Model B captures. The Master 128 version and the plugin come next.
+**Status:** the One ROM plugin is not written yet. This folder holds the first test ROM, for the BBC Model B, and the PC checker for its captures, both tested only against synthetic captures so far. It also holds a tool that shows the VDU output in a capture, tested on real Master 128 and Model B captures. See `HANDOVER.md` for what comes next.
 
 ## First test ROM (BBC Model B)
 
@@ -39,6 +39,8 @@ No further tests are added until these are proven on hardware.
 | `tools/vdu_text.py` | Shows the text a machine sent to its VDU |
 | `tools/selftest_vdu.sh` | Tests `vdu_text.py` against hoglet67's real reset captures |
 | `speed_test/run.sh` | Estimates whether the decoder could keep up with a live 6502 on an RP2350 |
+| `docs/` | Design documents |
+| `HANDOVER.md` | Where the project stands and what comes next |
 | `build.sh` | Builds the ROM |
 
 ## How the ROM keeps the trace predictable
