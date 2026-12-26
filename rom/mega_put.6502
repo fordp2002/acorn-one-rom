@@ -10,10 +10,13 @@
 \
 \   the 16 KB ROM image at &3000
 \   ?&70 = bank, 10 to 14. 9 and 15 hold parts of the MOS on some versions
-\   CALL &2000, then Ctrl-Break
+\   CALL &2000
 \
 \ It loads the MegaROM from flash into a RAM slot that isn't in use, writes the
 \ ROM there, checks it and the copy of the MOS, and only then switches to it.
+\ Then it puts the ROM's type in the MOS's table of ROMs, as the I option of
+\ MOS 3.5's *SRLOAD does, so that the ROM's commands work without a Break. The
+\ table is made again at Ctrl-Break: if the bank is unplugged, *INSERT it first.
 \ Turning the power off brings back what is in flash. The old bank must be one
 \ that isn't in use, as the replies appear in it.
 \
@@ -44,6 +47,7 @@ stack		= &8D
 ROMSEL_COPY	= &F4
 ROMSEL		= &FE30
 ACCCON		= &FE34
+ROM_TYPES	= &02A1				\ the MOS's copy of each ROM's type, 0 if it isn't used
 HAZEL		= &08				\ in ACCCON: RAM hides the MOS at &C000-&DFFF
 OSWRCH		= &FFEE
 OSNEWL		= &FFE7
@@ -112,6 +116,9 @@ ORG &2000
 	TSX
 	STX stack
 	JSR put
+	LDX bank
+	LDA IMAGE + 6				\ the ROM's type
+	STA ROM_TYPES, X
 	LDX #0
 
 \ X = result. Everything goes back as it was. The stack may be deeper here.
@@ -476,7 +483,7 @@ ORG &2000
 	EQUB HI(m0), HI(m1), HI(m2), HI(m3), HI(m4), HI(m5), HI(m6), HI(m7), HI(m8), HI(m9)
 
 .m0
-	EQUS "The ROM is in. Press Ctrl-Break", 0
+	EQUS "The ROM is in", 0
 
 .m1
 	EQUS "Nothing done: no ROM at &3000", 0

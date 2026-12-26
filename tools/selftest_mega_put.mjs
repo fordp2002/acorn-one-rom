@@ -314,7 +314,15 @@ async function test({ faults, bank = 13, image = hello, unplugged, twice, says, 
 	});
 	program.forEach((byte, i) => m.writebyte(0x2000 + i, byte));
 	image.forEach((byte, i) => m.writebyte(0x3000 + i, byte));
+	let text = "";
+	const check = (good, what) => {
+		if (!good) {
+			throw new Error(`${what}: ${text} ${device.errors.slice(0, 3)}`);
+		}
+	};
 	m.startCapture();
+	const typeBefore = m.readbyte(ROM_TYPES + bank);
+	check(!unplugged || typeBefore === 0, "the bank isn't unplugged");
 	let cycles = 0;
 	for (let go = twice ? 2 : 1; go > 0; go--) {
 		m.drainText();
@@ -324,19 +332,16 @@ async function test({ faults, bank = 13, image = hello, unplugged, twice, says, 
 		}
 		await m.runFor(1_000_000);
 	}
-	const text = m.drainText();
-	const check = (good, what) => {
-		if (!good) {
-			throw new Error(`${what}: ${text} ${device.errors.slice(0, 3)}`);
-		}
-	};
+	text = m.drainText();
 	check(!device.errors.length, "against the protocol");
 	check(text.includes(says) && m.readbyte(0x71) === result, `wanted "${says}", got ${m.readbyte(0x71)}`);
 	check(entered && entered === left, `found ${entered}, left ${left}`);
 	await m.type("PRINT 6*7");
 	await m.runFor(1_000_000);
 	check(m.drainText().includes("42"), "BASIC didn't carry on");
+	const type = m.readbyte(ROM_TYPES + bank);
 	if (result !== 0) {
+		check(type === typeBefore, "the MOS's table of ROMs changed");
 		check(device.active === 0 && device.switched === undefined, "it switched");
 		return `${(cycles / 2_000_000).toFixed(1)} s`;
 	}
@@ -344,21 +349,20 @@ async function test({ faults, bank = 13, image = hello, unplugged, twice, says, 
 	want.set(image, (bank - 8) * BANK);
 	const slot = twice ? 0 : 1;
 	check(device.active === slot && device.slots[slot].equals(want), "the slot isn't right");
-	await (unplugged ?? ctrlBreak)(m);
+	const hello = async (when) => {
+		m.drainText();
+		await m.type("*MEGA");
+		await m.runFor(1_000_000);
+		check(m.drainText().includes(`Hello from the MegaROM, bank ${bank}`), `*MEGA ${when}`);
+	};
+	check(type === image[6], "the ROM isn't in the MOS's table");
+	await hello("without a Break");
 	if (unplugged) {
-		// Not *MEGA: the DFS would look for it on a disc that isn't there.
-		check(m.readbyte(ROM_TYPES + bank) === 0, "the bank isn't unplugged");
 		await m.type(`*INSERT ${bank}`);
 		await m.runFor(1_000_000);
-		await unplugged(m);
 	}
-	m.drainText();
-	await m.type("*MEGA");
-	await m.runFor(1_000_000);
-	const hears = m.drainText();
-	if (!hears.includes(`Hello from the MegaROM, bank ${bank}`)) {
-		throw new Error(`*MEGA after Break: ${hears}`);
-	}
+	await (unplugged ?? ctrlBreak)(m);
+	await hello("after a reset");
 	return `${(cycles / 2_000_000).toFixed(1)} s, ${device.counts["2,0"]} pokes`;
 }
 

@@ -152,7 +152,9 @@ CALL &2000
 
 &70 holds the bank, 10 to 14. The program copies the MegaROM to the One ROM's spare RAM slot, puts the new ROM in the copy, and reads that ROM back. It also compares the copy's MOS with the running one, and switches to the copy only if both are right. ?&71 is then 0; otherwise the MegaROM is as it was, and the message says why.
 
-Then press Ctrl-Break. A plain Break isn't enough, because the MOS doesn't look at the ROMs again. If the bank is unplugged, type `*INSERT 13` and press Ctrl-Break again. The remote control's `power-on` does as well, but its `break` is a plain one. Look for the ROM with `*ROMS` before you use its commands: the MOS passes a command that no ROM knows to the filing system.
+The ROM's commands work at once, without a Break. The program puts the ROM's type byte in the MOS's table of ROMs, at &2A1 + bank, which is what the `I` option of `*SRLOAD` does in MOS 3.50 and 3.53. A ROM that sets itself up at a reset, such as a filing system, may still need a Break.
+
+The MOS makes that table again at Ctrl-Break. If the bank is unplugged, `*INSERT 13` keeps the ROM after that.
 
 The change lasts until the One ROM loses power. `node tools/selftest_mega_put.mjs IMAGE.rom` tests it on an emulated Master.
 
