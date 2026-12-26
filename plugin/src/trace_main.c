@@ -23,9 +23,9 @@
 #include "trace_pio.h"
 
 #define VERSION_MAJOR		0
-#define VERSION_MINOR		6
+#define VERSION_MINOR		7
 #define VERSION_PATCH		0
-#define VERSION_TEXT		"0.6.0"
+#define VERSION_TEXT		"0.7.0"
 
 #define TX_CHANNEL			ORA_LOG_CHANNEL_2
 #define RX_CHANNEL			ORA_LOG_CHANNEL_3
@@ -100,7 +100,8 @@ struct Sm
 	uint8_t base;
 };
 
-// Recording around the moment the program reaches an address. The ring holds
+// Recording around the moment the program reaches an address, or reads or writes
+// one. The ring holds
 // only 16 ms, so what comes into it is copied to a bigger one, the history. All
 // but reached count bytes, and so cycles.
 typedef struct Trigger Trigger;
@@ -110,7 +111,13 @@ struct Trigger
 	uint32_t after;
 	// How much there must be before it looks for the address.
 	uint32_t fill;
+	// What it looks for: an address to run, or an access to memory and the byte
+	// read or written, if it matters.
 	int32_t pc;
+	uint32_t watch;
+	uint32_t watch_low;
+	uint32_t watch_span;
+	int32_t value;
 	uint32_t reached;
 	// The bus position of the instruction at the address.
 	uint32_t pos;
@@ -120,6 +127,10 @@ struct Trigger
 	// Where the next word goes, and its bus position.
 	uint32_t place;
 	uint32_t copied;
+
+	// The decoder as it was before the instruction, and what that accessed.
+	Decoder found;
+	Access access;
 };
 
 typedef struct State State;
@@ -133,7 +144,7 @@ struct DecodeRam
 	// Here because the stack is so small.
 	Decoder decoder;
 	Trigger trigger;
-	uint32_t handlers[256];
+	uint32_t handlers[512];
 	uint8_t code[DECODE_CODE_MAX] __attribute__((aligned(16)));
 	uint8_t fast[FAST_CODE_MAX] __attribute__((aligned(16)));
 };
@@ -1285,7 +1296,7 @@ static void send_speed(uint64_t clocks, uint32_t cycles)
 }
 
 // Put what the decoder needs in the RAM kept for it, where it runs faster.
-static Decoder *set_up_decoder(uint32_t scrambled)
+static Decoder *set_up_decoder(uint32_t scrambled, const Trigger *t)
 {
 	uint32_t base = s.buffer_addr + s.buffer_size;
 	DecodeRam *ram = ORA_SRAM_PTR(base);
@@ -1306,12 +1317,19 @@ static Decoder *set_up_decoder(uint32_t scrambled)
 	d->order = ram->order;
 	d->table = ram->instructions;
 	d->stop = DECODE_UNKNOWN;
+	if (t != NULL)
+	{
+		d->watch = t->watch;
+		d->watch_low = t->watch_low;
+		d->watch_span = t->watch_span;
+		d->watch_value = t->value;
+	}
 	s.decode.run = (DecodeRun)hw_copy_code((uintptr_t)decode_run, base + (uint32_t)offsetof(DecodeRam, code), DECODE_CODE_MAX);
 #if !defined(ORA_HOST_TEST)
 	// The tests have the C do everything. test_fast.py tests this half.
 	s.decode.fast = (FastRun)hw_copy_code((uintptr_t)fast_run, base + (uint32_t)offsetof(DecodeRam, fast), FAST_CODE_MAX);
 	s.decode.handlers = ram->handlers;
-	fast_set_handlers(ram->handlers, ram->order, base + (uint32_t)offsetof(DecodeRam, fast));
+	fast_set_handlers(ram->handlers, d, base + (uint32_t)offsetof(DecodeRam, fast));
 #endif
 	return d;
 }
@@ -1326,7 +1344,7 @@ static const char *decode_samples(void)
 	{
 		return "no samples: capture first";
 	}
-	d = set_up_decoder(0);
+	d = set_up_decoder(0, NULL);
 	d->ring = ORA_SRAM_PTR(s.samples_addr);
 	d->mask = 0xFFFFFFFFu;
 	decode_restart(d, 0);
@@ -1452,7 +1470,40 @@ static void history_finish(Trigger *t)
 	if (t->reached)
 	{
 		send_uint("trigger_sample", t->pos - oldest - from);
+		if (t->watch != 0u)
+		{
+			send_hex("access_address", t->access.address);
+			if (t->access.read >= 0)
+			{
+				send_hex("access_read", (uint32_t)t->access.read);
+			}
+			if (t->access.written >= 0)
+			{
+				send_hex("access_written", (uint32_t)t->access.written);
+			}
+		}
 	}
+}
+
+// The decoder has stopped before an instruction. Is it the one to find? If it
+// may only have accessed the wrong byte, do it and see.
+static uint32_t trigger_found(Trigger *t, Decoder *d)
+{
+	DecodeResult result;
+
+	if (t->watch == 0u)
+	{
+		return 1;
+	}
+	t->found = *d;
+	d->watch = 0;
+	result = s.decode.run(d, d->pos, 1);
+	if ((result == DECODE_MISMATCH) || !decode_access(&t->found, d->pos - t->found.pos, &t->access))
+	{
+		return 0;
+	}
+	*d = t->found;
+	return 1;
 }
 
 // Decode the bus as it happens, for ms (0 is for ever) or until the PC sends
@@ -1484,7 +1535,7 @@ static const char *decode_live(uint32_t ms, uint32_t send_wrch, Trigger *t)
 	c.phi2 = s.pad_gpio[1];
 	s.samples_bytes = 0;
 	s.phi2_bytes = 0;
-	d = set_up_decoder(s.data_scrambled);
+	d = set_up_decoder(s.data_scrambled, t);
 	d->ring = ORA_SRAM_PTR(s.buffer_addr);
 	d->mask = RING_SIZE - 1u;
 	if (t != NULL)
@@ -1549,11 +1600,19 @@ static const char *decode_live(uint32_t ms, uint32_t send_wrch, Trigger *t)
 			if (t != NULL)
 			{
 				uint32_t oldest = t->copied - t->held;
-				d->stop = (((int32_t)(from - oldest) >= 0) && (from - oldest >= t->fill)) ? t->pc : DECODE_UNKNOWN;
+				uint32_t ready = ((int32_t)(from - oldest) >= 0) && (from - oldest >= t->fill);
+				d->stop = ready ? t->pc : DECODE_UNKNOWN;
+				d->watch = ready ? t->watch : 0u;
 			}
 			began = hw_clocks();
 			waiting -= DECODE_LOOKAHEAD;
-			result = decode_fast(d, &s.decode, from + ((waiting < DECODE_BURST) ? waiting : DECODE_BURST));
+			waiting = (waiting < DECODE_BURST) ? waiting : DECODE_BURST;
+			result = decode_fast(d, &s.decode, from + waiting);
+			while ((result == DECODE_STOP) && (t != NULL) && !trigger_found(t, d))
+			{
+				d->watch = t->watch;
+				result = decode_fast(d, &s.decode, from + waiting);
+			}
 			clocks += hw_clocks() - began;
 			cycles += d->pos - from;
 			last_data = s.api.uptime();
@@ -1561,7 +1620,7 @@ static const char *decode_live(uint32_t ms, uint32_t send_wrch, Trigger *t)
 			{
 				t->reached = 1;
 				t->pos = d->pos;
-				stop_reason = "reached the address";
+				stop_reason = "found it";
 			}
 			if ((result == DECODE_WRCH) && send_wrch)
 			{
@@ -1653,7 +1712,9 @@ static const char *cmd_decode(void)
 }
 
 // "trigger pc=HEX before=N after=N ms=N": record until N cycles after the
-// program reaches an address, and keep N from before it. With before= it looks
+// program reaches an address, and keep N from before it. Instead of pc=, read=,
+// write= or access=, which is either, looks for an instruction that does that to
+// the address, or one from there to to=, with the byte value= if given. With before= it looks
 // for the address only once there are that many. If it isn't reached within ms (0
 // is for ever), or the PC sends something first, keep the last ones instead.
 // The registers sent are those before the instruction there.
@@ -1661,7 +1722,11 @@ static const char *cmd_trigger(void)
 {
 	Trigger *t;
 	uint32_t ms = 0;
-	uint32_t pc = 0x10000u;
+	static const char *const names[] = { "pc", "read", "write", "access" };
+	uint32_t kind = 0;
+	uint32_t first = 0x10000u;
+	uint32_t last;
+	uint32_t value = 0x100u;
 	uint32_t most;
 
 	if (s.setup_error != NULL)
@@ -1672,9 +1737,26 @@ static const char *cmd_trigger(void)
 	{
 		return "not enough spare RAM slots for a history";
 	}
-	if (!number_option("pc", 16, &pc) || (pc > 0xFFFFu))
+	while ((kind < 3u) && (option(names[kind]) == NULL))
 	{
-		return "pc must be an address, 0 to ffff";
+		kind++;
+	}
+	if (!number_option(names[kind], 16, &first) || (first > 0xFFFFu))
+	{
+		return "pc, read, write or access must be an address, 0 to ffff";
+	}
+	last = first;
+	if (!number_option("to", 16, &last) || (last < first) || (last > 0xFFFFu))
+	{
+		return "to must be an address no lower than the first";
+	}
+	if (!number_option("value", 16, &value) || ((option("value") != NULL) && (value > 0xFFu)))
+	{
+		return "value must be a byte, 0 to ff";
+	}
+	if ((kind == 0u) && ((option("to") != NULL) || (option("value") != NULL)))
+	{
+		return "to and value only go with read, write or access";
 	}
 	if (!number_option("ms", 10, &ms) || (ms > MAX_DECODE_MS))
 	{
@@ -1682,7 +1764,12 @@ static const char *cmd_trigger(void)
 	}
 	t = &((DecodeRam *)ORA_SRAM_PTR(s.buffer_addr + s.buffer_size))->trigger;
 	*t = (Trigger){ 0 };
-	t->pc = (int32_t)pc;
+	// kind is WATCH_READ, WATCH_WRITE or both, or 0.
+	t->pc = (kind == 0u) ? (int32_t)first : DECODE_UNKNOWN;
+	t->watch = kind;
+	t->watch_low = first;
+	t->watch_span = last - first;
+	t->value = (option("value") == NULL) ? DECODE_UNKNOWN : (int32_t)value;
 	t->size = (s.buffer_size - HISTORY_OFFSET) & ~3u;
 	t->after = DEFAULT_AFTER;
 	most = t->size - HISTORY_SPARE;

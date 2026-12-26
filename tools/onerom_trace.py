@@ -17,9 +17,9 @@ capture writes three files:
   NAME.phi2   PHI2 high and low times during the reset hold
 
 trigger leaves the Master running. It waits for the program to reach ADDRESS (in
-hex), writes the first two files, and shows the last instructions before it if
-decode6502 is there to decode them. Ctrl-C keeps what came before that moment
-instead.
+hex), or with --on read, write or access for it to do that to ADDRESS. Then it
+writes the first two files, and shows the last instructions before that if
+decode6502 is there to decode them. Ctrl-C keeps what has just happened instead.
 
 Exit status: 0 done, 1 the One ROM refused, the capture is not from a reset, the
 address wasn't reached or live decoding missed something, 2 no One ROM or no
@@ -279,7 +279,16 @@ def listing(samples: bytes, place: int, show: int, decoder: str) -> list:
 
 def do_trigger(link: Link, args) -> int:
 	status = link.command("status")
-	command = "trigger pc=%x after=%d ms=%d" % (args.address, args.after, round(args.seconds * 1000))
+	command = "trigger %s=%x after=%d ms=%d" % ("pc" if args.on == "run" else args.on, args.address, args.after, round(args.seconds * 1000))
+	what = "&%04X" % args.address
+	if args.to is not None:
+		command += " to=%x" % args.to
+		what += " to &%04X" % args.to
+	if args.on != "run":
+		what = {"read": "a read of ", "write": "a write to ", "access": "a read of or write to "}[args.on] + what
+	if args.value is not None:
+		command += " value=%x" % args.value
+		what += " with &%02X" % args.value
 	if args.before is not None:
 		command += " before=%d" % args.before
 
@@ -288,13 +297,13 @@ def do_trigger(link: Link, args) -> int:
 		signal.signal(signal.SIGINT, signal.default_int_handler)
 		link.send(b"\n")
 
-	print("Waiting for &%04X. Ctrl-C keeps what has just happened instead." % args.address, file=sys.stderr)
+	print("Waiting for %s. Ctrl-C keeps what has just happened instead." % what, file=sys.stderr)
 	normal = signal.signal(signal.SIGINT, stop)
 	try:
 		record = link.command(command, extra=args.seconds if args.seconds else None)
 	finally:
 		signal.signal(signal.SIGINT, normal)
-	record["trigger_pc"] = "%04x" % args.address
+	record["trigger"] = command
 	record["date"] = datetime.datetime.now().isoformat(timespec="seconds")
 	for key in ("board", "plugin_version"):
 		if key in status:
@@ -308,15 +317,19 @@ def do_trigger(link: Link, args) -> int:
 	reached = record["reached"] == "1"
 	if reached:
 		place = int(record["trigger_sample"])
-		print("Reached &%04X: %d cycles before it and %d from it on are in %s.bin" % (args.address, place, len(samples) - place, args.name))
+		found = "Reached " + what
+		if args.on != "run":
+			did = ["%s &%02X" % (verb, int(record[key], 16)) for key, verb in (("access_read", "read"), ("access_written", "wrote")) if key in record]
+			found = "&%04X: the instruction at &%s %s" % (int(record["access_address"], 16), record["pc"].upper()[4:] if record["pc"] != "unknown" else "????", " and ".join(did))
+		print("%s\n%d cycles before it and %d from it on are in %s.bin" % (found, place, len(samples) - place, args.name))
 	else:
 		place = len(samples)
-		print("&%04X was not reached: %s. The last %d cycles are in %s.bin" % (args.address, record["stop_reason"], place, args.name))
+		print("There was no %s: %s. The last %d cycles are in %s.bin" % (what.split(" ", 1)[1] if args.on != "run" else "instruction at " + what, record["stop_reason"], place, args.name))
 	print("Registers %s: %s" % ("before that instruction" if reached else "at the end", " ".join("%s=%s" % (key.upper(), record[key].upper()[4 if key == "pc" else 6:] if record[key] != "unknown" else "??") for key in ("pc", "a", "x", "y", "s")) + " " + record["flags"]))
 	if record["gaps"] != "0":
-		print("Warning: the One ROM fell too far behind %s times, and could have missed the address then" % record["gaps"])
+		print("Warning: the One ROM fell too far behind %s times, and could have missed it then" % record["gaps"])
 	if record["mismatches"] != "0":
-		print("Warning: the One ROM lost its place %s times, and could have missed the address then" % record["mismatches"])
+		print("Warning: the One ROM lost its place %s times, and could have missed it then" % record["mismatches"])
 	if args.show and samples:
 		if os.path.exists(args.decoder):
 			print("Cycles from there, address, instruction, and the registers after it:")
@@ -424,8 +437,11 @@ def main() -> int:
 	dec.add_argument("--samples", action="store_true", help="decode the last capture instead")
 	dec.add_argument("--record", action="store_true", help="show everything the One ROM reported")
 	tri = sub.add_parser("trigger", help="record what leads up to the moment a Master's program reaches an address")
-	tri.add_argument("address", type=address, help="address of an instruction, in hex")
+	tri.add_argument("address", type=address, help="address of an instruction, or with --on of memory, in hex")
 	tri.add_argument("name", help="output files' name, without an extension")
+	tri.add_argument("--on", choices=("run", "read", "write", "access"), default="run", help="what the program must do to the address: access is read or write (default run)")
+	tri.add_argument("--to", type=address, help="with --on, any address up to this one, in hex")
+	tri.add_argument("--value", type=address, help="with --on, only this byte, in hex")
 	tri.add_argument("--before", type=int, help="record this many cycles before looking for it, and keep them (default: look at once, and keep what there is, up to about 0.18 seconds)")
 	tri.add_argument("--after", type=int, default=1024, help="cycles to record from it on (default 1024)")
 	tri.add_argument("--seconds", type=float, default=0, help="how long to wait for it (default: until Ctrl-C, at most 600)")

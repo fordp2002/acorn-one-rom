@@ -33,6 +33,10 @@ struct Fast
 	uint32_t counts;
 	// The Decoder's.
 	int32_t stop;
+	uint32_t watch_low;
+	uint32_t watch_span;
+	int32_t watch_value;
+	uint32_t watch_raw;
 };
 
 enum FastResult
@@ -46,6 +50,7 @@ enum FastResult
 uint32_t fast_run(Fast *f);
 extern const uint8_t fast_run_end[];
 extern const uint16_t fast_offsets[256];
+extern const uint16_t fast_watch_offsets[JINDX + 1];
 
 typedef uint32_t (*FastRun)(Fast *f);
 
@@ -56,7 +61,8 @@ struct DecodeCode
 {
 	DecodeRun run;
 	FastRun fast;
-	// The fast half's handlers, in the order of the bus's own data bits.
+	// The fast half's handlers, in the order of the bus's own data bits: 256 for
+	// watching memory, then the usual 256.
 	const uint32_t *handlers;
 };
 
@@ -65,10 +71,11 @@ struct DecodeCode
 // The most cycles for one call of decode_fast.
 #define FAST_MAX			16384u
 // Room for a copy of fast_run.
-#define FAST_CODE_MAX		14336u
+#define FAST_CODE_MAX		13712u
 
-// Fill in 256 handlers, for a fast half at base.
-void fast_set_handlers(uint32_t *handlers, const uint8_t *order, uint32_t base);
+// Fill in the 512 handlers and watch_raw, for a fast half at base. Call it again whenever what
+// d watches for changes, though not for stopping and starting the same watch.
+void fast_set_handlers(uint32_t *handlers, Decoder *d, uint32_t base);
 
 // Decode everything that starts no later than byte last, with the fast half
 // where it can. There must be DECODE_LOOKAHEAD bytes from there. Stops after an

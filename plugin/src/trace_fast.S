@@ -44,6 +44,10 @@
 	.equ	F_LAST, 52
 	.equ	F_COUNTS, 56
 	.equ	F_STOP, 60
+	.equ	F_LOW, 64
+	.equ	F_SPAN, 68
+	.equ	F_VALUE, 72
+	.equ	F_RAW, 76
 
 	// enum FastResult
 	.equ	DONE, 0
@@ -880,9 +884,145 @@ jmp_jind:
 	branch_v	bvs_rel, ne
 	branch_to	bra_rel
 
+// ----------------------------------------------------------------------------
+// While watching memory, opcodes that might do what is watched for come here
+// first. Their usual handlers are 256 further on in the table. If the address is
+// a watched one, or it isn't simple to tell, and the byte watched for is there,
+// the C does the instruction.
+// ----------------------------------------------------------------------------
+
+.macro	usual_handler
+	ldrb	r2, [r0]
+	add		r2, r2, #256
+	ldr		pc, [r11, r2, lsl #2]
+.endm
+
+// The address is in r3.
+.macro	leave_if_watched
+	ldr		r2, [r10, #F_LOW]
+	subs	r3, r2
+	ldr		r2, [r10, #F_SPAN]
+	cmp		r3, r2
+	bls		watched
+.endm
+
+// With an unknown index the C can't tell either.
+.macro	add_index	index, extend
+	cmp		\index, #0
+	blt		1f
+	add		r3, \index
+	\extend	r3, r3
+.endm
+
+.macro	address_at	low, high
+	bus		r3, \low
+	bus		r2, \high
+	orr		r3, r3, r2, lsl #8
+.endm
+
+// Leave if either byte of a pointer in zero page is watched.
+.macro	leave_if_pointer
+	bus		r3, 1
+	cmp		r3, #0xFF
+	beq		watched
+	ldr		r2, [r10, #F_LOW]
+	subs	r3, r2
+	adds	r3, #1
+	ldr		r2, [r10, #F_SPAN]
+	adds	r2, #1
+	cmp		r3, r2
+	bls		watched
+.endm
+
+// Leave if one of these four cycles has the byte. A top bit of r2 is set if that
+// byte, or a lower one, is the same.
+.macro	leave_if_byte	cycle
+	ldr		r3, [r0, #\cycle]
+	ldr		r2, [r10, #F_RAW]
+	eors	r3, r2
+	sub		r2, r3, #0x01010101
+	bic		r2, r2, r3
+	tst		r2, #0x80808080
+	bne.w	leave
+.endm
+
+// The address may be watched. If none of the cycles that could be the access has
+// the byte, it makes no difference.
+watched:
+	ldr		r2, [r10, #F_VALUE]
+	cmp		r2, #0
+	blt.w	leave
+	leave_if_byte	2
+	leave_if_byte	6
+	usual_handler
+
+watch_zp:
+	bus		r3, 1
+	leave_if_watched
+	usual_handler
+
+.macro	watch_zp_index	name, index
+\name:
+	bus		r3, 1
+	add_index	\index, uxtb
+	leave_if_watched
+1:
+	usual_handler
+.endm
+
+	watch_zp_index	watch_zpx, r5
+	watch_zp_index	watch_zpy, r6
+
+watch_abs:
+	address_at	1, 2
+	leave_if_watched
+	usual_handler
+
+.macro	watch_abs_index	name, index
+\name:
+	address_at	1, 2
+	add_index	\index, uxth
+	leave_if_watched
+1:
+	usual_handler
+.endm
+
+	watch_abs_index	watch_absx, r5
+	watch_abs_index	watch_absy, r6
+
+watch_indy:
+	leave_if_pointer
+	address_at	2, 3
+	add_index	r6, uxth
+	leave_if_watched
+1:
+	usual_handler
+
+watch_ind:
+	leave_if_pointer
+	address_at	2, 3
+	leave_if_watched
+	usual_handler
+
 	.balign	4
 	.global	fast_run_end
 fast_run_end:
+
+// Where to go for each Mode while watching.
+	.section .rodata.fast_watch_offsets, "a", %progbits
+	.balign	2
+	.global	fast_watch_offsets
+fast_watch_offsets:
+	// IMP, IMM and REL, which aren't watched
+	.hword	leave - fast_run, leave - fast_run, leave - fast_run
+	// ZP, ZPX, ZPY
+	.hword	watch_zp - fast_run, watch_zpx - fast_run, watch_zpy - fast_run
+	// INDX, INDY, IND
+	.hword	watched - fast_run, watch_indy - fast_run, watch_ind - fast_run
+	// ABS, ABSX, ABSY
+	.hword	watch_abs - fast_run, watch_absx - fast_run, watch_absy - fast_run
+	// JIND, JINDX
+	.hword	watched - fast_run, watched - fast_run
 
 // ----------------------------------------------------------------------------
 // Where each opcode's handler is, from the start of fast_run.

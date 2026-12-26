@@ -44,7 +44,7 @@ static uint32_t run_fast(Decoder *d, const DecodeCode *code, uint32_t last)
 	f.bus = bus;
 	f.last = bus + length;
 	f.order = d->order;
-	f.handlers = code->handlers;
+	f.handlers = (d->watch != 0u) ? code->handlers : code->handlers + 256;
 	f.a = d->a;
 	f.x = d->x;
 	f.y = d->y;
@@ -55,6 +55,10 @@ static uint32_t run_fast(Decoder *d, const DecodeCode *code, uint32_t last)
 	f.i = d->i;
 	f.c = d->c;
 	f.stop = d->stop;
+	f.watch_low = d->watch_low;
+	f.watch_span = d->watch_span;
+	f.watch_value = d->watch_value;
+	f.watch_raw = d->watch_raw;
 	f.nz = (d->n < 0) ? DECODE_UNKNOWN : ((d->n << 8) | !d->z);
 	result = code->fast(&f);
 	cycles = (uint32_t)(f.bus - bus);
@@ -77,12 +81,26 @@ static uint32_t run_fast(Decoder *d, const DecodeCode *code, uint32_t last)
 }
 
 #if !defined(ORA_HOST_TEST)
-void fast_set_handlers(uint32_t *handlers, const uint8_t *order, uint32_t base)
+void fast_set_handlers(uint32_t *handlers, Decoder *d, uint32_t base)
 {
 	for (uint32_t i = 0; i < 256u; i++)
 	{
+		uint32_t opcode = d->order[i];
+		const Instruction *in = &d->table[opcode];
+		uint32_t offset = fast_offsets[opcode];
+
+		if ((int32_t)opcode == d->watch_value)
+		{
+			d->watch_raw = i * 0x01010101u;
+		}
 		// The low bit says it is Thumb code.
-		handlers[i] = (base + fast_offsets[order[i]]) | 1u;
+		handlers[256u + i] = (base + offset) | 1u;
+		// Zero page instructions can't touch anything else.
+		if ((decode_access_kinds(in) & d->watch) && ((d->watch_low < 0x100u) || (in->mode > ZPY)))
+		{
+			offset = fast_watch_offsets[in->mode];
+		}
+		handlers[i] = (base + offset) | 1u;
 	}
 }
 #endif

@@ -89,25 +89,6 @@ enum Op
 	OP_TYA
 };
 
-enum Mode
-{
-	IMP,
-	IMM,
-	REL,
-	ZP,
-	ZPX,
-	ZPY,
-	INDX,
-	INDY,
-	IND,
-	// From here on the instruction is three bytes long.
-	ABS,
-	ABSX,
-	ABSY,
-	JIND,
-	JINDX
-};
-
 // clang-format off
 const Instruction decode_table[256] =
 {
@@ -604,6 +585,251 @@ static INLINE uint32_t slow_cycles(Decoder *d, uint32_t opcode, uint32_t address
 	return ((opcode == 0x9Du) ? 2u : 1u) + d->phase;
 }
 
+// Which kinds of access an instruction makes, including reading its pointer.
+static INLINE uint32_t access_kinds(uint32_t op, uint32_t mode)
+{
+	uint32_t kinds = 0;
+
+	if ((mode < ZP) || (op == OP_NOP) || (op == OP_JSR) || ((op == OP_JMP) && (mode == ABS)))
+	{
+		return 0;
+	}
+	if ((op < OP_STA) || (mode == INDX) || (mode == INDY) || (mode == IND) || (op == OP_JMP))
+	{
+		kinds |= WATCH_READ;
+	}
+	if ((op >= OP_ASL) && (op <= OP_STZ))
+	{
+		kinds |= WATCH_WRITE;
+	}
+	return kinds;
+}
+
+uint32_t decode_access_kinds(const Instruction *in)
+{
+	return access_kinds(in->op, in->mode);
+}
+
+// The address of the pointer an instruction reads, and the cycle it is read in,
+// or DECODE_UNKNOWN. The high byte is in the next cycle.
+static INLINE int32_t pointer_address(const Decoder *d, uint32_t mode, uint32_t *cycle)
+{
+	uint32_t address = bus(d, 1);
+
+	*cycle = 2;
+	switch (mode)
+	{
+		case INDX:
+		{
+			*cycle = 3;
+			return (d->x < 0) ? DECODE_UNKNOWN : (int32_t)((address + (uint32_t)d->x) & 0xFFu);
+		}
+
+		case INDY:
+		case IND:
+		{
+			return (int32_t)address;
+		}
+
+		case JIND:
+		{
+			*cycle = 4;
+			return (int32_t)(address | (bus(d, 2) << 8));
+		}
+
+		case JINDX:
+		{
+			*cycle = 4;
+			return (d->x < 0) ? DECODE_UNKNOWN : (int32_t)(((address | (bus(d, 2) << 8)) + (uint32_t)d->x) & 0xFFFFu);
+		}
+
+		default:
+		{
+			return DECODE_UNKNOWN;
+		}
+	}
+}
+
+// The address of a pointer's high byte. In zero page it goes round.
+static INLINE uint32_t pointer_high(uint32_t mode, uint32_t address)
+{
+	return (address + 1u) & ((mode >= ABS) ? 0xFFFFu : 0xFFu);
+}
+
+// The address of the byte an instruction works on, or DECODE_UNKNOWN.
+static INLINE int32_t data_address(const Decoder *d, uint32_t mode)
+{
+	uint32_t address = bus(d, 1);
+	int32_t index = 0;
+	uint32_t mask = 0xFFFFu;
+
+	switch (mode)
+	{
+		case ZP:
+		{
+		}
+		break;
+
+		case ZPX:
+		{
+			index = d->x;
+			mask = 0xFFu;
+		}
+		break;
+
+		case ZPY:
+		{
+			index = d->y;
+			mask = 0xFFu;
+		}
+		break;
+
+		case INDX:
+		{
+			address = bus(d, 3) | (bus(d, 4) << 8);
+		}
+		break;
+
+		case INDY:
+		{
+			address = bus(d, 2) | (bus(d, 3) << 8);
+			index = d->y;
+		}
+		break;
+
+		case IND:
+		{
+			address = bus(d, 2) | (bus(d, 3) << 8);
+		}
+		break;
+
+		case ABS:
+		{
+			address |= bus(d, 2) << 8;
+		}
+		break;
+
+		case ABSX:
+		{
+			address |= bus(d, 2) << 8;
+			index = d->x;
+		}
+		break;
+
+		case ABSY:
+		{
+			address |= bus(d, 2) << 8;
+			index = d->y;
+		}
+		break;
+
+		default:
+		{
+			return DECODE_UNKNOWN;
+		}
+	}
+	return (index < 0) ? DECODE_UNKNOWN : (int32_t)((address + (uint32_t)index) & mask);
+}
+
+static INLINE uint32_t in_range(const Decoder *d, uint32_t address)
+{
+	return (address - d->watch_low) <= d->watch_span;
+}
+
+// Is the byte watched for in any cycle that could be the access? The longest
+// instruction has 9 cycles, and the first two are never it.
+static INLINE uint32_t may_have_value(const Decoder *d)
+{
+	uint32_t i = 2;
+
+	if (d->watch_value < 0)
+	{
+		return 1;
+	}
+	while ((i < 10u) && (bus(d, i) != (uint32_t)d->watch_value))
+	{
+		i++;
+	}
+	return i < 10u;
+}
+
+// Is the instruction at pos going to do what is being watched for?
+static INLINE uint32_t is_watched(const Decoder *d, uint32_t op, uint32_t mode)
+{
+	uint32_t kinds = access_kinds(op, mode) & d->watch;
+	uint32_t cycle;
+	int32_t address;
+
+	if (kinds == 0u)
+	{
+		return 0;
+	}
+	if (kinds & WATCH_READ)
+	{
+		address = pointer_address(d, mode, &cycle);
+		if ((address >= 0) && (in_range(d, (uint32_t)address) || in_range(d, pointer_high(mode, (uint32_t)address))))
+		{
+			return 1;
+		}
+		if ((op >= OP_STA) && !(kinds & WATCH_WRITE))
+		{
+			// A store reads nothing but its pointer.
+			return 0;
+		}
+	}
+	address = data_address(d, mode);
+	return (address >= 0) && in_range(d, (uint32_t)address);
+}
+
+uint32_t decode_access(const Decoder *d, uint32_t cycles, Access *access)
+{
+	int32_t value = d->watch_value;
+	const Instruction *in = &d->table[bus(d, 0)];
+	uint32_t kinds = access_kinds(in->op, in->mode) & d->watch;
+	uint32_t cycle;
+	int32_t address = pointer_address(d, in->mode, &cycle);
+
+	access->written = DECODE_UNKNOWN;
+	if ((kinds & WATCH_READ) && (address >= 0))
+	{
+		for (uint32_t i = 0; i < 2u; i++)
+		{
+			access->address = (i == 0u) ? (uint32_t)address : pointer_high(in->mode, (uint32_t)address);
+			access->read = (int32_t)bus(d, cycle + i);
+			if (in_range(d, access->address) && ((value < 0) || (value == access->read)))
+			{
+				return 1;
+			}
+		}
+	}
+	address = data_address(d, in->mode);
+	if ((address < 0) || !in_range(d, (uint32_t)address))
+	{
+		return 0;
+	}
+	access->address = (uint32_t)address;
+	access->read = DECODE_UNKNOWN;
+	if (in->op < OP_ASL)
+	{
+		// In decimal the last cycle is the extra one.
+		uint32_t extra = (d->d == 1) && ((in->op == OP_ADC) || (in->op == OP_SBC));
+		access->read = (int32_t)bus(d, cycles - 1u - extra);
+	}
+	else
+	{
+		access->written = (int32_t)bus(d, cycles - 1u);
+		if (in->op < OP_STA)
+		{
+			access->read = (int32_t)bus(d, cycles - 3u);
+		}
+	}
+	if ((d->watch & WATCH_READ) && (access->read >= 0) && ((value < 0) || (value == access->read)))
+	{
+		return 1;
+	}
+	return (d->watch & WATCH_WRITE) && (access->written >= 0) && ((value < 0) || (value == access->written));
+}
+
 static INLINE DecodeResult interrupt(Decoder *d, uint32_t p, uint32_t cycles)
 {
 	set_flags(d, p);
@@ -647,7 +873,7 @@ static INLINE DecodeResult decode_step(Decoder *d)
 		}
 	}
 
-	if ((pc >= 0) && (pc == d->stop) && d->in_step)
+	if (d->in_step && (((pc >= 0) && (pc == d->stop)) || ((d->watch != 0u) && is_watched(d, op, mode) && may_have_value(d))))
 	{
 		return DECODE_STOP;
 	}

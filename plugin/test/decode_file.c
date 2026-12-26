@@ -13,6 +13,11 @@
 // With --stop it prints the place, and the registers, each time the program
 // reaches an address.
 //   decode_file --stop FILE ADDRESS
+// With --watch it does so each time the program reads (1), writes (2) or either
+// (3) an address from FIRST to LAST, with the address and the bytes.
+// With VALUE it has only the places where that byte might be the one, as the
+// decoder stops there, with address 65536 if it wasn't.
+//   decode_file --watch FILE KINDS FIRST LAST [VALUE]
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -182,7 +187,7 @@ static int try_starts(uint32_t len, uint32_t step)
 	return 0;
 }
 
-static int find_stops(uint32_t len, int32_t stop)
+static int find_stops(uint32_t len, int32_t stop, uint32_t watch, uint32_t low, uint32_t span, int32_t value)
 {
 	Decoder d = { 0 };
 
@@ -191,6 +196,10 @@ static int find_stops(uint32_t len, int32_t stop)
 	d.table = decode_table;
 	d.mask = FILE_MAX - 1u;
 	d.stop = stop;
+	d.watch = watch;
+	d.watch_low = low;
+	d.watch_span = span;
+	d.watch_value = value;
 	decode_restart(&d, 0);
 	while (d.pos + DECODE_LOOKAHEAD <= len)
 	{
@@ -198,11 +207,30 @@ static int find_stops(uint32_t len, int32_t stop)
 		{
 			continue;
 		}
-		printf("%u %d %d %d %d\n", d.pos, d.a, d.x, d.y, d.s);
 		// Do that instruction, then look for it again.
+		Decoder before = d;
+		Access access;
+		printf("%u %d %d %d %d", d.pos, d.a, d.x, d.y, d.s);
 		d.stop = DECODE_UNKNOWN;
+		d.watch = 0;
 		(void)decode_run(&d, d.pos, 1);
 		d.stop = stop;
+		d.watch = watch;
+		if (watch != 0u)
+		{
+			if (!decode_access(&before, d.pos - before.pos, &access))
+			{
+				if (value >= 0)
+				{
+					printf(" 65536 -1 -1\n");
+					continue;
+				}
+				fprintf(stderr, "Stopped at %u for nothing\n", before.pos);
+				return 2;
+			}
+			printf(" %u %d %d", access.address, access.read, access.written);
+		}
+		printf("\n");
 	}
 	return 0;
 }
@@ -215,6 +243,7 @@ int main(int argc, char **argv)
 	uint32_t start = 0;
 	FILE *f;
 	uint32_t len;
+	uint32_t low;
 
 	for (uint32_t i = 0; i < 256u; i++)
 	{
@@ -236,7 +265,7 @@ int main(int argc, char **argv)
 		fclose(f);
 		return try_starts(len, (uint32_t)atoi(argv[3]));
 	}
-	if ((argc == 4) && (strcmp(argv[1], "--stop") == 0))
+	if (((argc == 4) && (strcmp(argv[1], "--stop") == 0)) || (((argc == 6) || (argc == 7)) && (strcmp(argv[1], "--watch") == 0)))
 	{
 		f = fopen(argv[2], "rb");
 		if (f == NULL)
@@ -246,7 +275,12 @@ int main(int argc, char **argv)
 		}
 		len = (uint32_t)fread(data, 1, sizeof(data), f);
 		fclose(f);
-		return find_stops(len, (int32_t)strtol(argv[3], NULL, 16));
+		if (argc == 4)
+		{
+			return find_stops(len, (int32_t)strtol(argv[3], NULL, 16), 0, 0, 0, DECODE_UNKNOWN);
+		}
+		low = (uint32_t)strtol(argv[4], NULL, 16);
+		return find_stops(len, DECODE_UNKNOWN, (uint32_t)atoi(argv[3]), low, (uint32_t)strtol(argv[5], NULL, 16) - low, (argc == 7) ? (int32_t)strtol(argv[6], NULL, 16) : DECODE_UNKNOWN);
 	}
 	for (int i = 2; i < argc; i++)
 	{

@@ -22,10 +22,31 @@ enum DecodeResult
 	DECODE_WRCH,
 	// The bus disagreed: one byte was skipped, to find the instructions again.
 	DECODE_MISMATCH,
-	// The next instruction is the one at the stop address. It hasn't been done.
+	// The next instruction is the one at the stop address, or it does what is
+	// watched for. It hasn't been done.
 	DECODE_STOP
 };
 typedef enum DecodeResult DecodeResult;
+
+// How an instruction gets its address. trace_fast.S has a table in this order.
+enum Mode
+{
+	IMP,
+	IMM,
+	REL,
+	ZP,
+	ZPX,
+	ZPY,
+	INDX,
+	INDY,
+	IND,
+	// From here on the instruction is three bytes long.
+	ABS,
+	ABSX,
+	ABSY,
+	JIND,
+	JINDX
+};
 
 typedef struct Instruction Instruction;
 struct Instruction
@@ -86,7 +107,22 @@ struct Decoder
 	// Stop before the instruction at this address, or DECODE_UNKNOWN not to. It
 	// counts only when in step, and not when an interrupt comes instead.
 	int32_t stop;
+
+	// Stop too before an instruction that does one of these kinds of access, or 0,
+	// to any address from watch_low to watch_low + watch_span. It doesn't see
+	// pushes, pulls and instruction fetches, nor an access with an unknown index.
+	uint32_t watch;
+	uint32_t watch_low;
+	uint32_t watch_span;
+	// Pass over those that can't be of this byte, or DECODE_UNKNOWN for any. What
+	// it stops at may still not be: see decode_access. The assembler has its own
+	// copy, as four bytes straight from the bus.
+	int32_t watch_value;
+	uint32_t watch_raw;
 };
+
+#define WATCH_READ			1u
+#define WATCH_WRITE			2u
 
 // Start again at pos, knowing nothing. The counts are kept.
 void decode_restart(Decoder *d, uint32_t pos);
@@ -100,5 +136,23 @@ DecodeResult decode_run(Decoder *d, uint32_t last, uint32_t count);
 
 // Room for the copy.
 #define DECODE_CODE_MAX		7168u
+
+// What an instruction did that was watched for. A byte it didn't read or write
+// is DECODE_UNKNOWN.
+typedef struct Access Access;
+struct Access
+{
+	uint32_t address;
+	int32_t read;
+	int32_t written;
+};
+
+// The kinds of access an instruction makes.
+uint32_t decode_access_kinds(const Instruction *in);
+
+// After DECODE_STOP, for the Decoder as it was then, and the cycles the
+// instruction turned out to take: did it do what is watched for? These two run
+// from flash.
+uint32_t decode_access(const Decoder *d, uint32_t cycles, Access *access);
 
 #endif

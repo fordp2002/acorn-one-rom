@@ -31,6 +31,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Record the data bus of a running machine | Proven on a Master | `tools/onerom_trace.py capture --no-reset` |
 | Record from a reset | Emulated; the RESET lead isn't fitted | `plugin/` |
 | Record what leads up to an address in a running program | Proven on a Master, with one routine that ran once | `tools/onerom_trace.py trigger` |
+| Find what reads or writes an address, or a byte there | Proven on a Master | `tools/onerom_trace.py trigger --on write` |
 | Decode a Master's instructions as they run | Proven, 80 million cycles with none lost or wrong | `tools/onerom_trace.py decode` |
 | Test ROM that diagnoses a broken Model B | Tested on made-up captures only | `rom/trace_test_rom.6502` |
 
@@ -224,12 +225,14 @@ tools/onerom_trace.py status
 tools/onerom_trace.py capture NAME --no-reset     # up to about 0.2 seconds
 tools/onerom_trace.py vdu                         # what the Master prints, live
 tools/onerom_trace.py trigger 5007 NAME           # the 0.2 seconds before the program reaches &5007
+tools/onerom_trace.py trigger FE30 NAME --on write  # ... before it next changes ROM bank
 ```
 
 - **The data bus is enough.** The decoder follows the registers and flags, so it knows how long each instruction takes and where memory accesses go. No address leads are needed.
 - **Live decoding** takes 11.5 clocks for each 6502 cycle, of the 75 there are at 2 MHz. Its fast path is in assembler, and hands anything unusual to the C reference.
 - **To catch something rare, record all the time and stop after it.** `trigger` keeps the last 0.2 seconds in a ring and ends when the program reaches an address, which it knows from live decoding. The hardware's own ring can be only 32 KB (16 ms), but copying it to a bigger one costs almost nothing. Ctrl-C keeps the last 0.2 seconds too, which suits a machine that has just gone wrong.
 - **An interrupt can come instead of the instruction at an address.** Its opcode is on the bus, but it doesn't run. Look at the next cycles before saying that it was reached.
+- **Watch memory to find who changes it.** `--on read`, `write` or `access` works from the instructions, so it needs no address leads, and gives the address of the instruction responsible. It doesn't see pushes and pulls. The more it has to look at, the slower it is, so filter in the fast path: a filter by value in the C alone fell behind, at 158 clocks for each cycle, and in the assembler took 18.
 - `decode6502 -Y` numbers samples from 1, not 0.
 - **It has to find its place** when it starts part way through a program. A guess made then can be wrong, so it must forget what it learnt before it was certain.
 - **1 MHz accesses add cycles on a Master.** Use `--machine=master` and allow for them. In byte mode a `decode6502` from before [this fix](https://github.com/hoglet67/6502Decoder/pull/21), merged on 26 December 2026, reports false failures for a Master.

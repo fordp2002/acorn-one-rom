@@ -350,7 +350,7 @@ def trigger(folder, bus):
 		at = 0x3000 + 5 * 10 + 2
 		for options, before, after in (([], None, 1024), (["--before", "5001", "--after", "7"], 5001, 7), (["--before", "0", "--after", "1"], 0, 1), (["--before", "1000", "--after", "50000"], 1000, 50000), (["--before", "364000", "--after", "528"], 364000, 528)):
 			status, out = device.trace("trigger", "%x" % at, name, "--show", "3", "--seconds", "5", *options)
-			expect(status == 0 and "Reached &%04X" % at in out, "trigger %s" % options, out)
+			expect(status == 0 and "Reached &%04X\n" % at in out, "trigger %s" % options, out)
 			got = open(name + ".bin", "rb").read()
 			record = record_of(name)
 			place = int(record["trigger_sample"])
@@ -362,7 +362,7 @@ def trigger(folder, bus):
 			start = (one.index(bytes([0xA9, ord("K")])) + 2 - place) % len(one)
 			expect(got == data[start:start + len(got)], "the recording differs from the bus")
 		status, out = device.trace("trigger", "4000", name, "--seconds", "0.3")
-		expect(status == 1 and "was not reached: time is up" in out, "an address that isn't reached", out)
+		expect(status == 1 and "no instruction at &4000: time is up" in out, "an address that isn't reached", out)
 		got = open(name + ".bin", "rb").read()
 		history = int([line for line in device.trace("status")[1].splitlines() if line.startswith("history")][0].split()[-1])
 		expect(len(got) == history + 36864 and history == 364528, "%d cycles kept" % len(got))
@@ -401,6 +401,59 @@ def trigger_master(folder, bus):
 			expect("\n>       +0 : %04X" % handler in out, "decode6502 doesn't agree", out)
 
 
+def access_bus(values, at=0x3000):
+	"""The bus while a loop stores each value in &70, reads it back and adds 1 to &2000:
+	LDA #v, STA &70, LDX &70, INC &2000, then JMP back."""
+	bus = b""
+	for v in values:
+		bus += bytes([0xA9, v, 0x85, 0x70, v, 0xA6, 0x70, v])
+		bus += bytes([0xEE, 0x00, 0x20, v, v, (v + 1) & 0xFF])
+		# Something to prove its place by: JSR &4000, and there RTS.
+		at += 9
+		bus += bytes([0x20, 0x00, 0x5A, (at + 2) >> 8, (at + 2) & 0xFF, 0x40, 0x60, 0x5A, 0x5A, (at + 2) & 0xFF, (at + 2) >> 8, 0x5A])
+		at += 3
+	return bus + bytes([0x4C, 0x00, 0x30])
+
+
+def watch(folder, bus):
+	"""Stop when memory is read or written, and with a chosen byte."""
+	name = os.path.join(folder, "cap")
+	loop = os.path.join(folder, "access.bin")
+	one = access_bus(range(16, 80))
+	with open(loop, "wb") as f:
+		f.write(one * 8)
+	with Device(loop, "--board", "a", "--free-run", "yes") as device:
+		def go(*options):
+			status, out = device.trace("trigger", *options, "--seconds", "0.1", "--show", "0", "--before", "3000")
+			record = record_of(name) if status == 0 else {}
+			if status == 0:
+				got = open(name + ".bin", "rb").read()
+				expect(got in one * 12, "the recording differs from the bus")
+				record["at"] = got[int(record["trigger_sample"]):][:6]
+			return status, out, record
+
+		# The instruction for value v is at &3000 + 12 (v - 16).
+		pc = 0x3000 + 12 * (0x41 - 16)
+		status, out, record = go("70", name, "--on", "write", "--value", "41")
+		expect(status == 0 and "&0070: the instruction at &%04X wrote &41" % (pc + 2) in out, "write with a value", out)
+		expect(record["at"][:3] == bytes([0x85, 0x70, 0x41]) and "access_read" not in record, "write with a value", record)
+		status, out, record = go("70", name, "--on", "read", "--value", "41")
+		expect(status == 0 and "the instruction at &%04X read &41" % (pc + 4) in out and record["at"][:3] == bytes([0xA6, 0x70, 0x41]), "read with a value", out)
+		status, out, record = go("70", name, "--on", "access", "--value", "41")
+		expect(status == 0 and record["at"][:1] in (b"\x85", b"\xA6"), "either with a value", out)
+		status, out, record = go("70", name, "--on", "write")
+		expect(status == 0 and record["at"][0] == 0x85, "any write", out)
+		# INC reads &41 and writes &42.
+		status, out, record = go("1FF0", name, "--to", "2000", "--on", "write", "--value", "42")
+		expect(status == 0 and "&2000: the instruction at &%04X read &41 and wrote &42" % (pc + 6) in out and record["at"][0] == 0xEE, "a range", out)
+		for options in (("70", "--on", "write", "--value", "5"), ("71", "--on", "access", "--to", "1FFF"), ("2001", "--on", "write", "--to", "FFFF")):
+			status, out, record = go(options[0], name, *options[1:])
+			expect(status == 1 and "There was no " in out and "time is up" in out, "%s found something" % (options,), out)
+		for bad in (("70", "--to", "71"), ("70", "--value", "1"), ("70", "--on", "read", "--to", "6F"), ("70", "--on", "read", "--value", "100")):
+			status, out, record = go(bad[0], name, *bad[1:])
+			expect(status == 1 and "Refused" in out, "%s accepted" % (bad,), out)
+
+
 def trigger_no_phi2(folder, bus):
 	"""A machine whose clock stops: keep what came before."""
 	name = os.path.join(folder, "cap")
@@ -421,7 +474,7 @@ def trigger_stall(folder, bus):
 	expect(len(got) > 1000 and got in real, "%d bytes, not one piece of the bus" % len(got))
 
 
-CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, no_crc, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc, decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, vdu, trigger, trigger_no_phi2, trigger_master, trigger_stall]
+CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, no_crc, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc, decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, vdu, trigger, watch, trigger_no_phi2, trigger_master, trigger_stall]
 
 NEED_RECORDINGS = [decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, trigger_master, trigger_stall]
 
