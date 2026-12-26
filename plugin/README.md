@@ -6,6 +6,8 @@ A One ROM user plugin that resets a 6502 host and records its data bus, one byte
 
 **Status:** version 0.5.0, which adds live decoding (see "Live decoding" below), proven on a real Master. A capture from a reset is tested only on a PC, with the PIO programs in an emulator. On a real One ROM (Fire 28 A, firmware 0.8.2, no leads) version 0.1.0 started, talked over USB and loaded ROM images. Version 0.2.0, which adds revisions A and B, ran on a Fire 28 A in a running Master (MOS 3.50) with no leads fitted: its serial port and ROM loading work, and a capture ends cleanly with no samples. **Version 0.4.0 made the first real recording on 26 December 2026,** from that Master with only PHI2 connected: 393,212 cycles of the MOS at the BASIC prompt. PHI2 was a steady 2 MHz. `decode6502` gave 107,503 lines with no failed predictions (started 5 bytes in), and all 106,868 instructions it placed in the MOS match the MOS 3.50 ROM. Ten recordings of `LOOP` (3,932,120 cycles) then had every byte right. RESET has not been tried on hardware.
 
+The Master in all these tests was thought to have MOS 3.50. It has MOS 3.53, which differs in 80 bytes.
+
 ## Needs
 
 - A **One ROM Fire 28**. Revisions C and D take the leads directly. Revisions A and B need the parts under "Revisions A and B" below, because their pads are 3.3 V only.
@@ -126,6 +128,7 @@ The C alone, from flash, took 55 at the prompt.
 **Limits:**
 
 - The Master's 65C12 only, not the Model B's NMOS 6502.
+- A ROM may drive the bus while the CPU writes to its address, as the MOS does to tell ROM from RAM. So a write there isn't checked.
 - 1 MHz accesses are allowed for by address, for absolute addressing only, as `decode6502` does.
 - Starting part way through the power-on memory clear, it can't find its place until that ends.
 

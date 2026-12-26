@@ -34,7 +34,7 @@ tools/rfs_rom.py OUT.rom FILE[,NAME[,LOAD[,EXEC]]] ...
 If the One ROM already serves a ROM with remote control, nothing needs programming or resetting. Ask before typing on or resetting the user's machine.
 
 ```
-tools/onerom_remote.py check                 # is the BBC listening?
+tools/onerom_remote.py state                 # what is the BBC doing? "prompt" gets it back to BASIC
 tools/onerom_remote.py files OUT.rom         # lasts until the One ROM restarts
 tools/onerom_remote.py type '*ROM'
 tools/onerom_remote.py type 'CHAIN "NAME"'   # also: escape, break, power-on

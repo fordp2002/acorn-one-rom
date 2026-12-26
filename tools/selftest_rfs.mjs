@@ -73,12 +73,15 @@ async function test(name) {
 	// Remote control, through the mailbox tools/onerom_remote.py writes to.
 	if (model === "Master") {
 		const base = cpu.romOffset + bank * BANK;
-		const remote = async (bytes, seconds, wanted) => {
+		const post = (bytes) => {
 			for (const byte of bytes) {
 				const end = cpu.ramRomOs[base + 0x180];
 				cpu.ramRomOs[base + 0x100 + end] = byte;
 				cpu.ramRomOs[base + 0x180] = (end + 1) & 127;
 			}
+		};
+		const remote = async (bytes, seconds, wanted) => {
+			post(bytes);
 			await m.runFor(seconds * 2_000_000);
 			const got = m.drainText({ raw: true });
 			if (!got.includes(wanted)) {
@@ -103,6 +106,67 @@ async function test(name) {
 		swapped.set(cpu.ramRomOs.subarray(base + 0x100, base + 0x181), 0x100);
 		cpu.ramRomOs.set(swapped, base);
 		await remote(chars('CHAIN "HELLO"\r'), 6, "Hello from a One ROM");
+
+		// Shift, for output that stops at the end of each page.
+		const SHIFT_UP = 0xfb;
+		const SHIFT_DOWN = 0xfc;
+		const word = (at) => m.readbyte(at) | (m.readbyte(at + 1) << 8);
+		const keyv = word(0x228);
+		const count = async (bytes, first, last, next) => {
+			await remote(bytes, 3, `${first}\n`);
+			// What it printed was checked for the first; now where it has got to.
+			const at = word(0x424);
+			if (at < last || at > next) {
+				throw new Error(`Shift: expected I% to be ${last} to ${next}, got ${at}`);
+			}
+			return at;
+		};
+		const listing = chars("VDU14:FORI%=100TO199:PRINT;I%:NEXT:VDU15\r");
+		const stopped = await count(listing, 100, 110, 140);
+		const second = await count([SHIFT_DOWN, SHIFT_UP], stopped + 1, stopped + 5, stopped + 40);
+		await count([SHIFT_DOWN], second + 1, 200, 200);
+		await count(listing, 100, 200, 200);
+		await count([SHIFT_UP, SHIFT_UP, ...listing], 100, 110, 140);
+		if (word(0x228) !== keyv) {
+			throw new Error("Shift: KEYV was not put back");
+		}
+		await remote([27], 1, "Escape");
+		await remote([SHIFT_DOWN, SHIFT_DOWN, SHIFT_UP, ...chars("VDU15:P.6*7\r")], 1, "42\n");
+		if (word(0x228) !== keyv) {
+			throw new Error("Shift: KEYV was not put back after pressing it twice");
+		}
+
+		// Park while the ROM is gone, as when the One ROM is programmed. Nothing
+		// may run from the ROM meanwhile, and it must reset once the ROM is back.
+		const inRam = (when) => {
+			if (cpu.pc < 0x100 || cpu.pc > 0x1ff) {
+				throw new Error(`park: the program counter is ${cpu.pc.toString(16)} ${when}`);
+			}
+		};
+		post([SHIFT_DOWN, 0xfd]);
+		await m.runFor(4_000_000);
+		inRam("once parked");
+		const parked = Buffer.from(cpu.ramRomOs.subarray(base, base + BANK));
+		for (const junk of [() => 0xff, () => 0, (i) => (i * 7 + (i >> 8)) & 255]) {
+			for (let i = 0; i < BANK; i++) {
+				cpu.ramRomOs[base + i] = junk(i);
+			}
+			await m.runFor(4_000_000);
+			inRam("with the ROM gone");
+			// Back for only a moment
+			cpu.ramRomOs.set(parked, base);
+			await m.runFor(1_000_000);
+			inRam("too soon after the ROM came back");
+		}
+		await m.runFor(12_000_000);
+		if (!m.drainText().includes("BASIC")) {
+			throw new Error("park: no reset once the ROM was back");
+		}
+		await remote(chars("P.6*7\r"), 1, "42\n");
+		if (word(0x228) !== keyv) {
+			throw new Error("park: KEYV is wrong after the reset");
+		}
+		await remote(chars("*ROM\r"), 1, "");
 	}
 
 	// LOOP never ends. Record what it puts on zero page and check it counts.

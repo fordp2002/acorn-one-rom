@@ -4,21 +4,29 @@
 """
 Control a Master over USB, through a One ROM serving an RFS ROM.
 
+  onerom_remote.py state              what is the BBC doing?
+  onerom_remote.py prompt             get back to BASIC's prompt, and check it is there
+  onerom_remote.py run TEXT           type TEXT at BASIC's prompt and show the reply
   onerom_remote.py type TEXT          type TEXT and press Return
   onerom_remote.py type -n TEXT       the same without Return
+  onerom_remote.py shift              press Shift, to see the next page
   onerom_remote.py escape             press Escape
   onerom_remote.py break              reset, as Break does
   onerom_remote.py power-on           reset, as at power-on: BASIC programs are lost
   onerom_remote.py files FILE.rom     swap in another ROM from rfs_rom.py, until
                                       the One ROM next restarts
-  onerom_remote.py check              is the BBC listening?
+  onerom_remote.py program FILE.bin   program the One ROM. The BBC waits in RAM
+                                      meanwhile, then is reset
+
+"run" and "type" send nothing unless the BBC is waiting for input. "run" holds
+Shift down, so that paged output doesn't stop.
 
 It works while the MOS's interrupts are running, so not on a crashed machine or
 in a program that turns interrupts off.
 
-With the trace plugin and its PHI2 lead, it watches the bus to see the BBC take
-each byte. Without them it can't tell, and says so. ONEROM is the onerom command
-line tool.
+It needs the trace plugin and its PHI2 lead to see what the BBC is doing. Without
+them the keys can still be sent, but nothing is checked. ONEROM is the onerom
+command line tool.
 """
 
 import argparse
@@ -28,24 +36,35 @@ import sys
 import tempfile
 import time
 
-from onerom_trace import Link, NoReply, TraceError, find_port
+from onerom_trace import Link, NoReply, TraceError, find_port, lock
+from vdu_text import VduText
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ONEROM = os.environ.get("ONEROM", os.path.join(HERE, "../../../working/one-rom/rust/target/release/onerom"))
 ROM_SIZE = 16384
 MAILBOX, MAILBOX_SIZE = 0x100, 128
 END = 0x180
-SIGNATURE = b"ONEROM REMOTE 1"
-BREAK, POWER_ON = 0xFE, 0xFF
+SIGNATURE = b"ONEROM REMOTE 2"
+SHIFT_UP, SHIFT_DOWN, PARK, BREAK, POWER_ON = 0xFB, 0xFC, 0xFD, 0xFE, 0xFF
+ESCAPE = 27
 CHUNK = 64
+
+INPUT, SHIFT, BUSY, OFF, PARKED = range(5)
+STATES = {
+	INPUT: "waiting for input",
+	SHIFT: "waiting for Shift, at the end of a page",
+	BUSY: "busy",
+	OFF: "not polling the One ROM: it has crashed, or interrupts are off. It needs Ctrl-Break by hand",
+	PARKED: "parked, waiting for the One ROM to be programmed",
+}
 
 
 class RemoteError(Exception):
 	pass
 
 
-def onerom(*args):
-	p = subprocess.run([ONEROM] + list(args), capture_output=True, text=True, timeout=30)
+def onerom(*args, timeout=30):
+	p = subprocess.run([ONEROM] + list(args), capture_output=True, text=True, timeout=timeout)
 	if p.returncode:
 		raise RemoteError("the onerom tool failed: %s" % (p.stderr or p.stdout).strip().split("\n")[0])
 
@@ -75,7 +94,12 @@ def mailbox_end() -> int:
 def open_trace():
 	"""The recorder, or None if it isn't there or has no PHI2."""
 	try:
-		link = Link(find_port(), 5.0)
+		port = find_port()
+	except (NoReply, TraceError):
+		return None
+	lock(port)
+	try:
+		link = Link(port, 5.0)
 		record = link.command("capture reset=none hold=10 bytes=64 phi2cycles=1", extra=1.0)
 		return link if int(record["samples"]) else None
 	except (NoReply, TraceError):
@@ -93,10 +117,49 @@ def find_taken(bus: bytes):
 	return None
 
 
-def taken(link):
-	# Polls are 10 ms apart, which is 20,000 cycles.
+def look(link) -> bytes:
+	"""What is on the bus now. Polls are 10 ms apart, which is 20,000 cycles."""
 	record = link.command("capture reset=none hold=10 bytes=60000 phi2cycles=1", extra=1.0)
-	return find_taken(link.fetch("samples", int(record["samples"])))
+	return link.fetch("samples", int(record["samples"]))
+
+
+def taken(link):
+	return find_taken(look(link))
+
+
+def state_of(bus: bytes) -> int:
+	"""What the BBC is doing, from what it does over and over."""
+	# LDA signature, CMP #'O' in the ROM's park code
+	if bus.count(b"\xAD\x81\x81\x4F\xC9\x4F") > 100:
+		return PARKED
+	if find_taken(bus) is None:
+		return OFF
+	# JMP (KEYV): the MOS tests Shift about 240 times in this long at the end of a page
+	if bus.count(b"\x6C\x28\x02") > 50:
+		return SHIFT
+	# JMP (REMV): it looks in the keyboard buffer about 560 times while it waits for a key
+	if bus.count(b"\x6C\x2C\x02") > 100:
+		return INPUT
+	return BUSY
+
+
+def state(link) -> int:
+	return state_of(look(link))
+
+
+def need_trace():
+	link = open_trace()
+	if not link:
+		raise RemoteError("this needs the trace plugin and its PHI2 lead")
+	return link
+
+
+def wait_state(link, wanted, seconds: float) -> int:
+	deadline = time.monotonic() + seconds
+	while True:
+		now = state(link)
+		if now in wanted or time.monotonic() > deadline:
+			return now
 
 
 def wait_taken(link, end: int, seconds: float) -> bool:
@@ -108,8 +171,20 @@ def wait_taken(link, end: int, seconds: float) -> bool:
 			return False
 
 
-def send(keys: bytes, wait: float):
-	link = open_trace()
+def post(keys: bytes, end: int) -> int:
+	"""Put keys in the mailbox after the place given. Returns the new end."""
+	room = MAILBOX_SIZE - end
+	poke(MAILBOX + end, keys[:room])
+	if keys[room:]:
+		poke(MAILBOX, keys[room:])
+	# The BBC looks at nothing new until this changes.
+	end = (end + len(keys)) % MAILBOX_SIZE
+	poke(END, bytes([end]))
+	return end
+
+
+def send(keys: bytes, wait: float, link=None):
+	link = link or open_trace()
 	end = mailbox_end()
 	if link and taken(link) != end:
 		raise RemoteError("the BBC isn't listening, or is still busy with the last thing sent")
@@ -118,16 +193,154 @@ def send(keys: bytes, wait: float):
 	size = CHUNK if link else MAILBOX_SIZE
 	for i in range(0, len(keys), size):
 		part = keys[i:i + size]
-		room = MAILBOX_SIZE - end
-		poke(MAILBOX + end, part[:room])
-		if part[room:]:
-			poke(MAILBOX, part[room:])
-		# The BBC looks at nothing new until this changes.
-		end = (end + len(part)) % MAILBOX_SIZE
-		poke(END, bytes([end]))
+		end = post(part, end)
 		if link and not wait_taken(link, end, wait):
 			unsent = len(keys) - i - len(part)
 			raise RemoteError("the BBC is not reading its keyboard after %g seconds. What was sent is still waiting for it%s" % (wait, "; the last %d characters were not sent" % unsent if unsent else ""))
+	return link
+
+
+def at_prompt(reply: bytes) -> bool:
+	"""BASIC's prompt comes after a new line, or a control code such as "paged mode off"."""
+	return len(reply) >= 2 and reply[-1:] == b">" and reply[-2] < 32
+
+
+def press_return(link, quiet: float, timeout: float, on_bytes) -> bytes:
+	"""Press Return and collect what the BBC prints until BASIC's prompt has been
+	the last thing for the quiet time."""
+	end = mailbox_end()
+	reply = bytearray()
+	link.send(b"decode send=vdu ms=0\n")
+	record = {}
+	received = 0
+	stopped = finished = False
+	try:
+		# Let the decoder find its place before there is anything to miss.
+		time.sleep(0.1)
+		post(b"\r", end)
+		deadline = time.monotonic() + timeout
+		while True:
+			try:
+				kind, seq, payload = link.frame(link.timeout if stopped else quiet)
+			except NoReply:
+				if stopped:
+					raise
+				finished = at_prompt(reply)
+				if finished or time.monotonic() > deadline:
+					link.send(b"\n")
+					stopped = True
+				continue
+			if kind == "V":
+				if seq != received:
+					raise RemoteError("%d characters of the reply were lost" % (seq - received))
+				received += len(payload)
+				reply += payload
+				if on_bytes:
+					on_bytes(payload)
+				if time.monotonic() > deadline and not stopped:
+					link.send(b"\n")
+					stopped = True
+			elif kind == "T":
+				key, value = payload.decode("ascii", "replace").split(" = ", 1)
+				record[key] = value
+			elif kind == "E":
+				raise TraceError(payload.decode("ascii", "replace"))
+			elif kind == "K":
+				break
+	except BaseException:
+		# Leave the plugin ready for its next command.
+		if not stopped:
+			link.send(b"\n")
+		try:
+			while link.frame(1.0)[0] != "K":
+				pass
+		except (NoReply, TraceError):
+			pass
+		raise
+	faults = [name for name in ("gaps", "mismatches", "vdu_unknown") if record.get(name) != "0"]
+	if faults:
+		raise RemoteError("the One ROM lost track of the BBC (%s), so the reply may be wrong" % ", ".join(faults))
+	if not finished:
+		raise RemoteError("BASIC's prompt did not come back after %g seconds. The BBC is %s" % (timeout, STATES[state(link)]))
+	return bytes(reply)
+
+
+def need_input(link):
+	now = state(link)
+	if now != INPUT:
+		raise RemoteError("nothing was sent, because the BBC is %s%s" % (STATES[now], "" if now in (OFF, PARKED) else ". \"prompt\" gets it back to BASIC"))
+
+
+def prompt(link):
+	"""Get back to BASIC's prompt from whatever the BBC is doing, short of a reset."""
+	now = state(link)
+	if now in (OFF, PARKED):
+		raise RemoteError("the BBC is %s" % STATES[now])
+	# Escape also ends a wait for Shift, and clears a part-typed line.
+	send(bytes([SHIFT_UP, ESCAPE]), 10, link)
+	now = wait_state(link, (INPUT,), 5)
+	if now != INPUT:
+		raise RemoteError("Escape didn't stop it: the BBC is %s. \"break\" would" % STATES[now])
+	try:
+		press_return(link, 0.3, 3, None)
+	except RemoteError as e:
+		raise RemoteError("the BBC is waiting for input, but not at BASIC's prompt (%s)" % e)
+
+
+def run(text: str, quiet: float = 0.5, timeout: float = 60, wait: float = 30, on_bytes=None) -> bytes:
+	"""Type a line at BASIC's prompt and return what the BBC sends to its VDU
+	because of it. However it ends, Shift is let go, and a line that didn't
+	finish is stopped with Escape."""
+	link = need_trace()
+	need_input(link)
+	press_return(link, 0.3, 3, None)
+	try:
+		send(bytes([SHIFT_DOWN]) + text.encode("ascii"), wait, link)
+		reply = press_return(link, quiet, timeout, on_bytes)
+		send(bytes([SHIFT_UP]), wait, link)
+		return reply
+	except BaseException as e:
+		try:
+			prompt(link)
+		except (RemoteError, TraceError, NoReply) as f:
+			raise RemoteError("%s. Then it could not be got back to the prompt: %s" % (e or type(e).__name__, f))
+		raise
+
+
+def program(name: str):
+	"""Program the One ROM with the BBC parked, and bring the BBC back."""
+	link = need_trace()
+	prompt(link)
+	post(bytes([PARK]), mailbox_end())
+	if wait_state(link, (PARKED,), 3) != PARKED:
+		raise RemoteError("the BBC didn't park, so the One ROM was not programmed")
+	print("The BBC is parked. Programming the One ROM")
+	try:
+		onerom("program", "--board", "fire-28-a", "--firmware", name, timeout=180)
+	except (RemoteError, subprocess.TimeoutExpired) as e:
+		raise RemoteError("%s. The BBC stays parked until the One ROM is programmed, or Ctrl-Break" % e)
+	link = wait_back(30)
+	prompt(link)
+	print("Programmed, and the BBC is at BASIC's prompt")
+
+
+def wait_back(seconds: float):
+	"""Wait for the One ROM to answer again and the BBC to be reset."""
+	deadline = time.monotonic() + seconds
+	now = None
+	while time.monotonic() < deadline:
+		time.sleep(0.5)
+		try:
+			link = open_trace()
+			now = state(link) if link else None
+		except (RemoteError, TraceError, NoReply, OSError):
+			continue
+		if now == INPUT:
+			return link
+	raise RemoteError("the One ROM was programmed, but the BBC is %s" % (STATES[now] if now is not None else "out of sight"))
+
+
+def report(link):
 	print("Done: the BBC has taken it" if link else "Sent. Without PHI2 there is no way to see whether the BBC took it")
 
 
@@ -144,16 +357,41 @@ def files(name: str):
 	print("The BBC can now use the files in %s" % name)
 
 
-def check():
+def show_state():
 	link = open_trace()
 	end = mailbox_end()
 	if not link:
 		print("The ROM has remote control. Without PHI2 there is no way to see the BBC")
 		return
-	place = taken(link)
-	if place is None:
-		raise RemoteError("the BBC isn't looking at the mailbox: press Break, or interrupts may be off")
-	print("The BBC is listening" + ("" if place == end else ", with %d characters still to take" % ((end - place) % MAILBOX_SIZE)))
+	bus = look(link)
+	now = state_of(bus)
+	place = find_taken(bus)
+	waiting = 0 if place is None else (end - place) % MAILBOX_SIZE
+	print("The BBC is %s%s" % (STATES[now], ", with %d characters still to take" % waiting if waiting else ""))
+
+
+class Show:
+	"""Shows the reply. If whoever reads our output goes away, the BBC still has
+	to finish, so carry on without showing it."""
+
+	def __init__(self):
+		self.text = VduText(sys.stdout, False, True)
+		self.open = True
+
+	def __call__(self, part: bytes):
+		self.attempt(lambda: [self.text.byte(value) for value in part])
+
+	def finish(self):
+		self.attempt(self.text.finish)
+
+	def attempt(self, action):
+		if not self.open:
+			return
+		try:
+			action()
+		except BrokenPipeError:
+			self.open = False
+			os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
 
 
 def main() -> int:
@@ -161,27 +399,56 @@ def main() -> int:
 	sub = ap.add_subparsers(dest="command", required=True)
 	typing = sub.add_parser("type", help="type text and press Return")
 	typing.add_argument("-n", action="store_true", help="don't press Return")
+	typing.add_argument("--anyway", action="store_true", help="type even if the BBC isn't waiting for input")
 	typing.add_argument("--wait", type=float, default=30, help="seconds to wait for the BBC to take each part (default 30)")
 	typing.add_argument("text")
-	for name, text in (("escape", "press Escape"), ("break", "reset, as Break does"), ("power-on", "reset, as at power-on"), ("check", "is the BBC listening?")):
+	for name, text in (("state", "what is the BBC doing?"), ("prompt", "get back to BASIC's prompt"), ("shift", "press Shift, to see the next page"), ("escape", "press Escape"), ("break", "reset, as Break does"), ("power-on", "reset, as at power-on")):
 		sub.add_parser(name, help=text)
+	running = sub.add_parser("run", help="type text at the prompt and show the reply")
+	running.add_argument("--timeout", type=float, default=60, help="seconds to wait for BASIC's prompt to come back (default 60)")
+	running.add_argument("text")
 	sub.add_parser("files", help="swap in another RFS ROM").add_argument("rom")
+	sub.add_parser("program", help="program the One ROM with the BBC parked").add_argument("firmware")
 	args = ap.parse_args()
 	try:
 		if args.command == "type":
 			text = args.text.replace("\n", "\r")
 			if any(ord(c) > 126 or (ord(c) < 32 and c != "\r") for c in text):
 				raise RemoteError("only plain ASCII text can be typed")
-			send(text.encode("ascii") + (b"" if args.n else b"\r"), args.wait)
+			link = open_trace()
+			if link and not args.anyway:
+				need_input(link)
+			report(send(text.encode("ascii") + (b"" if args.n else b"\r"), args.wait, link))
+		elif args.command == "run":
+			if any(not 32 <= ord(c) < 127 for c in args.text):
+				raise RemoteError("only one line of plain ASCII text can be typed")
+			show = Show()
+			try:
+				run(args.text, timeout=args.timeout, on_bytes=show)
+			finally:
+				show.finish()
 		elif args.command == "files":
 			files(args.rom)
-		elif args.command == "check":
-			check()
+		elif args.command == "state":
+			show_state()
+		elif args.command == "prompt":
+			prompt(need_trace())
+			print("The BBC is at BASIC's prompt")
+		elif args.command == "program":
+			program(args.firmware)
+		elif args.command == "shift":
+			link = need_trace()
+			if state(link) != SHIFT:
+				raise RemoteError("the BBC isn't waiting for Shift")
+			send(bytes([SHIFT_DOWN, SHIFT_UP]), 10, link)
+			print("Done: the BBC is %s" % STATES[wait_state(link, (INPUT, SHIFT), 2)])
 		else:
-			send(bytes([{"escape": 27, "break": BREAK, "power-on": POWER_ON}[args.command]]), 10)
+			report(send(bytes([{"escape": ESCAPE, "break": BREAK, "power-on": POWER_ON}[args.command]]), 10))
 	except (RemoteError, TraceError, NoReply, OSError, subprocess.TimeoutExpired) as e:
 		print("Error: %s" % e, file=sys.stderr)
 		return 1
+	except KeyboardInterrupt:
+		return 130
 	return 0
 
 

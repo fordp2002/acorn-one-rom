@@ -88,7 +88,7 @@ test: test-fast test-plugin
 
 # PYTHON needs the package unicorn for this one. It is skipped without.
 test-fast: $(BUILD)/test_fast.bin $(BUILD)/decode_file
-	$(PYTHON) test/test_fast.py ../captures/master-mos350-prompt.bin ../captures/master-mos350-loop.bin
+	$(PYTHON) test/test_fast.py ../captures/master-mos350-prompt.bin ../captures/master-mos350-loop.bin ../captures/master-mos353-roms.bin
 
 test-plugin: all $(BUILD)/fake_device $(BUILD)/decode_file
 	python3 test/run_tests.py

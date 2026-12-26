@@ -27,6 +27,7 @@ MAKE = os.path.join(ONEROM, "tools", "make_test_capture.py")
 ROM = os.path.join(ONEROM, "rom", "trace_test_rom.bin")
 DECODE = os.path.join(HERE, "..", "build", "decode_file")
 PROMPT = os.path.join(ONEROM, "captures", "master-mos350-prompt.bin")
+ROMS_BIN = os.path.join(ONEROM, "captures", "master-mos353-roms.bin")
 LOOP_BIN = os.path.join(ONEROM, "captures", "master-mos350-loop.bin")
 LOOP = os.path.join(ONEROM, "tools", "check_loop.py")
 sys.path.insert(0, os.path.join(ONEROM, "tools"))
@@ -252,7 +253,7 @@ def decode_samples(folder, bus):
 
 def decode_recordings(folder, bus):
 	# From a real Master. decode6502 finds the same instructions in them.
-	for name, instructions, interrupts in ((PROMPT, "107450", "47"), (LOOP_BIN, "149791", "0")):
+	for name, instructions, interrupts in ((PROMPT, "107450", "47"), (LOOP_BIN, "149791", "0"), (ROMS_BIN, "44299", "20")):
 		status, got = decode_file(name)
 		expect(status == 0 and got["instructions"] == instructions and got["interrupts"] == interrupts, name, str(got))
 

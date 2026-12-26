@@ -257,6 +257,77 @@ static INLINE uint32_t check(Decoder *d, int32_t expected, uint32_t seen)
 	return 1;
 }
 
+// Could a write by this instruction be to ROM? A ROM may drive the bus even
+// then, so the byte seen may not be the one the CPU wrote. The MOS does it to
+// tell ROM from RAM.
+static INLINE uint32_t maybe_rom(const Decoder *d, uint32_t mode, uint32_t address)
+{
+	int32_t index = 0;
+
+	switch (mode)
+	{
+		case ABS:
+		{
+		}
+		break;
+
+		case ABSX:
+		{
+			index = d->x;
+		}
+		break;
+
+		case ABSY:
+		{
+			index = d->y;
+		}
+		break;
+
+		case INDX:
+		{
+			address = bus(d, 3) | (bus(d, 4) << 8);
+		}
+		break;
+
+		case INDY:
+		{
+			address = bus(d, 2) | (bus(d, 3) << 8);
+			index = d->y;
+		}
+		break;
+
+		case IND:
+		{
+			address = bus(d, 2) | (bus(d, 3) << 8);
+		}
+		break;
+
+		default:
+		{
+			// Zero page, or the stack.
+			return 0;
+		}
+	}
+	// With an unknown index it could be up to a page further on.
+	address += (index < 0) ? 255u : (uint32_t)index;
+	return (address >= 0x8000u) && ((address < 0xFC00u) || (address >= 0xFF00u));
+}
+
+// Check the byte written by a store or modify instruction, and learn from it.
+// Returns 0 if it is wrong. A byte that ROM may have changed says nothing.
+static INLINE uint32_t check_write(Decoder *d, uint32_t rom, int32_t *reg, uint32_t seen)
+{
+	if (check(d, *reg, seen))
+	{
+		if (!rom)
+		{
+			*reg = (int32_t)seen;
+		}
+		return 1;
+	}
+	return rom;
+}
+
 static INLINE void set_nz(Decoder *d, int32_t value)
 {
 	if (value < 0)
@@ -541,6 +612,7 @@ static INLINE DecodeResult decode_step(Decoder *d)
 	int32_t pc = d->pc;
 	int32_t next = pc;
 	uint32_t value;
+	uint32_t rom = 0;
 
 	d->instruction_pc = pc;
 	d->opcode = opcode;
@@ -603,7 +675,10 @@ static INLINE DecodeResult decode_step(Decoder *d)
 		int32_t taken = branch_flag(d, op);
 		if (taken < 0)
 		{
+			// A guess, which needs new evidence.
 			taken = (op1 >= 0x80u);
+			d->evidence = 0;
+			d->in_step = 0;
 		}
 		if (taken)
 		{
@@ -654,6 +729,11 @@ static INLINE DecodeResult decode_step(Decoder *d)
 	if (length == 3u)
 	{
 		cycles += slow_cycles(d, opcode, address);
+	}
+
+	if ((op >= OP_ASL) && (op <= OP_STZ))
+	{
+		rom = maybe_rom(d, mode, address);
 	}
 
 	// What it does. Most use the last byte.
@@ -768,12 +848,12 @@ static INLINE DecodeResult decode_step(Decoder *d)
 		case OP_ROL:
 		case OP_ROR:
 		{
-			if (!check(d, modify(d, op, (int32_t)bus(d, cycles - 3u)), value))
+			int32_t result = modify(d, op, (int32_t)bus(d, cycles - 3u));
+			if (!check_write(d, rom, &result, value))
 			{
 				return mismatch(d);
 			}
-			// It was written, so it is known now.
-			set_nz(d, (int32_t)value);
+			set_nz(d, result);
 		}
 		break;
 
@@ -787,7 +867,7 @@ static INLINE DecodeResult decode_step(Decoder *d)
 				break;
 			}
 			d->z = ((old & d->a) == 0);
-			if (!check(d, (op == OP_TSB) ? (old | d->a) : (old & ~d->a), value))
+			if (!check(d, (op == OP_TSB) ? (old | d->a) : (old & ~d->a), value) && !rom)
 			{
 				return mismatch(d);
 			}
@@ -801,11 +881,10 @@ static INLINE DecodeResult decode_step(Decoder *d)
 		// fall through
 		case OP_STA:
 		{
-			if (!check(d, d->a, value))
+			if (!check_write(d, rom, &d->a, value))
 			{
 				return mismatch(d);
 			}
-			d->a = (int32_t)value;
 		}
 		break;
 
@@ -816,11 +895,10 @@ static INLINE DecodeResult decode_step(Decoder *d)
 		// fall through
 		case OP_STX:
 		{
-			if (!check(d, d->x, value))
+			if (!check_write(d, rom, &d->x, value))
 			{
 				return mismatch(d);
 			}
-			d->x = (int32_t)value;
 		}
 		break;
 
@@ -831,17 +909,16 @@ static INLINE DecodeResult decode_step(Decoder *d)
 		// fall through
 		case OP_STY:
 		{
-			if (!check(d, d->y, value))
+			if (!check_write(d, rom, &d->y, value))
 			{
 				return mismatch(d);
 			}
-			d->y = (int32_t)value;
 		}
 		break;
 
 		case OP_STZ:
 		{
-			if (!check(d, 0, value))
+			if (!check(d, 0, value) && !rom)
 			{
 				return mismatch(d);
 			}

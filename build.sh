@@ -7,4 +7,6 @@ cd "$(dirname "$0")/rom"
 echo "Built rom/trace_test_rom.bin ($(wc -c < trace_test_rom.bin) bytes) and rom/trace_test_rom.labels"
 "${BEEBASM:-beebasm}" -i rfs_header.6502
 echo "Built rom/rfs_header.bin ($(wc -c < rfs_header.bin) bytes)"
+"${BEEBASM:-beebasm}" -i megarom_reader.6502
+echo "Built rom/megarom_reader.bin ($(wc -c < megarom_reader.bin) bytes)"
 python3 ../tools/make_rfs_demo.py rfs_demo.rom

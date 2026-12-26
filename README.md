@@ -45,10 +45,13 @@ No further tests are added until these are proven on hardware.
 | `rom/rfs_demo.rom` | Demo ROM with five files in it |
 | `tools/rfs_rom.py` | Packs files into a ROM Filing System ROM |
 | `tools/onerom_remote.py` | Types on a Master and resets it, over USB |
+| `tools/read_megarom.py` | Reads a Master's MegaROM by remote control |
+| `rom/megarom_reader.6502` | The program it runs on the Master |
+| `tools/selftest_megarom.mjs` | Tests both on an emulated Master |
 | `tools/make_rfs_demo.py` | Makes the demo ROM |
 | `tools/check_loop.py` | Checks a capture of the demo ROM's `LOOP` program |
 | `tools/selftest_rfs.mjs` | Runs the demo ROM on emulated machines |
-| `captures/` | Recordings from a real Master with MOS 3.50: at the BASIC prompt, and running `LOOP` |
+| `captures/` | Recordings from a real Master: at the BASIC prompt, running `LOOP`, and repeating `*ROMS`. It has MOS 3.53, although the first two are named for MOS 3.50 |
 | `docs/` | Design documents |
 | `HANDOVER.md` | Where the project stands and what comes next |
 | `build.sh` | Builds the ROMs |
@@ -81,14 +84,24 @@ With `rom/rfs_demo.rom` in a sideways ROM socket (not the OS socket), type:
 Every ROM made by `rfs_rom.py` also lets the PC control a Master over USB. It needs no RESET lead.
 
 ```
-tools/onerom_remote.py check
+tools/onerom_remote.py state               # what is the BBC doing?
+tools/onerom_remote.py prompt              # get back to BASIC's prompt, and check it is there
 tools/onerom_remote.py type 'CHAIN "HELLO"'
+tools/onerom_remote.py run '*ROMS'         # type it and show the reply
+tools/onerom_remote.py shift               # show the next page of paged output
 tools/onerom_remote.py escape
 tools/onerom_remote.py break               # as the Break key; power-on is the harsher kind
 tools/onerom_remote.py files NEW.rom       # swap in other files, until the One ROM restarts
+tools/onerom_remote.py program NEW.bin     # program the One ROM, keeping the BBC safe meanwhile
 ```
 
 The PC writes to a mailbox in the One ROM's copy of the ROM, and the MOS polls the ROM 100 times a second. With the trace plugin and its PHI2 lead, the PC also watches the bus to see that the BBC took each byte.
+
+`run` needs the plugin and PHI2. It types a line, collects what the Master prints through live decoding, and stops when BASIC's prompt comes back. It holds Shift down meanwhile, so paged output such as `*HELP MOS` doesn't stop. If the line never finishes, it is stopped with Escape.
+
+`run` and `type` send nothing unless the Master is waiting for input. `state` tells these apart from the bus: waiting for input, waiting for Shift, busy, parked, or not polling the ROM.
+
+`program` first parks the Master in a loop in its own RAM. Without that, the MOS goes on polling a ROM that isn't there and runs whatever it finds. When the new ROM is back the Master is reset. Parking works on emulated Masters, but `program` as a whole has not been tried on a real one yet. The new image must also hold a ROM from `rfs_rom.py`, or the Master stays parked until Ctrl-Break.
 
 It needs the MOS's interrupts, so it can't recover a crashed machine; that needs the RESET lead. OS 1.20 has no such polling, so it doesn't work on a Model B. Proven on a real Master with MOS 3.50 (26 December 2026): typing, Escape, both resets, and loading a file after swapping the ROM with no Break. Just after a reset the BBC can take over 10 seconds to start reading its keyboard; what was sent waits for it.
 
@@ -101,6 +114,17 @@ tools/onerom_trace.py vdu
 ```
 
 Ctrl-C stops it. See "Live decoding" in `plugin/README.md`.
+
+## Reading a Master's MegaROM
+
+```
+tools/read_megarom.py OUT.rom
+tools/read_megarom.py OUT.rom --compare OTHER.rom
+```
+
+This reads the whole 128 KB system ROM with nobody at the Master. It puts a small program in the One ROM's files, runs it by remote control and collects the hex it prints. Each page has check bytes, and damaged ones are asked for again. On a real Master it took 44 seconds, and the result was the same, byte for byte, as an existing image of MOS 3.53.
+
+`node tools/selftest_megarom.mjs IMAGE.rom` tests it on an emulated Master. The images are Acorn's copyright, so don't put them in this repository.
 
 ## How the ROM keeps the trace predictable
 

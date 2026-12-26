@@ -418,7 +418,7 @@ bit_imm:
 	next	2, 2
 
 // ----------------------------------------------------------------------------
-// Instructions that write a register. If it isn't known, this tells us.
+// Instructions that write a register. If it isn't known, zero page tells us.
 // ----------------------------------------------------------------------------
 
 .macro	written	reg, length, cycles
@@ -427,10 +427,15 @@ bit_imm:
 2:
 	next	\length, \cycles, ONE_CHECKED
 1:
+	// Anywhere else might be ROM, which may put its own byte on the bus.
+	.if (\length == 2) && (\cycles < 5)
 	need_unknown	\reg
 	mov		\reg, r2
 	sub		r12, #0x10000
 	b		2b
+	.else
+	b.w		leave
+	.endif
 .endm
 
 .macro	need_unknown	reg

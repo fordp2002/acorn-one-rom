@@ -22,12 +22,14 @@ live decoding missed something,
 
 import argparse
 import datetime
+import fcntl
 import glob
 import os
 import select
 import signal
 import struct
 import sys
+import tempfile
 import termios
 import time
 import tty
@@ -66,8 +68,26 @@ def find_port() -> str:
 	return found[0]
 
 
+LOCKS = {}
+
+
+def lock(port: str):
+	"""Keep other runs of these tools off the port until this one ends. Two at once
+	would take each other's replies."""
+	if port in LOCKS:
+		return
+	f = open(os.path.join(tempfile.gettempdir(), "onerom-%d-%s.lock" % (os.getuid(), os.path.basename(port))), "w")
+	try:
+		fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+	except BlockingIOError:
+		f.close()
+		raise TraceError("another command is using the One ROM: wait for it to finish")
+	LOCKS[port] = f
+
+
 class Link:
 	def __init__(self, port: str, timeout: float):
+		lock(port)
 		self.timeout = timeout
 		self.fd = os.open(port, os.O_RDWR | os.O_NOCTTY)
 		tty.setraw(self.fd)
