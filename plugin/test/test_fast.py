@@ -40,7 +40,7 @@ BITS = [7, 6, 5, 0, 1, 2, 3, 4]		# where D0 to D7 are in a raw byte
 LOOKAHEAD = 12
 DECODE6502 = os.path.join(HERE, "..", "..", "..", "6502Decoder", "decode6502")
 STOPPED = 4			# DECODE_STOP
-FIELDS = "ring table order mask pos a x y s pc n v d i z c romsel acccon phase phase_known opcode operand instruction_pc evidence in_step unsure instructions interrupts checks mismatches unsure_cycles settled stop watch watch_low watch_span watch_value watch_raw place bank".split()
+FIELDS = "ring table order mask pos a x y s pc n v d i z c romsel acccon phase phase_known opcode operand instruction_pc evidence in_step unsure instructions interrupts checks mismatches unsure_cycles settled stop watch watch_low watch_span watch_value watch_raw place bank skip".split()
 
 
 class Fast:
@@ -61,7 +61,7 @@ class Fast:
 		self.uc.mem_write(self.order, order)
 		base = self.symbols["fast_run"]
 		self.base = base
-		self.uc.mem_write(self.code, struct.pack("<III", self.symbols["decode_run"] | 1, base | 1, self.handlers))
+		self.uc.mem_write(self.code, struct.pack("<IIII", 0, self.symbols["decode_run"] | 1, base | 1, self.handlers))
 
 	def count_left(self, left):
 		"""Count, by opcode, the times the assembler left an instruction to the C."""
@@ -88,12 +88,13 @@ class Fast:
 	def set_stop(self, stop):
 		self.uc.mem_write(self.d + 4 * FIELDS.index("stop"), struct.pack("<iI", stop, self.watch[0]))
 
-	def run(self, data, burst, ring=RING_SIZE, stop=-1):
+	def run(self, data, burst, ring=RING_SIZE, stop=-1, skip=0):
 		"""Yield the state after each burst, and at the stop address. The ring only ever holds what the DMA could have put there."""
 		raw = data.translate(self.scramble)
 		self.uc.mem_write(self.d, struct.pack("<%di" % len(FIELDS), RING, self.symbols["decode_table"], self.order, ring - 1, *([0] * (len(FIELDS) - 4))))
 		self.uc.mem_write(self.d + 4 * FIELDS.index("watch"), struct.pack("<IIIi", *self.watch))
 		self.uc.mem_write(self.d + 4 * FIELDS.index("place"), struct.pack("<II", *self.place))
+		self.uc.mem_write(self.d + 4 * FIELDS.index("skip"), struct.pack("<I", skip))
 		self.set_stop(stop)
 		self.call("fast_set_handlers", self.handlers, self.d, self.base)
 		self.call("decode_restart", self.d, 0)
@@ -190,6 +191,11 @@ def compare_stops(name, data, seed):
 			got = [[state[key] for key in "pos a x y s".split()] for result, state in Fast().run(data, lambda: rng.choice(MIXED), stop=pc) if result == STOPPED]
 			if got != want:
 				raise AssertionError("%s: stops at %04X differ from the C's: %s and %s" % (name, pc, got[:3], want[:3]))
+			# Going past some first, whichever half does them.
+			skip = len(want) // 2 + 1
+			got = [[state[key] for key in "pos a x y s".split()] for result, state in Fast().run(data, lambda: rng.choice(MIXED), stop=pc, skip=skip) if result == STOPPED]
+			if got != want[skip:]:
+				raise AssertionError("%s: stops at %04X after going past %d differ: %s and %s" % (name, pc, skip, got[:3], want[skip:skip + 3]))
 			# While it is finding its place it doesn't stop.
 			settled = 40000
 			if [n for n in places[pc] if settled < n < len(data) - 20] != [w[0] for w in want if settled < w[0] < len(data) - 20]:
@@ -206,7 +212,7 @@ def accesses_seen(name):
 	data = open(name, "rb").read()
 	words = bytearray(2 * len(data))
 	words[::2] = data
-	command = [DECODE6502, "--machine=master", "-a", "-i", "-Y", "--mem=660", "--phi2=", "--rnw=", "--sync=", "--rdy=", "--rst="]
+	command = [DECODE6502, "--machine=master", "-a", "-i", "-Y", "--mem=EE0", "--phi2=", "--rnw=", "--sync=", "--rdy=", "--rst="]
 	text = subprocess.run(command, input=bytes(words), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True).stdout.decode("ascii", "replace")
 	seen = []
 	waiting = []
@@ -216,19 +222,49 @@ def accesses_seen(name):
 			waiting.append((int(address, 16), 1 if line[0] == "R" else 2, int(value, 16)))
 		elif line[8:9] == " " and ":" in line:
 			# It numbers samples from 1.
-			seen += [(int(line[:8], 16) - 1,) + access for access in waiting if "INTERRUPT" not in line]
+			seen += [(int(line[:8], 16) - 1,) + access for access in waiting]
 			waiting = []
 	return seen
 
 
+def with_stack(data):
+	"""A recording never sets S, so neither decoder knows where pushes go. Put in a
+	JMP to a TXS and back, before an instruction that sets N and Z. The right S is
+	the one that nothing later contradicts, as a TSX and a push of X could."""
+	states, _, _ = reference(data)
+	for place in sorted(states):
+		x = states[place][1]
+		if place > 20000 and x >= 0 and data[place] in (0xA9, 0xA5, 0xAD, 0xA0, 0xA4, 0xAC, 0xB2):
+			break
+	else:
+		# LOOP never shows what is in X.
+		return data
+	with tempfile.NamedTemporaryFile() as f:
+		f.write(data)
+		f.flush()
+		text = subprocess.run([os.path.join(BUILD, "decode_file"), f.name, "-v"], capture_output=True, text=True).stdout
+	pc = next(int(line.split()[2][3:], 16) for line in text.splitlines() if line.startswith("%d " % place) and "PC=" in line)
+	for s in range(0xFF, -1, -1):
+		extra = bytes([0x4C, 0x00, 0x50, 0xA2, s, 0x9A, 0x5A, 0xA2, x, 0x4C, pc & 0xFF, pc >> 8])
+		made = data[:place] + extra + data[place:]
+		with tempfile.NamedTemporaryFile() as f:
+			f.write(made)
+			f.flush()
+			if subprocess.run([os.path.join(BUILD, "decode_file"), f.name], stderr=subprocess.DEVNULL).returncode == 0:
+				return made
+	raise AssertionError("no value of S fits the recording")
+
+
 def compare_with_decode6502(name, data):
 	"""The C's accesses against decode6502's, which works them out in its own way."""
+	data = with_stack(data)
 	settled = 40000
 	with tempfile.NamedTemporaryFile() as f:
 		f.write(data)
 		f.flush()
 		theirs = [a for a in accesses_seen(f.name) if settled < a[0] < len(data) - 20]
 		total = 0
+		stack = 0
 		for kind in (1, 2):
 			text = subprocess.run([os.path.join(BUILD, "decode_file"), "--watch", f.name, str(kind), "0", "ffff"], capture_output=True, text=True, check=True).stdout
 			ours = {}
@@ -238,14 +274,16 @@ def compare_with_decode6502(name, data):
 					ours[word[0]] = (word[5], word[5 + kind])
 			want = collections.defaultdict(list)
 			for place, address, k, value in theirs:
-				if k == kind:
+				# An interrupt reads its vector, which the C doesn't count.
+				if k == kind and address < 0xFFFA:
 					want[place].append((address, value))
 			for place in sorted(set(want) | set(ours)):
 				# With several, a pointer's low byte is the first.
 				if ours.get(place) not in want.get(place, []):
 					raise AssertionError("%s, cycle %d, kind %d: %s should be one of %s" % (name, place, kind, ours.get(place), want.get(place)))
 			total += len(ours)
-	return "ok    %s: %d memory accesses, as in decode6502" % (name, total)
+			stack += len([a for a in ours.values() if 0x100 <= a[0] < 0x200])
+	return "ok    %s: %d memory accesses, as in decode6502, %d of them to the stack" % (name, total, stack)
 
 
 def label(address, romsel, acccon):
@@ -318,7 +356,7 @@ def compare_watches(name, data, seed):
 			placed += len(want)
 		for kinds in (1, 2, 3):
 			for n in range(8):
-				first = rng.choice(used)
+				first = rng.choice([a for a in used if 0x100 <= a < 0x200] if n % 3 == 2 and "S known" in name else used)
 				last = min(0xFFFF, first + rng.choice((0, 0, 1, 40, 300)))
 				every = stops(kinds, first, last)
 				value = -1
@@ -414,7 +452,7 @@ def main():
 		return 0
 	failed = 0
 	with concurrent.futures.ProcessPoolExecutor(max_workers=max(2, (os.cpu_count() or 2) // 2)) as pool:
-		work = [pool.submit(compare, *job) for job in jobs(args)] + [pool.submit(compare_stops, os.path.basename(path), open(path, "rb").read()[:300000], seed) for path in args for seed in (1, 2)] + [pool.submit(compare_watches, os.path.basename(path), open(path, "rb").read()[:200000], seed) for path in args for seed in (1, 2)] + [pool.submit(compare_with_decode6502, os.path.basename(path), open(path, "rb").read()) for path in args if os.path.exists(DECODE6502)] + [pool.submit(compare_banks, os.path.basename(path), open(path, "rb").read()) for path in args if os.path.exists(DECODE6502)] + [pool.submit(compare_invented, range(n, n + 12)) for n in range(1, 73, 12)]
+		work = [pool.submit(compare, *job) for job in jobs(args)] + [pool.submit(compare_stops, os.path.basename(path), open(path, "rb").read()[:300000], seed) for path in args for seed in (1, 2)] + [pool.submit(compare_watches, os.path.basename(path), open(path, "rb").read()[:200000], seed) for path in args for seed in (1, 2)] + [pool.submit(compare_watches, os.path.basename(path) + " with S known", with_stack(open(path, "rb").read()[:200000]), 3) for path in args if "loop" not in path] + [pool.submit(compare_with_decode6502, os.path.basename(path), open(path, "rb").read()) for path in args if os.path.exists(DECODE6502)] + [pool.submit(compare_banks, os.path.basename(path), open(path, "rb").read()) for path in args if os.path.exists(DECODE6502)] + [pool.submit(compare_invented, range(n, n + 12)) for n in range(1, 73, 12)]
 		for job in work:
 			try:
 				print(job.result())

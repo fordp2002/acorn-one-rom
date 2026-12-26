@@ -48,6 +48,7 @@
 	.equ	F_SPAN, 68
 	.equ	F_VALUE, 72
 	.equ	F_RAW, 76
+	.equ	F_SKIP, 80
 
 	// enum FastResult
 	.equ	DONE, 0
@@ -68,7 +69,7 @@
 .macro	dispatch
 	ldr		r3, [r10, #F_STOP]
 	cmp		r3, r9
-	beq.w	leave
+	beq.w	at_stop
 	bus		r2, 2
 	cmp		r2, r9, lsr #8
 	beq.w	maybe_interrupt
@@ -344,6 +345,19 @@ fast_run:
 	bhi.w	done
 	dispatch
 
+// Count one to go past, or stop. If the instruction turns out to be one for the
+// C, which counts it too, "leave" puts it back.
+at_stop:
+	ldr		r3, [r10, #F_SKIP]
+	cbz		r3, leave_now
+	subs	r3, #1
+	str		r3, [r10, #F_SKIP]
+	bus		r2, 2
+	cmp		r2, r9, lsr #8
+	beq		maybe_interrupt
+	ldrb	r2, [r0]
+	ldr		pc, [r11, r2, lsl #2]
+
 maybe_interrupt:
 	bus		r2, 3
 	uxtb	r3, r9
@@ -357,6 +371,13 @@ done:
 	b		save
 
 leave:
+	ldr		r3, [r10, #F_STOP]
+	cmp		r3, r9
+	bne		leave_now
+	ldr		r3, [r10, #F_SKIP]
+	adds	r3, #1
+	str		r3, [r10, #F_SKIP]
+leave_now:
 	movs	r2, #ODD
 	b		save
 

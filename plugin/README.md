@@ -4,7 +4,7 @@
 
 A One ROM user plugin that resets a 6502 host and records its data bus, one byte per PHI2 cycle, until the buffer is full. One ROM keeps serving its ROM. `../tools/onerom_trace.py` runs it from the PC.
 
-**Status:** version 0.8.0, which records what leads up to an address being run, read or written, in a chosen bank if wanted (see "Recording up to an address" below). That and live decoding are proven on a real Master. A capture from a reset is tested only on a PC, with the PIO programs in an emulator. On a real One ROM (Fire 28 A, firmware 0.8.2, no leads) version 0.1.0 started, talked over USB and loaded ROM images. Version 0.2.0, which adds revisions A and B, ran on a Fire 28 A in a running Master (MOS 3.50) with no leads fitted: its serial port and ROM loading work, and a capture ends cleanly with no samples. **Version 0.4.0 made the first real recording on 26 December 2026,** from that Master with only PHI2 connected: 393,212 cycles of the MOS at the BASIC prompt. PHI2 was a steady 2 MHz. `decode6502` gave 107,503 lines with no failed predictions (started 5 bytes in), and all 106,868 instructions it placed in the MOS match the MOS 3.50 ROM. Ten recordings of `LOOP` (3,932,120 cycles) then had every byte right. RESET has not been tried on hardware.
+**Status:** version 0.9.0, which records what leads up to an address being run, read or written, in a chosen bank if wanted, the Nth time or after other things have happened (see "Recording up to an address" below). That and live decoding are proven on a real Master. A capture from a reset is tested only on a PC, with the PIO programs in an emulator. On a real One ROM (Fire 28 A, firmware 0.8.2, no leads) version 0.1.0 started, talked over USB and loaded ROM images. Version 0.2.0, which adds revisions A and B, ran on a Fire 28 A in a running Master (MOS 3.50) with no leads fitted: its serial port and ROM loading work, and a capture ends cleanly with no samples. **Version 0.4.0 made the first real recording on 26 December 2026,** from that Master with only PHI2 connected: 393,212 cycles of the MOS at the BASIC prompt. PHI2 was a steady 2 MHz. `decode6502` gave 107,503 lines with no failed predictions (started 5 bytes in), and all 106,868 instructions it placed in the MOS match the MOS 3.50 ROM. Ten recordings of `LOOP` (3,932,120 cycles) then had every byte right. RESET has not been tried on hardware.
 
 The Master in all these tests was thought to have MOS 3.50. It has MOS 3.53, which differs in 80 bytes.
 
@@ -175,10 +175,38 @@ In the flags, a capital is set, a small letter clear and `?` not known. Ctrl-C, 
 ```
 
 - **Reading a pointer counts as a read:** `LDA (&70),Y` reads &70 and &71 as well, and `JMP (&020E)` reads &020E and &020F.
-- **These don't count:** pushes and pulls, as S is seldom known; fetching instructions; what an interrupt reads; and reads that the CPU makes but doesn't use.
+- **Pushes and pulls count once S is known,** and so do what an interrupt pushes and `JSR`, `RTS` and `RTI`. The One ROM learns S only when the program runs `TXS` with a known X, after recording has started. BASIC and the MOS seldom do. If S isn't known at the end, the tool says so. An instruction that pushes several bytes counts once.
+- **These don't count:** fetching instructions; what an interrupt reads; and reads that the CPU makes but doesn't use.
 - **An index it doesn't know yet** hides the address, so it can miss an access soon after it starts.
 - A write to a ROM's address is reported with the byte on the bus, which may be the ROM's.
 - With `--value`, many accesses near that byte but not of it can make it fall behind. It says so if it does.
+
+### The Nth time, and one thing after another
+
+```
+../tools/onerom_trace.py trigger E7EE NAME --count 3                               the third character printed
+../tools/onerom_trace.py trigger 70 NAME --on write --first 5007                   the first write to &70 after &5007 runs
+../tools/onerom_trace.py trigger E7EE NAME --first OSWORD --first 'E7EE --count 4'  the fifth character after an OSWORD call
+```
+
+`--first` is something that must happen before it starts looking. It takes an address and any of `--on`, `--to`, `--value`, `--in` and `--count`, in quotes. Give up to three, which must happen in that order. Each starts to count only after the one before, and one instruction can't be two of them. The tool says how long before the end each came:
+
+```
+17 cycles before it came the instruction at &5018
+12 cycles before it came a write to &01BF
+```
+
+If time runs out, it says which had happened and how many times the next one did. If that count is lower than you expected, look for a warning that it fell behind.
+
+### Names
+
+An address can be one of the MOS's names, such as `OSWRCH`, `WRCHV` or `ROMSEL`, with `+N` or `-N` in hex after it if you like. `--labels FILE` adds your own, from what `beebasm -d` prints or lines like `name = &1234`. A label wins over a hex number that looks the same, and `&` in front always means hex. The list of instructions shows the names too:
+
+```
+        -6 : C:9056 : 20 EE FF : JSR FFEE       : ...  ; OSWRCH
+```
+
+BASIC prints through WRCHV without calling `OSWRCH`, so to catch every character use the address that WRCHV holds: &E7EE in MOS 3.53.
 
 ### Sideways banks, shadow RAM and the MOS's own RAM
 
@@ -206,11 +234,15 @@ Shadow RAM is also called LYNNE. With or without `--in`, the tool says which mem
 
 **Tried on a real Master with MOS 3.53 (26 December 2026):** BASIC's `?&4000=165` in main RAM and not in shadow; a letter printed by the VDU drivers in shadow RAM; a function key's text in ANDY; `*SRREAD` from bank 4; `*CAT` in HAZEL; and MOS polling of bank 9, which wasn't found when looking in bank C. The tests agree with `decode6502` on the bank for 26,000 instructions of a recording, and try each rule above on a program written for it. The rules are also those of b-em and jsbeeb.
 
-**How it works.** Live decoding knows the address of every instruction, so no address leads are needed. The ring holds only 16 ms, so all that comes into it is copied to a bigger one in the spare RAM. Before each instruction the assembler compares its address with the wanted one, and if they match leaves it to the C, which checks that it isn't an interrupt. This takes 1 clock more for each cycle: 12.5 at the BASIC prompt. To watch memory it uses another table of routines, which look at the address first for the opcodes that might match, and leave a match to the C. For `--value` they first look for the byte in all the instruction's cycles, four at a time. Without watching, the assembler does no more than before, and version 0.8.0 measured 12.7 clocks for each cycle at the prompt, as 0.6.0 did within 0.2. Version 0.7.0 took 14.1 for a reason that wasn't found.
+**How it works.** Live decoding knows the address of every instruction, so no address leads are needed. The ring holds only 16 ms, so all that comes into it is copied to a bigger one in the spare RAM. Before each instruction the assembler compares its address with the wanted one, and if they match leaves it to the C, which checks that it isn't an interrupt. This takes 1 clock more for each cycle: 12.5 at the BASIC prompt. To watch memory it uses another table of routines, which look at the address first for the opcodes that might match, and leave a match to the C. For `--value` they first look for the byte in all the instruction's cycles, four at a time. To count, the assembler takes one off a number each time and goes on, so a loop of two instructions counted a million times took 17 clocks for each cycle. A count with `--value` is done by the C, which is slower.
+
+**Everything that runs all the time is in RAM.** The C that calls the assembler used to run from flash, through a cache of 16 KB that it shares with the USB code. How fast that was depended on where the linker put things: the prompt took 12.5 clocks for each cycle in version 0.6.0, 14.1 in 0.7.0, 12.7 in 0.8.0 and 16.7 in the first build of 0.9.0, though the assembler was the same in the last two. Copied to RAM, it takes 12.8.
 
 **Tried on a real Master with MOS 3.53 (26 December 2026):** the MOS's interrupt handler, and a routine in RAM that BASIC called once, after nearly 7 seconds of waiting. Both stopped at the right instruction, and `decode_file` found no break or mistake in the 401,392 cycles kept.
 
 Watching memory, on the same day: the MOS's writes to &FE30, and the one &9C among 256 bytes that BASIC wrote to &70. With a busy BASIC program it took 15 to 21 clocks for each cycle, even looking for one byte in the whole of RAM, and nothing was lost. The tests compare every access in three recordings, 106,472 of them, with those that `decode6502` finds.
+
+Counts, sequences and the stack, on the same day: the third character of `HELLO`; the sixth of `AHELLO` as a sequence of three; 1,092,481 passes of a loop in 3 seconds with nothing lost; and a program's push, `JSR` and pull with S known.
 
 ## Differences from the Phase 1 specification
 
@@ -234,7 +266,8 @@ The plugin uses the USB plugin's second serial port, named "One ROM Trace". Comm
 | `load size=N crc=HEX` | Takes a ROM image for the next capture: replies `load = ready`, then reads N bytes |
 | `decode ms=N send=vdu` | Decodes live for N ms, or for ever if N is 0, until any byte arrives. Then sends its counts. `send=vdu` sends the VDU bytes as well |
 | `decode from=samples` | Decodes the last capture and sends the counts, to compare with the PC's |
-| `trigger pc=HEX before=N after=N ms=N` | Decodes live until the program reaches the address, or with `read=HEX`, `write=HEX` or `access=HEX` in place of `pc=` until it does that to it. `to=HEX` makes it a range, and `value=HEX` asks for one byte. `in=` is a bank or a memory's name, and `acccon=HEX` what &FE34 holds. Keeps the bus around it for `get what=samples`. Sends `reached`, `trigger_sample` (where the instruction starts), the registers before it, `access_address`, `access_read` and `access_written` if watching, `romsel`, `acccon` and the counts. `ms`, 0 for ever, or any byte ends the wait |
+| `first n=N pc=HEX count=N` | Condition N, from 1 to 3 and given in order, to be met before the next `trigger` looks for its own. It takes the same options as `trigger` for what to look for |
+| `trigger pc=HEX count=N steps=N before=N after=N ms=N` | Decodes live until the program reaches the address, or with `read=HEX`, `write=HEX` or `access=HEX` in place of `pc=` until it does that to it. `to=HEX` makes it a range, and `value=HEX` asks for one byte. `in=` is a bank or a memory's name, and `acccon=HEX` what &FE34 holds. `count=` is how many times it must happen, and `steps=` how many conditions `first` has given. Keeps the bus around it for `get what=samples`. Sends `reached`, `conditions_met`, `hits` (of the last one looked for), `met_1_before` to `met_3_before` (cycles from each `first` to the end), `trigger_sample` (where the instruction starts), the registers before it, `access_address`, `access_read`, `access_written` and `access_interrupt` if watching, `romsel`, `acccon` and the counts. `ms`, 0 for ever, or any byte ends the wait |
 | `stage slot=N` | Takes a stored ROM slot for the next capture |
 
 Replies are frames: `O`, `T`, type, 0, then a sequence number, payload length, payload and CRC-32 of all before it, with numbers as little-endian 32-bit. Types are `T` (a `key = value` line), `S` and `P` (sample and PHI2 blocks, numbered by block), `V` (VDU bytes, numbered by how many came before), `K` (done) and `E` (refused, with the reason).

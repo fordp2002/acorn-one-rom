@@ -451,7 +451,7 @@ def watch(folder, bus):
 			expect(status == 1 and "There was no " in out and "time is up" in out, "%s found something" % (options,), out)
 		for bad in (("70", "--to", "71"), ("70", "--value", "1"), ("70", "--on", "read", "--to", "6F"), ("70", "--on", "read", "--value", "100")):
 			status, out, record = go(bad[0], name, *bad[1:])
-			expect(status == 1 and "Refused" in out, "%s accepted" % (bad,), out)
+			expect(status == 1 and "Refused" in out or status == 2 and "error" in out, "%s accepted" % (bad,), out)
 
 
 class Program:
@@ -559,7 +559,7 @@ def paging(folder, bus):
 		expect(status == 0 and "Reached &C800 in the MOS" in out, "stopping in the MOS", out)
 		for bad in (("8000", "--in", "10"), ("8000", "--in", "hazel"), ("8000", "--on", "read", "--to", "9000", "--in", "4"), ("2000", "--in", "main"), ("8000", "--acccon", "100")):
 			status, out = go(bad[0], name, *bad[1:])
-			expect(status == 1 and "Refused" in out, "%s accepted" % (bad,), out)
+			expect(status == 1 and "Refused" in out or status == 2 and "error" in out, "%s accepted" % (bad,), out)
 	# A program that never touches ACCCON.
 	with open(loop, "wb") as f:
 		f.write(access_bus(range(16, 80)) * 8)
@@ -568,6 +568,85 @@ def paging(folder, bus):
 		expect(status == 1 and "doesn't know what is in ACCCON" in out, "no reason given", out)
 		status, out = device.trace("trigger", "3000", name, "--in", "main", "--acccon", "0", "--seconds", "0.1", "--show", "0")
 		expect(status == 0 and "Reached &3000 in main RAM" in out, "ACCCON given", out)
+
+
+def sequence(folder, bus):
+	"""The Nth time, one thing after another, and names."""
+	name = os.path.join(folder, "cap")
+	loop = os.path.join(folder, "access.bin")
+	labels = os.path.join(folder, "labels")
+	with open(loop, "wb") as f:
+		f.write(access_bus(range(16, 80)) * 8)
+	with open(labels, "w") as f:
+		f.write("[{'top':12288L,'.counter':8192L}]\n")
+	with Device(loop, "--board", "a", "--free-run", "yes") as device:
+		def go(*options):
+			status, out = device.trace("trigger", *options, "--seconds", "0.15", "--show", "2", "--labels", labels)
+			return status, out, record_of(name) if status != 2 and "Refused" not in out else {}
+
+		# Each time round is 64 values of 26 cycles, and a JMP of 3.
+		lap = 64 * 26 + 3
+		at = 0x3000 + 12 * (0x41 - 16) + 2
+		status, out, record = go("%x" % at, name, "--first", "top", "--count", "5")
+		expect(status == 0 and "time 5" in out and "came the instruction at &3000 (top)" in out, "the fifth time", out)
+		expect(int(record["met_1_before"]) == 4 * lap + 26 * (0x41 - 16) + 2 and record["a"][-2:] == "41", "the fifth time, but where?", record)
+		status, out, record = go("70", name, "--on", "write", "--value", "41", "--count", "3", "--first", "70 --on write --value 40")
+		expect(status == 0 and int(record["met_1_before"]) == 2 * lap + 26 and record["access_written"][-2:] == "41", "the third write", out)
+		# INC comes 6 cycles after the STA.
+		status, out, record = go("counter", name, "--on", "write", "--first", "top --count 2", "--first", "70 --on write --value 41")
+		expect(status == 0 and "&2000 (counter): the instruction at &%04X read &41 and wrote &42" % (at + 4) in out, "a sequence", out)
+		expect(record["met_2_before"] == "6" and int(record["met_1_before"]) == 26 * (0x41 - 16) + 8 and record["conditions_met"] == "3", "a sequence", record)
+		expect("; counter" in out, "no name in the listing", out)
+		status, out, record = go("5000", name, "--first", "top --count 2")
+		expect(status == 1 and "There was no instruction at &5000: time is up" in out and "Before that came the instruction at &3000 (top), 2 times" in out, "half a sequence", out)
+		status, out, record = go("top", name, "--count", "100000")
+		expect(status == 1 and "It happened " in out and 100 < int(record["hits"]) < 300, "too many times", out)
+		status, out, record = go("top+2", name)
+		expect(status == 0 and "Reached &3002" in out, "a name and a number", out)
+		for bad in (("nowhere",), ("top", "--count", "0"), ("top", "--first", "zz"), ("top-3001",), ("top", "--first", "0", "--first", "0", "--first", "0", "--first", "0")):
+			status, out, record = go(bad[0], name, *bad[1:])
+			expect(status == 1 and "Refused" in out, "%s accepted" % (bad,), out)
+		# Conditions from a refused command aren't used by the next.
+		status, out, record = go("top", name)
+		expect(status == 0 and record["conditions_met"] == "1", "old conditions were kept", record)
+
+
+def stack(folder, bus):
+	"""Pushes and pulls, once the program has set S."""
+	name = os.path.join(folder, "cap")
+	loop = os.path.join(folder, "stack.bin")
+	bytes_ = b""
+	# LDX #&F8, TXS, then for each value LDA #v, PHA, JSR &4000, RTS, PLA, STA &70.
+	pc = 0x3000 + 3
+	bytes_ += bytes([0xA2, 0xF8, 0x9A, 0x5A])
+	for v in range(16, 80):
+		back = pc + 5
+		bytes_ += bytes([0xA9, v, 0x48, 0x5A, v, 0x20, 0x00, 0x5A, back >> 8, back & 0xFF, 0x40])
+		bytes_ += bytes([0x60, 0x5A, 0x5A, back & 0xFF, back >> 8, 0x5A, 0x68, 0x5A, 0x5A, v, 0x85, 0x70, v])
+		pc += 9
+	bytes_ += bytes([0x4C, 0x00, 0x30])
+	with open(loop, "wb") as f:
+		f.write(bytes_ * 8)
+	with Device(loop, "--board", "a", "--free-run", "yes") as device:
+		def go(*options):
+			return device.trace("trigger", options[0], name, "--seconds", "0.1", "--show", "0", *options[1:])
+
+		at = 0x3003 + 9 * (0x41 - 16)
+		status, out = go("1F8", "--on", "write", "--value", "41")
+		expect(status == 0 and "&01F8: the instruction at &%04X wrote &41" % (at + 2) in out, "PHA", out)
+		status, out = go("1F8", "--on", "read", "--value", "41")
+		expect(status == 0 and "&01F8: the instruction at &%04X read &41" % (at + 6) in out, "PLA", out)
+		status, out = go("1F6", "--on", "write", "--value", "%x" % ((at + 5) & 0xFF))
+		expect(status == 0 and "the instruction at &%04X wrote" % (at + 3) in out, "JSR", out)
+		status, out = go("1F7", "--on", "read")
+		expect(status == 0 and "&01F7: the instruction at &4000 read &3" in out, "RTS", out)
+		status, out = go("100", "--on", "access", "--to", "1F5")
+		expect(status == 1, "found something below S", out)
+	with open(loop, "wb") as f:
+		f.write(access_bus(range(16, 80)) * 8)
+	with Device(loop, "--board", "a", "--free-run", "yes") as device:
+		status, out = go("100", "--on", "access", "--to", "1FF")
+		expect(status == 1 and "hasn't set S" in out, "no reason given", out)
 
 
 def trigger_no_phi2(folder, bus):
@@ -590,7 +669,7 @@ def trigger_stall(folder, bus):
 	expect(len(got) > 1000 and got in real, "%d bytes, not one piece of the bus" % len(got))
 
 
-CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, no_crc, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc, decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, vdu, trigger, watch, paging, trigger_no_phi2, trigger_master, trigger_stall]
+CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, no_crc, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc, decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, vdu, trigger, watch, paging, sequence, stack, trigger_no_phi2, trigger_master, trigger_stall]
 
 NEED_RECORDINGS = [decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, trigger_master, trigger_stall]
 

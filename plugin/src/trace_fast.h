@@ -37,6 +37,7 @@ struct Fast
 	uint32_t watch_span;
 	int32_t watch_value;
 	uint32_t watch_raw;
+	uint32_t skip;
 };
 
 enum FastResult
@@ -54,11 +55,16 @@ extern const uint16_t fast_watch_offsets[JINDX + 1];
 
 typedef uint32_t (*FastRun)(Fast *f);
 
-// The two halves, wherever they have been copied to. With no fast half, the C
-// does everything.
 typedef struct DecodeCode DecodeCode;
+
+typedef DecodeResult (*DecodeFast)(Decoder *d, const DecodeCode *code, uint32_t last);
+
+// The two halves, and what shares the work between them, wherever they have
+// been copied to. With no fast half, the C
+// does everything.
 struct DecodeCode
 {
+	DecodeFast decode;
 	DecodeRun run;
 	FastRun fast;
 	// The fast half's handlers, in the order of the bus's own data bits: 256 for
@@ -70,8 +76,9 @@ struct DecodeCode
 #define FAST_GUARD			16u
 // The most cycles for one call of decode_fast.
 #define FAST_MAX			16384u
-// Room for a copy of fast_run.
+// Room for copies of fast_run and decode_fast.
 #define FAST_CODE_MAX		13824u
+#define SHARE_CODE_MAX		1024u
 
 // Fill in the 512 handlers and watch_raw, for a fast half at base. Call it again whenever what
 // d watches for changes, though not for stopping and starting the same watch.

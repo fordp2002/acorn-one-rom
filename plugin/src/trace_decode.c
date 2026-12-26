@@ -167,7 +167,6 @@ const Instruction decode_table[256] =
 #define UNSURE_LIMIT	40000u
 
 // Everything goes into decode_run, so that it can be copied.
-#define INLINE	inline __attribute__((always_inline))
 
 static INLINE uint32_t bus(const Decoder *d, uint32_t i)
 {
@@ -587,6 +586,75 @@ static INLINE uint32_t slow_cycles(Decoder *d, uint32_t opcode, uint32_t address
 	return ((opcode == 0x9Du) ? 2u : 1u) + d->phase;
 }
 
+// The bytes an instruction, or an interrupt, pushes or pulls: how many, and the
+// cycle of the first. The others are in the cycles after it.
+static INLINE uint32_t stack_bytes(uint32_t op, uint32_t *kind, uint32_t *cycle)
+{
+	*kind = WATCH_WRITE;
+	*cycle = 2;
+	switch (op)
+	{
+		case OP_PHA:
+		case OP_PHP:
+		case OP_PHX:
+		case OP_PHY:
+		{
+			return 1;
+		}
+
+		case OP_JSR:
+		{
+			*cycle = 3;
+			return 2;
+		}
+
+		case OP_BRK:
+		{
+			return 3;
+		}
+
+		default:
+		{
+		}
+		break;
+	}
+	*kind = WATCH_READ;
+	*cycle = 3;
+	switch (op)
+	{
+		case OP_PLA:
+		case OP_PLP:
+		case OP_PLX:
+		case OP_PLY:
+		{
+			return 1;
+		}
+
+		case OP_RTS:
+		{
+			return 2;
+		}
+
+		case OP_RTI:
+		{
+			return 3;
+		}
+
+		default:
+		{
+			return 0;
+		}
+	}
+}
+
+// Where byte i of those goes or comes from. S must be known.
+static INLINE uint32_t stack_address(const Decoder *d, uint32_t kind, uint32_t i)
+{
+	uint32_t s = (uint32_t)d->s;
+
+	return 0x100u | (((kind == WATCH_WRITE) ? s - i : s + 1u + i) & 0xFFu);
+}
+
 // Which kinds of access an instruction makes, including reading its pointer.
 static INLINE uint32_t access_kinds(uint32_t op, uint32_t mode)
 {
@@ -607,8 +675,12 @@ static INLINE uint32_t access_kinds(uint32_t op, uint32_t mode)
 	return kinds;
 }
 
-uint32_t decode_access_kinds(const Instruction *in)
+uint32_t decode_access_kinds(const Instruction *in, uint32_t *stack)
 {
+	uint32_t kind;
+	uint32_t cycle;
+
+	*stack = (stack_bytes(in->op, &kind, &cycle) != 0u) ? kind : 0u;
 	return access_kinds(in->op, in->mode);
 }
 
@@ -738,46 +810,6 @@ static INLINE uint32_t in_range(const Decoder *d, uint32_t address)
 	return (address - d->watch_low) <= d->watch_span;
 }
 
-// Does an instruction at pc find d's place at the addresses it is about? The
-// VDU drivers have an ACCCON bit of their own, for as long as they are there.
-static INLINE uint32_t in_place(const Decoder *d, int32_t pc)
-{
-	uint32_t romsel = (uint32_t)d->romsel;
-	uint32_t acccon = (uint32_t)d->acccon;
-
-	if (d->place == PLACE_ANY)
-	{
-		return 1;
-	}
-	if (((d->place <= PLACE_ANDY) ? d->romsel : d->acccon) < 0)
-	{
-		return 0;
-	}
-	if (d->place == PLACE_BANK)
-	{
-		uint32_t address = (d->watch != 0u) ? d->watch_low : (uint32_t)d->stop;
-		return ((romsel & ROMSEL_BANK) == d->bank) && (((romsel & ROMSEL_ANDY) == 0u) || (address >= 0x9000u));
-	}
-	if (d->place == PLACE_ANDY)
-	{
-		return (romsel & ROMSEL_ANDY) != 0u;
-	}
-	if (d->place <= PLACE_HAZEL)
-	{
-		return ((acccon & ACCCON_Y) != 0u) == (d->place == PLACE_HAZEL);
-	}
-	if (((acccon & ACCCON_Y) == 0u) && ((pc >> 13) == 6))
-	{
-		return ((acccon & ACCCON_E) != 0u) == (d->place == PLACE_SHADOW);
-	}
-	return ((acccon & ACCCON_X) != 0u) == (d->place == PLACE_SHADOW);
-}
-
-uint32_t decode_place_possible(const Decoder *d)
-{
-	return in_place(d, 0) || in_place(d, 0xC000);
-}
-
 // Follow what is paged in. value is the byte in the last cycle.
 static INLINE void follow_paging(Decoder *d, uint32_t op, uint32_t mode, uint32_t value)
 {
@@ -826,6 +858,28 @@ static INLINE uint32_t may_have_value(const Decoder *d)
 	return i < 10u;
 }
 
+// Is an instruction, or an interrupt as OP_BRK, going to push or pull what is
+// being watched for?
+static INLINE uint32_t stack_watched(const Decoder *d, uint32_t op)
+{
+	uint32_t kind;
+	uint32_t cycle;
+	uint32_t count = stack_bytes(op, &kind, &cycle);
+
+	if ((d->s < 0) || !(d->watch & kind))
+	{
+		return 0;
+	}
+	for (uint32_t i = 0; i < count; i++)
+	{
+		if (in_range(d, stack_address(d, kind, i)))
+		{
+			return 1;
+		}
+	}
+	return 0;
+}
+
 // Is the instruction at pos going to do what is being watched for?
 static INLINE uint32_t is_watched(const Decoder *d, uint32_t op, uint32_t mode)
 {
@@ -835,7 +889,7 @@ static INLINE uint32_t is_watched(const Decoder *d, uint32_t op, uint32_t mode)
 
 	if (kinds == 0u)
 	{
-		return 0;
+		return stack_watched(d, op);
 	}
 	if (kinds & WATCH_READ)
 	{
@@ -854,15 +908,33 @@ static INLINE uint32_t is_watched(const Decoder *d, uint32_t op, uint32_t mode)
 	return (address >= 0) && in_range(d, (uint32_t)address);
 }
 
-uint32_t decode_access(const Decoder *d, uint32_t cycles, Access *access)
+uint32_t decode_access(const Decoder *d, uint32_t cycles, uint32_t interrupt, Access *access)
 {
 	int32_t value = d->watch_value;
-	const Instruction *in = &d->table[bus(d, 0)];
+	const Instruction *in = &d->table[interrupt ? 0u : bus(d, 0)];
 	uint32_t kinds = access_kinds(in->op, in->mode) & d->watch;
 	uint32_t cycle;
-	int32_t address = pointer_address(d, in->mode, &cycle);
+	uint32_t kind;
+	uint32_t count = stack_bytes(in->op, &kind, &cycle);
+	int32_t address;
 
+	access->read = DECODE_UNKNOWN;
 	access->written = DECODE_UNKNOWN;
+	if (count != 0u)
+	{
+		for (uint32_t i = 0; (i < count) && (d->s >= 0) && (d->watch & kind); i++)
+		{
+			int32_t byte = (int32_t)bus(d, cycle + i);
+			access->address = stack_address(d, kind, i);
+			if (in_range(d, access->address) && ((value < 0) || (value == byte)))
+			{
+				*((kind == WATCH_READ) ? &access->read : &access->written) = byte;
+				return 1;
+			}
+		}
+		return 0;
+	}
+	address = pointer_address(d, in->mode, &cycle);
 	if ((kinds & WATCH_READ) && (address >= 0))
 	{
 		for (uint32_t i = 0; i < 2u; i++)
@@ -915,6 +987,17 @@ static INLINE DecodeResult interrupt(Decoder *d, uint32_t p, uint32_t cycles)
 	return DECODE_INTERRUPT;
 }
 
+// It has come to something to stop at. Is it one to go past?
+static INLINE uint32_t skipped(Decoder *d)
+{
+	if (d->skip == 0u)
+	{
+		return 0;
+	}
+	d->skip--;
+	return 1;
+}
+
 static INLINE DecodeResult decode_step(Decoder *d)
 {
 	uint32_t opcode = bus(d, 0);
@@ -940,13 +1023,17 @@ static INLINE DecodeResult decode_step(Decoder *d)
 		uint32_t p = bus(d, 4);
 		if (((p & 0x30u) == 0x20u) && flags_match(d, p))
 		{
+			if (d->in_step && (d->watch != 0u) && stack_watched(d, OP_BRK) && may_have_value(d) && in_place(d, pc) && !skipped(d))
+			{
+				return DECODE_STOP;
+			}
 			d->interrupts++;
 			passed(d, 2);
 			return interrupt(d, p, 7);
 		}
 	}
 
-	if (d->in_step && (((pc >= 0) && (pc == d->stop)) || ((d->watch != 0u) && is_watched(d, op, mode) && may_have_value(d))) && in_place(d, pc))
+	if (d->in_step && (((pc >= 0) && (pc == d->stop)) || ((d->watch != 0u) && is_watched(d, op, mode) && may_have_value(d))) && in_place(d, pc) && !skipped(d))
 	{
 		return DECODE_STOP;
 	}

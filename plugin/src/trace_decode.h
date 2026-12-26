@@ -14,6 +14,9 @@
 
 #define DECODE_UNKNOWN		(-1)
 
+// For what is copied to RAM, which can't call the original.
+#define INLINE	inline __attribute__((always_inline))
+
 enum DecodeResult
 {
 	DECODE_INSTRUCTION,
@@ -130,7 +133,8 @@ struct Decoder
 
 	// Stop too before an instruction that does one of these kinds of access, or 0,
 	// to any address from watch_low to watch_low + watch_span. It doesn't see
-	// pushes, pulls and instruction fetches, nor an access with an unknown index.
+	// instruction fetches, nor an access with an unknown index or, for pushes and
+	// pulls, S. An interrupt's pushes count.
 	uint32_t watch;
 	uint32_t watch_low;
 	uint32_t watch_span;
@@ -144,6 +148,8 @@ struct Decoder
 	// if that is PLACE_BANK. All of them must be addresses that place can have.
 	Place place;
 	uint32_t bank;
+	// Go past this many of what it would stop at first. Each takes one off.
+	uint32_t skip;
 };
 
 #define ROMSEL_BANK			0x0Fu
@@ -167,7 +173,7 @@ typedef DecodeResult (*DecodeRun)(Decoder *d, uint32_t last, uint32_t count);
 DecodeResult decode_run(Decoder *d, uint32_t last, uint32_t count);
 
 // Room for the copy.
-#define DECODE_CODE_MAX		8192u
+#define DECODE_CODE_MAX		9216u
 
 // What an instruction did that was watched for. A byte it didn't read or write
 // is DECODE_UNKNOWN.
@@ -179,15 +185,54 @@ struct Access
 	int32_t written;
 };
 
-// The kinds of access an instruction makes.
-uint32_t decode_access_kinds(const Instruction *in);
+// The kinds of access an instruction makes, not counting the stack, and for the
+// stack.
+uint32_t decode_access_kinds(const Instruction *in, uint32_t *stack);
+
+// Does an instruction at pc find d's place at the addresses it is about? The
+// VDU drivers have an ACCCON bit of their own, for as long as they are there.
+static INLINE uint32_t in_place(const Decoder *d, int32_t pc)
+{
+	uint32_t romsel = (uint32_t)d->romsel;
+	uint32_t acccon = (uint32_t)d->acccon;
+
+	if (d->place == PLACE_ANY)
+	{
+		return 1;
+	}
+	if (((d->place <= PLACE_ANDY) ? d->romsel : d->acccon) < 0)
+	{
+		return 0;
+	}
+	if (d->place == PLACE_BANK)
+	{
+		uint32_t address = (d->watch != 0u) ? d->watch_low : (uint32_t)d->stop;
+		return ((romsel & ROMSEL_BANK) == d->bank) && (((romsel & ROMSEL_ANDY) == 0u) || (address >= 0x9000u));
+	}
+	if (d->place == PLACE_ANDY)
+	{
+		return (romsel & ROMSEL_ANDY) != 0u;
+	}
+	if (d->place <= PLACE_HAZEL)
+	{
+		return ((acccon & ACCCON_Y) != 0u) == (d->place == PLACE_HAZEL);
+	}
+	if (((acccon & ACCCON_Y) == 0u) && ((pc >> 13) == 6))
+	{
+		return ((acccon & ACCCON_E) != 0u) == (d->place == PLACE_SHADOW);
+	}
+	return ((acccon & ACCCON_X) != 0u) == (d->place == PLACE_SHADOW);
+}
 
 // Could an instruction, wherever it is, find d's place at its addresses now?
-uint32_t decode_place_possible(const Decoder *d);
+static INLINE uint32_t decode_place_possible(const Decoder *d)
+{
+	return in_place(d, 0) || in_place(d, 0xC000);
+}
 
 // After DECODE_STOP, for the Decoder as it was then, and the cycles the
-// instruction turned out to take: did it do what is watched for? These three
-// run from flash.
-uint32_t decode_access(const Decoder *d, uint32_t cycles, Access *access);
+// instruction turned out to take: did it do what is watched for? It may
+// have been an interrupt instead. This and decode_access_kinds run from flash.
+uint32_t decode_access(const Decoder *d, uint32_t cycles, uint32_t interrupt, Access *access);
 
 #endif

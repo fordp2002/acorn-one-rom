@@ -70,6 +70,7 @@ No further tests are added until these are proven on hardware.
 | `speed_test/run.sh` | Estimates whether the decoder could keep up with a live 6502 on an RP2350 |
 | `plugin/` | The One ROM plugin, its wiring and its tests |
 | `tools/onerom_trace.py` | Runs the plugin from the PC: saves captures, records what leads up to an address, and shows what a Master prints as it prints it |
+| `tools/bbc_names.py` | The MOS's names for addresses, and labels from a file |
 | `rom/rfs_header.6502` | Service code for a ROM Filing System ROM |
 | `rom/rfs_demo.rom` | Demo ROM with five files in it |
 | `tools/rfs_rom.py` | Packs files into a ROM Filing System ROM |

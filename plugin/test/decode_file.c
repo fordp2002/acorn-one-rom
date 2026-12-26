@@ -221,15 +221,16 @@ static int find_stops(uint32_t len, int32_t stop, uint32_t watch, uint32_t low, 
 		// Do that instruction, then look for it again.
 		Decoder before = d;
 		Access access;
+		DecodeResult result;
 		printf("%u %d %d %d %d", d.pos, d.a, d.x, d.y, d.s);
 		d.stop = DECODE_UNKNOWN;
 		d.watch = 0;
-		(void)decode_run(&d, d.pos, 1);
+		result = decode_run(&d, d.pos, 1);
 		d.stop = stop;
 		d.watch = watch;
 		if (watch != 0u)
 		{
-			if (!decode_access(&before, d.pos - before.pos, &access))
+			if (!decode_access(&before, d.pos - before.pos, result == DECODE_INTERRUPT, &access))
 			{
 				if (value >= 0)
 				{

@@ -32,7 +32,9 @@ import datetime
 import fcntl
 import glob
 import os
+import re
 import select
+import shlex
 import signal
 import struct
 import subprocess
@@ -43,6 +45,7 @@ import time
 import tty
 import zlib
 
+from bbc_names import Names
 from vdu_text import DECODER, VduText
 
 PORT_NAME = "One ROM Trace"     # the plugin's name for its USB serial port
@@ -239,16 +242,45 @@ def do_capture(link: Link, args) -> int:
 	return 0
 
 
-def address(text: str) -> int:
-	"""An address in hex, with or without & or 0x."""
-	digits = text[1:] if text.startswith("&") else text
+def byte(text: str) -> int:
+	digits = re.fullmatch(r"(?:&|\$|0[xX])?([0-9A-Fa-f]{1,2})", text)
+	if not digits:
+		raise argparse.ArgumentTypeError("%r is not a byte from 0 to FF in hex" % text)
+	return int(digits.group(1), 16)
+
+
+def add_condition(parser):
+	"""The arguments that say what to look for."""
+	parser.add_argument("address", help="address of an instruction, or with --on of memory: hex, a MOS name such as OSWRCH, or a label from --labels, with +N or -N in hex if wanted")
+	parser.add_argument("--on", choices=("run", "read", "write", "access"), default="run", help="what the program must do to the address: access is read or write (default run)")
+	parser.add_argument("--to", help="with --on, any address up to this one")
+	parser.add_argument("--in", dest="place", metavar="MEMORY", help="only in this one of the memories that share the address: a sideways bank from 0 to F, andy (&8000 to &8FFF), mos or hazel (&C000 to &DFFF), or main or shadow (&3000 to &7FFF)")
+	parser.add_argument("--value", type=byte, help="with --on, only this byte, in hex")
+	parser.add_argument("--count", type=int, default=1, help="the Nth time it happens (default 1)")
+
+
+def condition(args, names: Names):
+	"""The plugin's options for what to look for, and the same in words."""
 	try:
-		value = int(digits, 16)
-	except ValueError:
-		raise argparse.ArgumentTypeError("%r is not a hex address" % text)
-	if not 0 <= value <= 0xFFFF:
-		raise argparse.ArgumentTypeError("%r is not an address from 0 to FFFF" % text)
-	return value
+		first = names.address(args.address)
+		last = names.address(args.to) if args.to is not None else None
+	except ValueError as e:
+		raise TraceError(str(e))
+	command = "%s=%x" % ("pc" if args.on == "run" else args.on, first)
+	words = {"run": "the instruction at ", "read": "a read of ", "write": "a write to ", "access": "a read of or write to "}[args.on] + names.show(first)
+	if last is not None:
+		command += " to=%x" % last
+		words += " to " + names.show(last)
+	if args.place is not None:
+		command += " in=" + args.place.lower()
+		words += " in " + ("bank " + args.place.upper() if len(args.place) == 1 else args.place.lower())
+	if args.value is not None:
+		command += " value=%x" % args.value
+		words += " with &%02X" % args.value
+	if args.count != 1:
+		command += " count=%d" % args.count
+		words += ", %d times" % args.count
+	return command, words
 
 
 def memory_at(at: int, record: dict) -> str:
@@ -267,6 +299,16 @@ def memory_at(at: int, record: dict) -> str:
 		vdu = pc is not None and 0xC000 <= pc < 0xE000 and not acccon & 8
 		return " in shadow RAM" if acccon & (2 if vdu else 4) else " in main RAM"
 	return ""
+
+
+def add_names(line: str, names: Names) -> str:
+	"""Put the names of the instruction's address and of the one it uses at the end."""
+	field = line.split(" : ")
+	if len(field) < 5:
+		return line
+	found = [names.by_address.get(int(digits, 16)) for digits in re.findall(r"(?<![0-9A-F])[0-9A-F]{4}(?![0-9A-F])", field[1]) + re.findall(r"(?<=[ (])[0-9A-F]{2,4}(?![0-9A-F])", field[3])]
+	found = [name for name in found if name]
+	return line.rstrip() + "  ; " + ", ".join(found) if found else line
 
 
 def listing(samples: bytes, place: int, show: int, decoder: str) -> list:
@@ -297,36 +339,39 @@ def listing(samples: bytes, place: int, show: int, decoder: str) -> list:
 
 def do_trigger(link: Link, args) -> int:
 	status = link.command("status")
-	command = "trigger %s=%x after=%d ms=%d" % ("pc" if args.on == "run" else args.on, args.address, args.after, round(args.seconds * 1000))
-	what = "&%04X" % args.address
-	if args.to is not None:
-		command += " to=%x" % args.to
-		what += " to &%04X" % args.to
-	if args.on != "run":
-		what = {"read": "a read of ", "write": "a write to ", "access": "a read of or write to "}[args.on] + what
-	if args.place is not None:
-		command += " in=" + args.place.lower()
-		what += " in " + ("bank " + args.place.upper() if len(args.place) == 1 else args.place.lower())
+	try:
+		names = Names(args.labels)
+	except (OSError, ValueError) as e:
+		raise TraceError("can't use the labels: %s" % e)
+	parser = argparse.ArgumentParser(prog="--first", add_help=False)
+	add_condition(parser)
+	firsts = [condition(parser.parse_args(shlex.split(text)), names) for text in args.first]
+	options, what = condition(args, names)
+	command = "trigger %s after=%d ms=%d" % (options, args.after, round(args.seconds * 1000))
+	if firsts:
+		command += " steps=%d" % len(firsts)
 	if args.acccon is not None:
 		command += " acccon=%x" % args.acccon
-	if args.value is not None:
-		command += " value=%x" % args.value
-		what += " with &%02X" % args.value
 	if args.before is not None:
 		command += " before=%d" % args.before
+	for n, (first, _) in enumerate(firsts, 1):
+		link.command("first n=%d %s" % (n, first))
+	all_words = [words for _, words in firsts] + [what]
 
 	def stop(*_):
 		# Any byte stops it. A second Ctrl-C ends this program.
 		signal.signal(signal.SIGINT, signal.default_int_handler)
 		link.send(b"\n")
 
-	print("Waiting for %s. Ctrl-C keeps what has just happened instead." % what, file=sys.stderr)
+	print("Waiting for %s. Ctrl-C keeps what has just happened instead." % ", then ".join(all_words), file=sys.stderr)
 	normal = signal.signal(signal.SIGINT, stop)
 	try:
 		record = link.command(command, extra=args.seconds if args.seconds else None)
 	finally:
 		signal.signal(signal.SIGINT, normal)
 	record["trigger"] = command
+	for n, (first, _) in enumerate(firsts, 1):
+		record["first_%d" % n] = first
 	record["date"] = datetime.datetime.now().isoformat(timespec="seconds")
 	for key in ("board", "plugin_version"):
 		if key in status:
@@ -340,20 +385,38 @@ def do_trigger(link: Link, args) -> int:
 	reached = record["reached"] == "1"
 	if reached:
 		place = int(record["trigger_sample"])
-		found = "Reached &%04X%s" % (args.address, memory_at(args.address, record))
-		if args.on != "run":
+		pc = names.show(int(record["pc"], 16)) if record["pc"] != "unknown" else "&????"
+		if args.on == "run":
+			at = int(record["pc"], 16)
+			found = "Reached %s%s" % (pc, memory_at(at, record))
+		else:
 			did = ["%s &%02X" % (verb, int(record[key], 16)) for key, verb in (("access_read", "read"), ("access_written", "wrote")) if key in record]
 			at = int(record["access_address"], 16)
-			found = "&%04X%s: the instruction at &%s %s" % (at, memory_at(at, record), record["pc"].upper()[4:] if record["pc"] != "unknown" else "????", " and ".join(did))
+			found = "%s%s: %s %s %s" % (names.show(at), memory_at(at, record), "an interrupt before" if record["access_interrupt"] == "1" else "the instruction at", pc, " and ".join(did))
+		if args.count > 1:
+			found += ", time %d" % args.count
 		print("%s\n%d cycles before it and %d from it on are in %s.bin" % (found, place, len(samples) - place, args.name))
+		for n, (_, words) in enumerate(firsts):
+			# Each is how long before the end that one was.
+			print("%d cycles before it came %s" % (int(record["met_%d_before" % (n + 1)]), words))
 	else:
 		place = len(samples)
-		print("There was no %s: %s. The last %d cycles are in %s.bin" % (what.split(" ", 1)[1] if args.on != "run" else "instruction at " + what, record["stop_reason"], place, args.name))
+		met = int(record["conditions_met"])
+		print("There was no %s: %s. The last %d cycles are in %s.bin" % (all_words[met].split(" ", 1)[1], record["stop_reason"], place, args.name))
+		if met:
+			print("Before that came " + ", then ".join(all_words[:met]))
+		if int(record["hits"]):
+			print("It happened %s" % ("once" if record["hits"] == "1" else "%s times" % record["hits"]))
 	print("Registers %s: %s" % ("before that instruction" if reached else "at the end", " ".join("%s=%s" % (key.upper(), record[key].upper()[4 if key == "pc" else 6:] if record[key] != "unknown" else "??") for key in ("pc", "a", "x", "y", "s")) + " " + record["flags"]))
-	if not reached and args.place is not None:
-		register = "ROMSEL" if args.address & 0xC000 == 0x8000 else "ACCCON"
-		if record[register.lower()] == "unknown":
-			print("The program hasn't used %s, so the One ROM doesn't know what is in %s" % (register, register) + (": see --acccon" if register == "ACCCON" else ""))
+	if not reached:
+		waiting = ([parser.parse_args(shlex.split(text)) for text in args.first] + [args])[met]
+		first = names.address(waiting.address)
+		if waiting.place is not None:
+			register = "ROMSEL" if first & 0xC000 == 0x8000 else "ACCCON"
+			if record[register.lower()] == "unknown":
+				print("The program hasn't used %s, so the One ROM doesn't know what is in %s" % (register, register) + (": see --acccon" if register == "ACCCON" else ""))
+		if waiting.on != "run" and first < 0x200 and names.address(waiting.to or waiting.address) >= 0x100 and record["s"] == "unknown":
+			print("The program hasn't set S, so the One ROM doesn't know where its pushes and pulls went")
 	if record["gaps"] != "0":
 		print("Warning: the One ROM fell too far behind %s times, and could have missed it then" % record["gaps"])
 	if record["mismatches"] != "0":
@@ -361,7 +424,7 @@ def do_trigger(link: Link, args) -> int:
 	if args.show and samples:
 		if os.path.exists(args.decoder):
 			print("Cycles from there, address, instruction, and the registers after it:")
-			lines = listing(samples, place, args.show, args.decoder)
+			lines = [add_names(line, names) for line in listing(samples, place, args.show, args.decoder)]
 			print("\n".join(lines))
 			if reached and not any(line.startswith("> ") for line in lines):
 				print("Warning: decode6502 has no instruction starting at that cycle: it may not have found its place in so few")
@@ -465,13 +528,11 @@ def main() -> int:
 	dec.add_argument("--samples", action="store_true", help="decode the last capture instead")
 	dec.add_argument("--record", action="store_true", help="show everything the One ROM reported")
 	tri = sub.add_parser("trigger", help="record what leads up to the moment a Master's program reaches an address")
-	tri.add_argument("address", type=address, help="address of an instruction, or with --on of memory, in hex")
+	add_condition(tri)
 	tri.add_argument("name", help="output files' name, without an extension")
-	tri.add_argument("--on", choices=("run", "read", "write", "access"), default="run", help="what the program must do to the address: access is read or write (default run)")
-	tri.add_argument("--to", type=address, help="with --on, any address up to this one, in hex")
-	tri.add_argument("--in", dest="place", metavar="MEMORY", help="only in this one of the memories that share the address: a sideways bank from 0 to F, andy (&8000 to &8FFF), mos or hazel (&C000 to &DFFF), or main or shadow (&3000 to &7FFF)")
-	tri.add_argument("--acccon", type=address, help="what &FE34 holds now, in hex, if you know. Otherwise --in mos, hazel, main and shadow find nothing until the program uses it")
-	tri.add_argument("--value", type=address, help="with --on, only this byte, in hex")
+	tri.add_argument("--first", action="append", default=[], metavar="'ADDRESS ...'", help="something that must happen before it starts looking, as an address and any of the options above, in quotes. Up to 3, met in turn")
+	tri.add_argument("--labels", metavar="FILE", help="names for addresses: what beebasm -d prints, or lines like name = &1234")
+	tri.add_argument("--acccon", type=byte, help="what &FE34 holds now, in hex, if you know. Otherwise --in mos, hazel, main and shadow find nothing until the program uses it")
 	tri.add_argument("--before", type=int, help="record this many cycles before looking for it, and keep them (default: look at once, and keep what there is, up to about 0.18 seconds)")
 	tri.add_argument("--after", type=int, default=1024, help="cycles to record from it on (default 1024)")
 	tri.add_argument("--seconds", type=float, default=0, help="how long to wait for it (default: until Ctrl-C, at most 600)")

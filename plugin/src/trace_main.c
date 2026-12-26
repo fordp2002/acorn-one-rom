@@ -23,9 +23,9 @@
 #include "trace_pio.h"
 
 #define VERSION_MAJOR		0
-#define VERSION_MINOR		8
+#define VERSION_MINOR		9
 #define VERSION_PATCH		0
-#define VERSION_TEXT		"0.8.0"
+#define VERSION_TEXT		"0.9.0"
 
 #define TX_CHANNEL			ORA_LOG_CHANNEL_2
 #define RX_CHANNEL			ORA_LOG_CHANNEL_3
@@ -66,6 +66,8 @@
 #define HISTORY_OFFSET		(RING_SIZE + FAST_GUARD)
 #define HISTORY_BURST		4096u
 #define DEFAULT_AFTER		1024u
+// The conditions of one trigger.
+#define STEPS_MAX			4u
 // The copying is this far ahead of the decoding at most, which takes the place
 // of older bytes.
 #define HISTORY_SPARE		(RING_SIZE + HISTORY_BURST)
@@ -104,24 +106,39 @@ struct Sm
 // one. The ring holds
 // only 16 ms, so what comes into it is copied to a bigger one, the history. All
 // but reached count bytes, and so cycles.
-typedef struct Trigger Trigger;
-struct Trigger
+typedef struct Condition Condition;
+struct Condition
 {
-	uint32_t before;
-	uint32_t after;
-	// How much there must be before it looks for the address.
-	uint32_t fill;
-	// What it looks for: an address to run, or an access to memory and the byte
-	// read or written, if it matters.
+	// An address to run, or an access to memory and the byte read or written, if
+	// it matters.
 	int32_t pc;
 	uint32_t watch;
 	uint32_t watch_low;
 	uint32_t watch_span;
 	int32_t value;
-	// Which of the memories there, and what ACCCON holds at the start if the PC
-	// knows.
+	// Which of the memories there.
 	Place where;
 	uint32_t bank;
+	// How many times it must happen.
+	uint32_t count;
+	// The bus position when it had.
+	uint32_t pos;
+};
+
+typedef struct Trigger Trigger;
+struct Trigger
+{
+	// What it looks for, one after another. The last ends it.
+	Condition steps[STEPS_MAX];
+	uint32_t step_count;
+	// The one it is looking for, and the times it has happened.
+	uint32_t step;
+	uint32_t hits;
+	uint32_t before;
+	uint32_t after;
+	// How much there must be before it looks for the address.
+	uint32_t fill;
+	// What ACCCON holds at the start, if the PC knows.
 	int32_t acccon;
 	uint32_t reached;
 	// The bus position of the instruction at the address.
@@ -136,6 +153,7 @@ struct Trigger
 	// The decoder as it was before the instruction, and what that accessed.
 	Decoder found;
 	Access access;
+	uint32_t interrupt;
 };
 
 typedef struct State State;
@@ -152,6 +170,7 @@ struct DecodeRam
 	uint32_t handlers[512];
 	uint8_t code[DECODE_CODE_MAX] __attribute__((aligned(16)));
 	uint8_t fast[FAST_CODE_MAX] __attribute__((aligned(16)));
+	uint8_t share[SHARE_CODE_MAX] __attribute__((aligned(16)));
 };
 #define DECODE_RAM_SIZE		28672u
 _Static_assert(sizeof(DecodeRam) <= DECODE_RAM_SIZE, "DECODE_RAM_SIZE is too small");
@@ -194,6 +213,8 @@ struct State
 	Sm counter;
 	Sm capture;
 	uint8_t staged;
+	// Conditions that "first" has left for "trigger".
+	uint8_t queued;
 	uint8_t tx_failed;
 	uint8_t line_len;
 	char line[LINE_MAX_LEN];
@@ -1300,8 +1321,29 @@ static void send_speed(uint64_t clocks, uint32_t cycles)
 	send_uint("sysclk_mhz", s.sysclk_mhz);
 }
 
+// Have the decoder stop for a condition.
+static void look_for(Decoder *d, const Condition *c)
+{
+	d->stop = c->pc;
+	d->watch = c->watch;
+	d->watch_low = c->watch_low;
+	d->watch_span = c->watch_span;
+	d->watch_value = c->value;
+	d->place = c->where;
+	d->bank = c->bank;
+	// It can't be sure of a byte, so trigger_hit counts those.
+	d->skip = (c->value < 0) ? c->count - 1u : 0u;
+#if !defined(ORA_HOST_TEST)
+	{
+		uint32_t base = s.buffer_addr + s.buffer_size;
+		DecodeRam *ram = ORA_SRAM_PTR(base);
+		fast_set_handlers(ram->handlers, d, base + (uint32_t)offsetof(DecodeRam, fast));
+	}
+#endif
+}
+
 // Put what the decoder needs in the RAM kept for it, where it runs faster.
-static Decoder *set_up_decoder(uint32_t scrambled, const Trigger *t)
+static Decoder *set_up_decoder(uint32_t scrambled)
 {
 	uint32_t base = s.buffer_addr + s.buffer_size;
 	DecodeRam *ram = ORA_SRAM_PTR(base);
@@ -1322,15 +1364,8 @@ static Decoder *set_up_decoder(uint32_t scrambled, const Trigger *t)
 	d->order = ram->order;
 	d->table = ram->instructions;
 	d->stop = DECODE_UNKNOWN;
-	if (t != NULL)
-	{
-		d->watch = t->watch;
-		d->watch_low = t->watch_low;
-		d->watch_span = t->watch_span;
-		d->watch_value = t->value;
-		d->place = t->where;
-		d->bank = t->bank;
-	}
+	// From flash, how fast it is would depend on what else is in its small cache.
+	s.decode.decode = (DecodeFast)hw_copy_code((uintptr_t)decode_fast, base + (uint32_t)offsetof(DecodeRam, share), SHARE_CODE_MAX);
 	s.decode.run = (DecodeRun)hw_copy_code((uintptr_t)decode_run, base + (uint32_t)offsetof(DecodeRam, code), DECODE_CODE_MAX);
 #if !defined(ORA_HOST_TEST)
 	// The tests have the C do everything. test_fast.py tests this half.
@@ -1351,7 +1386,7 @@ static const char *decode_samples(void)
 	{
 		return "no samples: capture first";
 	}
-	d = set_up_decoder(0, NULL);
+	d = set_up_decoder(0);
 	d->ring = ORA_SRAM_PTR(s.samples_addr);
 	d->mask = 0xFFFFFFFFu;
 	decode_restart(d, 0);
@@ -1363,7 +1398,7 @@ static const char *decode_samples(void)
 		{
 			last = d->pos + DECODE_BURST;
 		}
-		(void)decode_fast(d, &s.decode, last);
+		(void)s.decode.decode(d, &s.decode, last);
 		clocks += hw_clocks() - start;
 		pause();
 	}
@@ -1451,6 +1486,8 @@ static void history_finish(Trigger *t)
 	uint32_t oldest = t->copied - t->held;
 	uint32_t end = t->copied;
 	uint32_t from;
+	const DecodeRam *ram = ORA_SRAM_PTR(s.buffer_addr + s.buffer_size);
+	static const char *const names[STEPS_MAX - 1u] = { "met_1_before", "met_2_before", "met_3_before" };
 
 	if (t->held == t->size)
 	{
@@ -1472,14 +1509,27 @@ static void history_finish(Trigger *t)
 	s.samples_addr = addr + from;
 	s.samples_bytes = end - oldest - from;
 	unscramble_samples();
+	if (!t->reached && (t->steps[t->step].value < 0))
+	{
+		// The decoder has counted them.
+		t->hits = t->steps[t->step].count - 1u - ram->decoder.skip;
+	}
 	send_uint("reached", t->reached);
+	send_uint("conditions_met", t->step + t->reached);
+	send_uint("hits", t->hits);
+	for (uint32_t i = 0; i < t->step; i++)
+	{
+		// How long before the end.
+		send_uint(names[i], t->pos - t->steps[i].pos);
+	}
 	send_uint("samples", s.samples_bytes);
 	if (t->reached)
 	{
 		send_uint("trigger_sample", t->pos - oldest - from);
-		if (t->watch != 0u)
+		if (t->steps[t->step].watch != 0u)
 		{
 			send_hex("access_address", t->access.address);
+			send_uint("access_interrupt", t->interrupt);
 			if (t->access.read >= 0)
 			{
 				send_hex("access_read", (uint32_t)t->access.read);
@@ -1492,25 +1542,53 @@ static void history_finish(Trigger *t)
 	}
 }
 
-// The decoder has stopped before an instruction. Is it the one to find? If it
-// may only have accessed the wrong byte, do it and see.
-static uint32_t trigger_found(Trigger *t, Decoder *d)
+// The decoder has stopped before an instruction. Returns 1 if that is the end.
+// Otherwise it does the instruction, and sees what to look for next. An access
+// may turn out to be of the wrong byte.
+static uint32_t trigger_hit(Trigger *t, Decoder *d)
 {
+	Condition *c = &t->steps[t->step];
+	uint32_t enough = (c->value < 0) || (t->hits + 1u >= c->count);
+	uint32_t end = enough && (t->step + 1u == t->step_count);
+	// Only these need to know more than that it happened.
+	uint32_t look = (c->watch != 0u) && (end || (c->value >= 0));
+	uint32_t pos = d->pos;
 	DecodeResult result;
 
-	if (t->watch == 0u)
+	if (end && !look)
 	{
+		t->hits = c->count;
 		return 1;
 	}
-	t->found = *d;
+	if (look)
+	{
+		t->found = *d;
+	}
+	d->stop = DECODE_UNKNOWN;
 	d->watch = 0;
 	result = s.decode.run(d, d->pos, 1);
-	if ((result == DECODE_MISMATCH) || !decode_access(&t->found, d->pos - t->found.pos, &t->access))
+	t->interrupt = (result == DECODE_INTERRUPT);
+	if ((result != DECODE_MISMATCH) && (!look || decode_access(&t->found, d->pos - t->found.pos, t->interrupt, &t->access)))
 	{
-		return 0;
+		t->hits++;
+		if (end)
+		{
+			t->hits = c->count;
+			*d = t->found;
+			return 1;
+		}
+		if (enough)
+		{
+			c->pos = pos;
+			c++;
+			t->step++;
+			t->hits = 0;
+			look_for(d, c);
+		}
 	}
-	*d = t->found;
-	return 1;
+	d->stop = c->pc;
+	d->watch = c->watch;
+	return 0;
 }
 
 // Decode the bus as it happens, for ms (0 is for ever) or until the PC sends
@@ -1542,12 +1620,13 @@ static const char *decode_live(uint32_t ms, uint32_t send_wrch, Trigger *t)
 	c.phi2 = s.pad_gpio[1];
 	s.samples_bytes = 0;
 	s.phi2_bytes = 0;
-	d = set_up_decoder(s.data_scrambled, t);
+	d = set_up_decoder(s.data_scrambled);
 	d->ring = ORA_SRAM_PTR(s.buffer_addr);
 	d->mask = RING_SIZE - 1u;
 	if (t != NULL)
 	{
 		history_restart(t, 0);
+		look_for(d, &t->steps[0]);
 	}
 
 	arm_capture(&c);
@@ -1608,8 +1687,8 @@ static const char *decode_live(uint32_t ms, uint32_t send_wrch, Trigger *t)
 			{
 				uint32_t oldest = t->copied - t->held;
 				uint32_t ready = ((int32_t)(from - oldest) >= 0) && (from - oldest >= t->fill);
-				d->stop = ready ? t->pc : DECODE_UNKNOWN;
-				d->watch = ready ? t->watch : 0u;
+				d->stop = ready ? t->steps[t->step].pc : DECODE_UNKNOWN;
+				d->watch = ready ? t->steps[t->step].watch : 0u;
 				if (d->in_step && (t->acccon >= 0))
 				{
 					// Only the first time it finds its place. After a gap it may be old.
@@ -1623,11 +1702,10 @@ static const char *decode_live(uint32_t ms, uint32_t send_wrch, Trigger *t)
 			began = hw_clocks();
 			waiting -= DECODE_LOOKAHEAD;
 			waiting = (waiting < DECODE_BURST) ? waiting : DECODE_BURST;
-			result = decode_fast(d, &s.decode, from + waiting);
-			while ((result == DECODE_STOP) && (t != NULL) && !trigger_found(t, d))
+			result = s.decode.decode(d, &s.decode, from + waiting);
+			while ((result == DECODE_STOP) && (t != NULL) && !trigger_hit(t, d))
 			{
-				d->watch = t->watch;
-				result = decode_fast(d, &s.decode, from + waiting);
+				result = s.decode.decode(d, &s.decode, from + waiting);
 			}
 			clocks += hw_clocks() - began;
 			cycles += d->pos - from;
@@ -1729,7 +1807,7 @@ static const char *cmd_decode(void)
 
 // "in=": a bank from 0 to f, or the name of another of the memories that share
 // addresses. All of the trigger's must be in it.
-static const char *read_place(Trigger *t, uint32_t first, uint32_t last)
+static const char *read_place(Condition *c, uint32_t first, uint32_t last)
 {
 	static const char *const names[] = { "andy", "mos", "hazel", "main", "shadow" };
 	static const uint8_t pages[][2] = { { 0x80, 0xBF }, { 0x80, 0x8F }, { 0xC0, 0xDF }, { 0xC0, 0xDF }, { 0x30, 0x7F }, { 0x30, 0x7F } };
@@ -1747,7 +1825,7 @@ static const char *read_place(Trigger *t, uint32_t first, uint32_t last)
 	if (place > PLACE_SHADOW)
 	{
 		place = PLACE_BANK;
-		if (!number_option("in", 16, &t->bank) || (t->bank > 15u))
+		if (!number_option("in", 16, &c->bank) || (c->bank > 15u))
 		{
 			return "in must be a bank, 0 to f, or andy, mos, hazel, main or shadow";
 		}
@@ -1756,7 +1834,7 @@ static const char *read_place(Trigger *t, uint32_t first, uint32_t last)
 			return "in a bank, 8000 to 8fff and 9000 to bfff must be done separately, because andy can hide the first";
 		}
 	}
-	t->where = (Place)place;
+	c->where = (Place)place;
 	if ((first >> 8 < pages[place - PLACE_BANK][0]) || (last >> 8 > pages[place - PLACE_BANK][1]))
 	{
 		return "that memory isn't at those addresses";
@@ -1764,36 +1842,18 @@ static const char *read_place(Trigger *t, uint32_t first, uint32_t last)
 	return NULL;
 }
 
-// "trigger pc=HEX before=N after=N ms=N": record until N cycles after the
-// program reaches an address, and keep N from before it. Instead of pc=, read=,
-// write= or access=, which is either, looks for an instruction that does that to
-// the address, or one from there to to=, with the byte value= if given. in= asks for
-// one of the memories there, and acccon= says what &FE34 holds, which otherwise it
-// learns when the program uses it. With before= it looks
-// for the address only once there are that many. If it isn't reached within ms (0
-// is for ever), or the PC sends something first, keep the last ones instead.
-// The registers sent are those before the instruction there.
-static const char *cmd_trigger(void)
+// One thing to look for: pc=HEX, an address the program reaches. Instead of it,
+// read=, write= or access=, which is either, looks for an instruction that does
+// that to the address, or one from there to to=, with the byte value= if given.
+// in= asks for one of the memories there. count= is how many times.
+static const char *read_condition(Condition *c)
 {
-	Trigger *t;
-	uint32_t ms = 0;
 	static const char *const names[] = { "pc", "read", "write", "access" };
 	uint32_t kind = 0;
 	uint32_t first = 0x10000u;
 	uint32_t last;
 	uint32_t value = 0x100u;
-	uint32_t acccon = 0;
-	uint32_t most;
-	const char *error;
 
-	if (s.setup_error != NULL)
-	{
-		return s.setup_error;
-	}
-	if (s.buffer_size < HISTORY_OFFSET + HISTORY_SPARE + RING_SIZE)
-	{
-		return "not enough spare RAM slots for a history";
-	}
 	while ((kind < 3u) && (option(names[kind]) == NULL))
 	{
 		kind++;
@@ -1815,18 +1875,95 @@ static const char *cmd_trigger(void)
 	{
 		return "to and value only go with read, write or access";
 	}
+	*c = (Condition){ 0 };
+	// kind is WATCH_READ, WATCH_WRITE or both, or 0.
+	c->pc = (kind == 0u) ? (int32_t)first : DECODE_UNKNOWN;
+	c->watch = kind;
+	c->watch_low = first;
+	c->watch_span = last - first;
+	c->value = (option("value") == NULL) ? DECODE_UNKNOWN : (int32_t)value;
+	c->count = 1;
+	if (!number_option("count", 10, &c->count) || (c->count == 0u))
+	{
+		return "count must be at least 1";
+	}
+	return read_place(c, first, last);
+}
+
+static Trigger *the_trigger(void)
+{
+	return &((DecodeRam *)ORA_SRAM_PTR(s.buffer_addr + s.buffer_size))->trigger;
+}
+
+// "first n=N pc=HEX ...": condition N, from 1, of those that must be met in turn
+// before the next "trigger" looks for its own.
+static const char *cmd_first(void)
+{
+	uint32_t n = 0;
+	const char *error;
+
+	if (s.setup_error != NULL)
+	{
+		return s.setup_error;
+	}
+	if (!number_option("n", 10, &n) || (n == 0u) || (n >= STEPS_MAX) || (n > s.queued + 1u))
+	{
+		return "n must be 1 to 3, in order";
+	}
+	s.queued = 0;
+	error = read_condition(&the_trigger()->steps[n - 1u]);
+	if (error == NULL)
+	{
+		s.queued = (uint8_t)n;
+	}
+	return error;
+}
+
+// "trigger pc=HEX before=N after=N ms=N": record until N cycles after a
+// condition is met (see read_condition), and keep N from before it. steps= says
+// how many conditions "first" has given, to be met before it. acccon= says
+// what &FE34 holds, which otherwise it learns when the program uses it. With
+// before= it looks only once there are that many. If it isn't met within ms (0
+// is for ever), or the PC sends something first, keep the last ones instead. The
+// registers sent are those before the instruction there.
+static const char *cmd_trigger(void)
+{
+	Trigger *t = the_trigger();
+	uint32_t ms = 0;
+	uint32_t acccon = 0;
+	uint32_t steps = 0;
+	uint32_t queued = s.queued;
+	uint32_t most;
+	const char *error;
+
+	s.queued = 0;
+	if (s.setup_error != NULL)
+	{
+		return s.setup_error;
+	}
+	if (s.buffer_size < HISTORY_OFFSET + HISTORY_SPARE + RING_SIZE)
+	{
+		return "not enough spare RAM slots for a history";
+	}
+	if (!number_option("steps", 10, &steps) || (steps > queued))
+	{
+		return "steps must be how many conditions first has given";
+	}
+	error = read_condition(&t->steps[steps]);
+	if (error != NULL)
+	{
+		return error;
+	}
 	if (!number_option("ms", 10, &ms) || (ms > MAX_DECODE_MS))
 	{
 		return "ms must be 0 to 600000";
 	}
-	t = &((DecodeRam *)ORA_SRAM_PTR(s.buffer_addr + s.buffer_size))->trigger;
-	*t = (Trigger){ 0 };
-	// kind is WATCH_READ, WATCH_WRITE or both, or 0.
-	t->pc = (kind == 0u) ? (int32_t)first : DECODE_UNKNOWN;
-	t->watch = kind;
-	t->watch_low = first;
-	t->watch_span = last - first;
-	t->value = (option("value") == NULL) ? DECODE_UNKNOWN : (int32_t)value;
+	t->step_count = steps + 1u;
+	t->step = 0;
+	t->hits = 0;
+	t->reached = 0;
+	t->pos = 0;
+	t->fill = 0;
 	t->size = (s.buffer_size - HISTORY_OFFSET) & ~3u;
 	t->after = DEFAULT_AFTER;
 	if (!number_option("acccon", 16, &acccon) || (acccon > 0xFFu))
@@ -1834,11 +1971,6 @@ static const char *cmd_trigger(void)
 		return "acccon must be a byte, 0 to ff";
 	}
 	t->acccon = (option("acccon") == NULL) ? DECODE_UNKNOWN : (int32_t)acccon;
-	error = read_place(t, first, last);
-	if (error != NULL)
-	{
-		return error;
-	}
 	most = t->size - HISTORY_SPARE;
 	if (!number_option("after", 10, &t->after) || (t->after == 0u) || (t->after > most))
 	{
@@ -1906,6 +2038,10 @@ static void run_command(void)
 	else if (is_word(s.line, "decode"))
 	{
 		error = cmd_decode();
+	}
+	else if (is_word(s.line, "first"))
+	{
+		error = cmd_first();
 	}
 	else if (is_word(s.line, "trigger"))
 	{

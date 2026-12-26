@@ -33,6 +33,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Record what leads up to an address in a running program | Proven on a Master, with one routine that ran once | `tools/onerom_trace.py trigger` |
 | Find what reads or writes an address, or a byte there | Proven on a Master | `tools/onerom_trace.py trigger --on write` |
 | Tell sideways banks, ANDY, HAZEL and shadow RAM apart in a trigger | Proven on a Master | `tools/onerom_trace.py trigger --in 9` |
+| Stop the Nth time, after other things have happened, or by name | Proven on a Master | `tools/onerom_trace.py trigger OSWRCH --count 3 --first 5007` |
 | Decode a Master's instructions as they run | Proven, 80 million cycles with none lost or wrong | `tools/onerom_trace.py decode` |
 | Test ROM that diagnoses a broken Model B | Tested on made-up captures only | `rom/trace_test_rom.6502` |
 
@@ -227,13 +228,18 @@ tools/onerom_trace.py capture NAME --no-reset     # up to about 0.2 seconds
 tools/onerom_trace.py vdu                         # what the Master prints, live
 tools/onerom_trace.py trigger 5007 NAME           # the 0.2 seconds before the program reaches &5007
 tools/onerom_trace.py trigger FE30 NAME --on write  # ... before it next changes ROM bank
+tools/onerom_trace.py trigger 70 NAME --on write --first OSWORD --count 3  # the third write to &70 after an OSWORD call
 ```
 
 - **The data bus is enough.** The decoder follows the registers and flags, so it knows how long each instruction takes and where memory accesses go. No address leads are needed.
 - **Live decoding** takes 11.5 clocks for each 6502 cycle, of the 75 there are at 2 MHz. Its fast path is in assembler, and hands anything unusual to the C reference.
 - **To catch something rare, record all the time and stop after it.** `trigger` keeps the last 0.2 seconds in a ring and ends when the program reaches an address, which it knows from live decoding. The hardware's own ring can be only 32 KB (16 ms), but copying it to a bigger one costs almost nothing. Ctrl-C keeps the last 0.2 seconds too, which suits a machine that has just gone wrong.
 - **An interrupt can come instead of the instruction at an address.** Its opcode is on the bus, but it doesn't run. Look at the next cycles before saying that it was reached.
-- **Watch memory to find who changes it.** `--on read`, `write` or `access` works from the instructions, so it needs no address leads, and gives the address of the instruction responsible. It doesn't see pushes and pulls. The more it has to look at, the slower it is, so filter in the fast path: a filter by value in the C alone fell behind, at 158 clocks for each cycle, and in the assembler took 18.
+- **Watch memory to find who changes it.** `--on read`, `write` or `access` works from the instructions, so it needs no address leads, and gives the address of the instruction responsible. It sees pushes and pulls only once the program has run `TXS`, because nothing else tells it S. The more it has to look at, the slower it is, so filter in the fast path: a filter by value in the C alone fell behind, at 158 clocks for each cycle, and in the assembler took 18.
+- **Run everything in the fast path from RAM, even the C that only calls it.** The RP2350's flash cache is 16 KB and shared with the USB code, so the same code took 12.7 or 16.7 clocks for each cycle depending on where the linker put it. If the speed changes when the code hasn't, suspect this.
+- **Count in the fast path.** A tight loop reaches an address every 5 cycles, which is 375 clocks. Leaving the assembler and coming back each time took about 670, and data was lost.
+- **BASIC doesn't call OSWRCH at &FFEE to print.** It jumps through WRCHV, so wait for the address in that. `TIME` uses OSWORD.
+- **Only one tool can use the One ROM at a time.** To catch something you start yourself, give the Master a command that waits a few seconds first, such as `T%=TIME:REPEAT UNTIL TIME>T%+300:` and then the thing, and start the trigger while it waits.
 - **Several memories share addresses on a Master,** and the data bus doesn't say which is in use. Follow the writes and reads of &FE30 and &FE34 (`trigger --in` does):
   - &FE30 bits 0 to 3 are the sideways bank, and bit 7 puts ANDY over &8000 to &8FFF.
   - &FE34 bit 3 (Y) puts HAZEL at &C000 to &DFFF.
@@ -311,6 +317,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 26 December 2026 | Triggers count, follow a sequence, take names and see the stack. The live decoder runs wholly from RAM |
 | 26 December 2026 | One command to put a ROM in a MegaROM bank, proven |
 | 26 December 2026 | Why the live decoder loses its place while `mega_put` runs |
 | 26 December 2026 | 16 KB written to the Master's memory in 7 seconds |

@@ -13,18 +13,19 @@ _Static_assert((offsetof(Fast, counts) == 14u * sizeof(uint32_t)) || (sizeof(voi
 
 // It needs to know where it is, and N and Z must be both known or both not. The
 // 1 MHz clock's phase doesn't matter, because the C does all that depends on it.
-static uint32_t can_be_fast(const Decoder *d)
+static INLINE uint32_t can_be_fast(const Decoder *d)
 {
 	return d->in_step && (d->pc >= 0) && ((d->n < 0) == (d->z < 0));
 }
 
-static uint32_t run_fast(Decoder *d, const DecodeCode *code, uint32_t last)
+static INLINE uint32_t run_fast(Decoder *d, const DecodeCode *code, uint32_t last)
 {
 	uint32_t at = d->pos & d->mask;
 	uint32_t length = last - d->pos;
 	const uint8_t *bus = d->ring + at;
 	uint32_t result;
 	uint32_t cycles;
+	uint32_t skip;
 	Fast f;
 	// Only the C changes what is paged in, so this lasts until the fast half ends.
 	uint32_t possible = decode_place_possible(d);
@@ -57,12 +58,16 @@ static uint32_t run_fast(Decoder *d, const DecodeCode *code, uint32_t last)
 	f.i = d->i;
 	f.c = d->c;
 	f.stop = possible ? d->stop : DECODE_UNKNOWN;
+	// If it takes more than the address to tell, the C counts them.
+	skip = in_place(d, d->stop) ? d->skip : 0u;
+	f.skip = skip;
 	f.watch_low = d->watch_low;
 	f.watch_span = d->watch_span;
 	f.watch_value = d->watch_value;
 	f.watch_raw = d->watch_raw;
 	f.nz = (d->n < 0) ? DECODE_UNKNOWN : ((d->n << 8) | !d->z);
 	result = code->fast(&f);
+	d->skip -= skip - f.skip;
 	cycles = (uint32_t)(f.bus - bus);
 	d->pos += cycles;
 	d->phase ^= cycles & 1u;
@@ -85,8 +90,13 @@ static uint32_t run_fast(Decoder *d, const DecodeCode *code, uint32_t last)
 #if !defined(ORA_HOST_TEST)
 void fast_set_handlers(uint32_t *handlers, Decoder *d, uint32_t base)
 {
+	uint32_t last = d->watch_low + d->watch_span;
+	uint32_t stack_there = (d->watch_low < 0x200u) && (last >= 0x100u);
+
 	for (uint32_t i = 0; i < 256u; i++)
 	{
+		uint32_t stack;
+		uint32_t kinds;
 		uint32_t opcode = d->order[i];
 		const Instruction *in = &d->table[opcode];
 		uint32_t offset = fast_offsets[opcode];
@@ -98,9 +108,15 @@ void fast_set_handlers(uint32_t *handlers, Decoder *d, uint32_t base)
 		// The low bit says it is Thumb code.
 		handlers[256u + i] = (base + offset) | 1u;
 		// Zero page instructions can't touch anything else.
-		if ((decode_access_kinds(in) & d->watch) && ((d->watch_low < 0x100u) || (in->mode > ZPY)))
+		kinds = decode_access_kinds(in, &stack);
+		if ((kinds & d->watch) && ((d->watch_low < 0x100u) || (in->mode > ZPY)))
 		{
 			offset = fast_watch_offsets[in->mode];
+		}
+		else if ((stack & d->watch) && stack_there)
+		{
+			// The C looks at S. INDX is a Mode that always goes to it.
+			offset = fast_watch_offsets[INDX];
 		}
 		handlers[i] = (base + offset) | 1u;
 	}
