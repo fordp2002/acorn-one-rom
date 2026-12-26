@@ -23,7 +23,7 @@ import subprocess
 import sys
 import threading
 
-DECODER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "decode6502")
+DECODER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "6502Decoder", "decode6502")
 
 MACHINES = ["beeb", "master"]
 
@@ -208,7 +208,7 @@ def main():
 		try:
 			process = subprocess.Popen(decoder_command(args), stdin=None if args.words else subprocess.PIPE, stdout=subprocess.PIPE)
 		except OSError as error:
-			sys.exit("Can't run the decoder (build it with ../build.sh, or use --decoder): %s" % error)
+			sys.exit("Can't run the decoder (build it in a checkout of 6502Decoder beside this one, or use --decoder): %s" % error)
 		if not args.words:
 			threading.Thread(target=feed, args=(capture, process.stdin), daemon=True).start()
 		lines = io.TextIOWrapper(process.stdout, encoding="ascii", errors="replace")

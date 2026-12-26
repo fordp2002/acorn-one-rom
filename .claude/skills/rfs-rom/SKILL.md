@@ -11,7 +11,7 @@ Proven on a real Master (MOS 3.50) with a Fire 28 A on 26 December 2026: `*CAT` 
 
 It is meant for small files, so the speed is good enough. Don't build a faster filing system unless asked.
 
-Run everything from `onerom/`.
+Run everything from the top of the repository.
 
 ## 1. Pack
 
@@ -46,7 +46,7 @@ To read results back, have BASIC print them in a loop, record with `onerom_trace
 
 Needed only to keep the files after the One ROM restarts, or for a Model B.
 
-`onerom` is `../../working/one-rom/rust/target/release/onerom`. Check the board revision with `onerom scan --slots`. Don't show or store serial numbers.
+`onerom` is `../working/one-rom/rust/target/release/onerom`. Check the board revision with `onerom scan --slots`. Don't show or store serial numbers.
 
 ```
 onerom firmware build --board fire-28-a --plugin usb --plugin file=plugin/build/trace_plugin.bin \

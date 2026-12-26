@@ -1,0 +1,10 @@
+# Recordings hold what the Master ran, so parts of Acorn's ROMs
+captures/
+*.phi2
+# ROM images and firmware. The project's own built ROMs are already tracked
+*.bin
+*.rom
+*.labels
+build/
+__pycache__/
+.env

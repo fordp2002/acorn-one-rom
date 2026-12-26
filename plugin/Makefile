@@ -9,7 +9,7 @@
 # ONE_ROM is a checkout of https://github.com/piersfinlayson/one-rom. The tests
 # also need EPIO and APIO, checkouts of the versions in its firmware/test.mk.
 
-WORKING ?= ../../../working
+WORKING ?= ../../working
 ONE_ROM ?= $(WORKING)/one-rom
 EPIO ?= $(WORKING)/epio
 APIO ?= $(WORKING)/apio
@@ -86,9 +86,11 @@ $(BUILD)/test_fast.bin: $(BUILD)/test_fast.elf
 
 test: test-fast test-plugin
 
+RECORDINGS := $(wildcard ../captures/master-mos35*.bin)
+
 # PYTHON needs the package unicorn for this one. It is skipped without.
 test-fast: $(BUILD)/test_fast.bin $(BUILD)/decode_file
-	$(PYTHON) test/test_fast.py ../captures/master-mos350-prompt.bin ../captures/master-mos350-loop.bin ../captures/master-mos353-roms.bin
+	$(if $(RECORDINGS),$(PYTHON) test/test_fast.py $(RECORDINGS),@echo "SKIPPED test_fast.py: it needs recordings of a real Master in ../captures")
 
 test-plugin: all $(BUILD)/fake_device $(BUILD)/decode_file
 	python3 test/run_tests.py

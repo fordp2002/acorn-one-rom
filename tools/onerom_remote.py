@@ -46,7 +46,7 @@ from onerom_trace import Link, NoReply, TraceError, find_port, lock
 from vdu_text import VduText
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ONEROM = os.environ.get("ONEROM", os.path.join(HERE, "../../../working/one-rom/rust/target/release/onerom"))
+ONEROM = os.environ.get("ONEROM", os.path.join(HERE, "../../working/one-rom/rust/target/release/onerom"))
 ROM_SIZE = 16384
 MAILBOX, MAILBOX_SIZE = 0x100, 128
 END = 0x180

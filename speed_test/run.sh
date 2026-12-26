@@ -3,12 +3,12 @@
 # Can the decoder's 6502 core keep up with a live 6502 on an RP2350?
 # Usage: ./run.sh [instructions]    default 60000; "all" for the whole boot (minutes)
 # Needs: sudo apt install gcc gcc-arm-linux-gnueabihf qemu-user python3
-# and the decoder, built with ../../build.sh
+# and the decoder, built with build.sh in a checkout of 6502Decoder beside this one
 set -e
 cd "$(dirname "$0")"
-SRC=../../src
-TEST=../../test
-DECODER=../../decode6502
+SRC=../../6502Decoder/src
+TEST=../../6502Decoder/test
+DECODER=../../6502Decoder/decode6502
 COUNT=${1:-60000}
 [ "$COUNT" = all ] && COUNT=1000000000
 ARM=arm-linux-gnueabihf

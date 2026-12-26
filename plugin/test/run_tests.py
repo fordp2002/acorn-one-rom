@@ -7,6 +7,9 @@ Test the plugin and PC tool together, against test/fake_device.c.
 Each case starts a fake One ROM with a real or faulty machine around it, runs
 tools/onerom_trace.py on it, and checks the files and tools/check_capture.py's
 verdict. Cases run at the same time. Build with "make test".
+
+Some need recordings of a real Master in captures/. They hold parts of its MOS, so
+they aren't in the repository, and those cases are skipped without them.
 """
 
 import concurrent.futures
@@ -324,9 +327,15 @@ def vdu(folder, bus):
 
 CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, no_crc, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc, decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, vdu]
 
+NEED_RECORDINGS = [decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts]
+
 
 def main() -> int:
 	failed = 0
+	cases = CASES
+	if not all(os.path.exists(name) for name in (PROMPT, ROMS_BIN, LOOP_BIN)):
+		cases = [case for case in CASES if case not in NEED_RECORDINGS]
+		print("SKIPPED %d cases: they need recordings of a real Master in captures/" % len(NEED_RECORDINGS))
 	with tempfile.TemporaryDirectory() as top:
 		bus = os.path.join(top, "bus.bin")
 		status, text = run(MAKE, "--rom", ROM, "--cycles", "480000", bus)
@@ -340,14 +349,14 @@ def main() -> int:
 			return time.monotonic() - start
 
 		with concurrent.futures.ThreadPoolExecutor(max_workers=max(2, (os.cpu_count() or 2) // 2)) as pool:
-			jobs = {case: pool.submit(one, case) for case in CASES}
+			jobs = {case: pool.submit(one, case) for case in cases}
 			for case, job in jobs.items():
 				try:
 					print("ok    %-18s %4.1f s" % (case.__name__, job.result()))
 				except Exception as e:
 					failed += 1
 					print("FAIL  %s: %s" % (case.__name__, e))
-	print("%d failed" % failed if failed else "All plugin tests passed")
+	print("%d failed" % failed if failed else "All %d plugin tests passed" % len(cases))
 	return 1 if failed else 0
 
 

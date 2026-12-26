@@ -18,7 +18,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const jsbeeb = process.env.JSBEEB ?? path.resolve(here, "../../../jsbeeb");
+const jsbeeb = process.env.JSBEEB ?? path.resolve(here, "../../jsbeeb");
 const { TestMachine } = await import(pathToFileURL(path.join(jsbeeb, "src/test-machine.js")));
 console.log = () => {};
 

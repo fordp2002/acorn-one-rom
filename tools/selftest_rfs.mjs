@@ -14,7 +14,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const siblings = path.resolve(here, "../../..");
+const siblings = path.resolve(here, "../..");
 const jsbeeb = process.env.JSBEEB ?? path.join(siblings, "jsbeeb");
 const mos350 = process.env.MOS350 ?? path.join(siblings, "b-em/roms/os/mos350.rom");
 const { TestMachine } = await import(pathToFileURL(path.join(jsbeeb, "src/test-machine.js")));

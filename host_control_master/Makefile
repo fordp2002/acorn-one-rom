@@ -10,7 +10,7 @@
 # changed: the patch goes on a copy in build/. The test also needs EPIO and APIO,
 # checkouts of the versions in its firmware/test.mk, and Rust.
 
-WORKING ?= ../../../working
+WORKING ?= ../../working
 ONE_ROM ?= $(WORKING)/one-rom
 EPIO ?= $(WORKING)/epio
 APIO ?= $(WORKING)/apio

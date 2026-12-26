@@ -36,7 +36,7 @@
 		{
 			"label": "Decode a capture (decode6502)",
 			"type": "shell",
-			"command": "../decode6502 --byte --machine=beeb --vecrst=78C000 -a -h -i -s --mem=00F \"${input:capture}\" > \"${input:capture}.txt\" && echo Written \"${input:capture}.txt\"",
+			"command": "../6502Decoder/decode6502 --byte --machine=beeb --vecrst=78C000 -a -h -i -s --mem=00F \"${input:capture}\" > \"${input:capture}.txt\" && echo Written \"${input:capture}.txt\"",
 			"problemMatcher": []
 		},
 		{

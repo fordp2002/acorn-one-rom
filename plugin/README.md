@@ -134,6 +134,8 @@ The C alone, from flash, took 55 at the prompt.
 
 ## Differences from the Phase 1 specification
 
+That is an early design document, which isn't published.
+
 - **Sampling.** The specification latches the data just after PHI2 falls, with the input synchronisers bypassed. This samples throughout PHI2 high, with the synchronisers on, and keeps a sample taken 7 to 27 ns before PHI2 is seen to fall. So a late PHI2 does no harm.
 - **PHI2 timings** have their own 64 KB of the buffer, so the reset hold need not wait for them to be sent.
 - **Revisions A and B** are supported, on the SEL pads through level shifting.
