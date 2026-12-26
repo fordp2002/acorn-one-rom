@@ -40,7 +40,7 @@ BITS = [7, 6, 5, 0, 1, 2, 3, 4]		# where D0 to D7 are in a raw byte
 LOOKAHEAD = 12
 DECODE6502 = os.path.join(HERE, "..", "..", "..", "6502Decoder", "decode6502")
 STOPPED = 4			# DECODE_STOP
-FIELDS = "ring table order mask pos a x y s pc n v d i z c phase phase_known opcode operand instruction_pc evidence in_step unsure instructions interrupts checks mismatches unsure_cycles settled stop watch watch_low watch_span watch_value watch_raw".split()
+FIELDS = "ring table order mask pos a x y s pc n v d i z c romsel acccon phase phase_known opcode operand instruction_pc evidence in_step unsure instructions interrupts checks mismatches unsure_cycles settled stop watch watch_low watch_span watch_value watch_raw place bank".split()
 
 
 class Fast:
@@ -57,6 +57,7 @@ class Fast:
 		self.scramble = bytes(order.index(i) for i in range(256))
 		self.d, self.code, self.order, self.handlers = RAM, RAM + 0x200, RAM + 0x300, RAM + 0x400
 		self.watch = (0, 0, 0, -1)
+		self.place = (0, 0)
 		self.uc.mem_write(self.order, order)
 		base = self.symbols["fast_run"]
 		self.base = base
@@ -92,6 +93,7 @@ class Fast:
 		raw = data.translate(self.scramble)
 		self.uc.mem_write(self.d, struct.pack("<%di" % len(FIELDS), RING, self.symbols["decode_table"], self.order, ring - 1, *([0] * (len(FIELDS) - 4))))
 		self.uc.mem_write(self.d + 4 * FIELDS.index("watch"), struct.pack("<IIIi", *self.watch))
+		self.uc.mem_write(self.d + 4 * FIELDS.index("place"), struct.pack("<II", *self.place))
 		self.set_stop(stop)
 		self.call("fast_set_handlers", self.handlers, self.d, self.base)
 		self.call("decode_restart", self.d, 0)
@@ -152,7 +154,7 @@ def compare(name, data, seed, left=None, bursts=MIXED):
 			seen.append(state["a"])
 		want = states.get(state["pos"])
 		if want is not None:
-			got = [state[key] for key in "a x y s n v d i z c".split()]
+			got = [state[key] for key in "a x y s n v d i z c romsel acccon".split()]
 			if got != want:
 				raise AssertionError("%s, cycle %d: %s should be %s" % (name, state["pos"], got, want))
 			compared += 1
@@ -246,6 +248,48 @@ def compare_with_decode6502(name, data):
 	return "ok    %s: %d memory accesses, as in decode6502" % (name, total)
 
 
+def label(address, romsel, acccon):
+	"""decode6502's letter for which memory is at an address. It doesn't allow for the VDU drivers here."""
+	if 0x8000 <= address < 0xC000 and romsel >= 0:
+		return "R" if romsel & 0x80 and address < 0x9000 else "%X" % (romsel & 15)
+	if 0xC000 <= address < 0xE000 and acccon >= 0:
+		return "H" if acccon & 8 else " "
+	if 0x3000 <= address < 0x8000 and acccon >= 0:
+		return "S" if acccon & 4 else " "
+	return None
+
+
+def compare_banks(name, data):
+	"""Which bank each instruction ran in, against decode6502."""
+	states, _, _ = reference(data)
+	words = bytearray(2 * len(data))
+	words[::2] = data
+	command = [DECODE6502, "--machine=master", "-a", "-i", "-r", "-Y", "--mem=600", "--phi2=", "--rnw=", "--sync=", "--rdy=", "--rst="]
+	text = subprocess.run(command, input=bytes(words), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True).stdout.decode("ascii", "replace")
+	seen = collections.Counter()
+	written = set()
+	for line in text.splitlines():
+		for register in ("FE30", "FE34"):
+			if line.startswith("Wr:") and register in line:
+				written.add(register)
+		if line[8:11] != " : " or "INTERRUPT" in line:
+			continue
+		if "?" in line[13:17]:
+			continue
+		place = int(line[:8], 16) - 1
+		address = int(line[13:17], 16)
+		if place not in states or place < 40000 and name.find("roms") < 0 or not written >= {"FE34" if address >= 0xC000 or address < 0x8000 else "FE30"}:
+			continue
+		ours = label(address, *states[place][10:12])
+		if ours is not None:
+			if line[11] != ours:
+				raise AssertionError("%s, cycle %d, &%04X: in %r, should be %r" % (name, place, address, ours, line[11]))
+			seen[ours] += 1
+	if "roms" in name and len(seen) < 4:
+		raise AssertionError("%s: only %s to compare" % (name, dict(seen)))
+	return "ok    %s: the same banks as decode6502 for %s" % (name, dict(seen))
+
+
 def compare_watches(name, data, seed):
 	"""Watching memory: the assembler must stop each time the C does, for single addresses and ranges."""
 	rng = random.Random(seed)
@@ -254,12 +298,24 @@ def compare_watches(name, data, seed):
 		f.flush()
 		tool = os.path.join(BUILD, "decode_file")
 
-		def stops(kinds, first, last, value=-1):
-			text = subprocess.run([tool, "--watch", f.name, str(kinds), "%x" % first, "%x" % last] + (["%x" % value] if value >= 0 else []), capture_output=True, text=True, check=True).stdout
+		def stops(kinds, first, last, value=-1, place=(0, 0)):
+			text = subprocess.run([tool, "--watch", f.name, str(kinds), "%x" % first, "%x" % last] + ["%x" % value if value >= 0 else "-1", str(place[0]), str(place[1])], capture_output=True, text=True, check=True).stdout
 			return [[int(n) for n in line.split()] for line in text.splitlines()]
 
 		used = sorted({stop[5] for kinds in (1, 2) for stop in stops(kinds, 0, 0xFFFF)})
 		total = 0
+		placed = 0
+		for place in [(1, bank) for bank in (2, 9, 12, 15)] + [(n, 0) for n in range(2, 7)]:
+			# Everything in one of the memories that share addresses.
+			first, last = {1: (0x9000, 0xBFFF), 2: (0x8000, 0x8FFF), 3: (0xC000, 0xDFFF), 4: (0xC000, 0xDFFF)}.get(place[0], (0x3000, 0x7FFF))
+			want = [stop[:5] for stop in stops(3, first, last, -1, place)]
+			fast = Fast()
+			fast.watch = (3, first, last - first, -1)
+			fast.place = place
+			got = [[state[key] for key in "pos a x y s".split()] for result, state in fast.run(data, lambda: rng.choice(MIXED)) if result == STOPPED]
+			if got != want:
+				raise AssertionError("%s, place %s: %d stops should be %d" % (name, place, len(got), len(want)))
+			placed += len(want)
 		for kinds in (1, 2, 3):
 			for n in range(8):
 				first = rng.choice(used)
@@ -282,7 +338,7 @@ def compare_watches(name, data, seed):
 					odd = next((i for i, pair in enumerate(zip(got, want)) if pair[0] != pair[1]), min(len(got), len(want)))
 					raise AssertionError("%s, watching %04X to %04X, kinds %d: %s should be %s" % (name, first, last, kinds, got[odd:odd + 2], want[odd:odd + 2]))
 				total += len(want)
-	return "ok    %s: stopped at %d accesses in 24 watches" % (name, total)
+	return "ok    %s: stopped at %d accesses in 24 watches, and %d in one memory of several" % (name, total, placed)
 
 
 def cost(name, data, watch):
@@ -358,7 +414,7 @@ def main():
 		return 0
 	failed = 0
 	with concurrent.futures.ProcessPoolExecutor(max_workers=max(2, (os.cpu_count() or 2) // 2)) as pool:
-		work = [pool.submit(compare, *job) for job in jobs(args)] + [pool.submit(compare_stops, os.path.basename(path), open(path, "rb").read()[:300000], seed) for path in args for seed in (1, 2)] + [pool.submit(compare_watches, os.path.basename(path), open(path, "rb").read()[:200000], seed) for path in args for seed in (1, 2)] + [pool.submit(compare_with_decode6502, os.path.basename(path), open(path, "rb").read()) for path in args if os.path.exists(DECODE6502)] + [pool.submit(compare_invented, range(n, n + 12)) for n in range(1, 73, 12)]
+		work = [pool.submit(compare, *job) for job in jobs(args)] + [pool.submit(compare_stops, os.path.basename(path), open(path, "rb").read()[:300000], seed) for path in args for seed in (1, 2)] + [pool.submit(compare_watches, os.path.basename(path), open(path, "rb").read()[:200000], seed) for path in args for seed in (1, 2)] + [pool.submit(compare_with_decode6502, os.path.basename(path), open(path, "rb").read()) for path in args if os.path.exists(DECODE6502)] + [pool.submit(compare_banks, os.path.basename(path), open(path, "rb").read()) for path in args if os.path.exists(DECODE6502)] + [pool.submit(compare_invented, range(n, n + 12)) for n in range(1, 73, 12)]
 		for job in work:
 			try:
 				print(job.result())

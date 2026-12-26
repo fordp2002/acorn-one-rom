@@ -186,6 +186,8 @@ static INLINE void forget_registers(Decoder *d)
 	d->i = DECODE_UNKNOWN;
 	d->z = DECODE_UNKNOWN;
 	d->c = DECODE_UNKNOWN;
+	d->romsel = DECODE_UNKNOWN;
+	d->acccon = DECODE_UNKNOWN;
 }
 
 static INLINE void forget(Decoder *d)
@@ -736,6 +738,77 @@ static INLINE uint32_t in_range(const Decoder *d, uint32_t address)
 	return (address - d->watch_low) <= d->watch_span;
 }
 
+// Does an instruction at pc find d's place at the addresses it is about? The
+// VDU drivers have an ACCCON bit of their own, for as long as they are there.
+static INLINE uint32_t in_place(const Decoder *d, int32_t pc)
+{
+	uint32_t romsel = (uint32_t)d->romsel;
+	uint32_t acccon = (uint32_t)d->acccon;
+
+	if (d->place == PLACE_ANY)
+	{
+		return 1;
+	}
+	if (((d->place <= PLACE_ANDY) ? d->romsel : d->acccon) < 0)
+	{
+		return 0;
+	}
+	if (d->place == PLACE_BANK)
+	{
+		uint32_t address = (d->watch != 0u) ? d->watch_low : (uint32_t)d->stop;
+		return ((romsel & ROMSEL_BANK) == d->bank) && (((romsel & ROMSEL_ANDY) == 0u) || (address >= 0x9000u));
+	}
+	if (d->place == PLACE_ANDY)
+	{
+		return (romsel & ROMSEL_ANDY) != 0u;
+	}
+	if (d->place <= PLACE_HAZEL)
+	{
+		return ((acccon & ACCCON_Y) != 0u) == (d->place == PLACE_HAZEL);
+	}
+	if (((acccon & ACCCON_Y) == 0u) && ((pc >> 13) == 6))
+	{
+		return ((acccon & ACCCON_E) != 0u) == (d->place == PLACE_SHADOW);
+	}
+	return ((acccon & ACCCON_X) != 0u) == (d->place == PLACE_SHADOW);
+}
+
+uint32_t decode_place_possible(const Decoder *d)
+{
+	return in_place(d, 0) || in_place(d, 0xC000);
+}
+
+// Follow what is paged in. value is the byte in the last cycle.
+static INLINE void follow_paging(Decoder *d, uint32_t op, uint32_t mode, uint32_t value)
+{
+	int32_t address = data_address(d, mode);
+
+	if ((address & 0xFFF8) != 0xFE30)
+	{
+		return;
+	}
+	if (op < OP_ASL)
+	{
+		if ((op == OP_NOP) || ((d->acccon >= 0) && ((uint32_t)d->acccon & ACCCON_TST)))
+		{
+			// It read ROM.
+			return;
+		}
+	}
+	else if (op > OP_STZ)
+	{
+		return;
+	}
+	if (address & 4)
+	{
+		d->acccon = (int32_t)value;
+	}
+	else
+	{
+		d->romsel = (int32_t)value;
+	}
+}
+
 // Is the byte watched for in any cycle that could be the access? The longest
 // instruction has 9 cycles, and the first two are never it.
 static INLINE uint32_t may_have_value(const Decoder *d)
@@ -873,7 +946,7 @@ static INLINE DecodeResult decode_step(Decoder *d)
 		}
 	}
 
-	if (d->in_step && (((pc >= 0) && (pc == d->stop)) || ((d->watch != 0u) && is_watched(d, op, mode) && may_have_value(d))))
+	if (d->in_step && (((pc >= 0) && (pc == d->stop)) || ((d->watch != 0u) && is_watched(d, op, mode) && may_have_value(d))) && in_place(d, pc))
 	{
 		return DECODE_STOP;
 	}
@@ -986,6 +1059,10 @@ static INLINE DecodeResult decode_step(Decoder *d)
 
 	// What it does. Most use the last byte.
 	value = (mode == IMM) ? op1 : bus(d, cycles - 1u);
+	if ((length == 3u) && (address >= 0xFD00u))
+	{
+		follow_paging(d, op, mode, value);
+	}
 	switch (op)
 	{
 		case OP_ADC:

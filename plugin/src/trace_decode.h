@@ -48,6 +48,22 @@ enum Mode
 	JINDX
 };
 
+// Which of the memories that share some addresses.
+enum Place
+{
+	PLACE_ANY,
+	// A sideways ROM or RAM bank, and ANDY, which hides &8000 to &8FFF of it.
+	PLACE_BANK,
+	PLACE_ANDY,
+	// &C000 to &DFFF.
+	PLACE_MOS,
+	PLACE_HAZEL,
+	// &3000 to &7FFF. Shadow RAM is also called LYNNE.
+	PLACE_MAIN,
+	PLACE_SHADOW
+};
+typedef enum Place Place;
+
 typedef struct Instruction Instruction;
 struct Instruction
 {
@@ -81,6 +97,10 @@ struct Decoder
 	int32_t i;
 	int32_t z;
 	int32_t c;
+	// The last bytes in ROMSEL (&FE30) and ACCCON (&FE34), or DECODE_UNKNOWN. It
+	// follows absolute addressing only, as the Master's software uses.
+	int32_t romsel;
+	int32_t acccon;
 	// Which half of the 1 MHz clock the next instruction starts in.
 	uint32_t phase;
 	uint32_t phase_known;
@@ -119,7 +139,19 @@ struct Decoder
 	// copy, as four bytes straight from the bus.
 	int32_t watch_value;
 	uint32_t watch_raw;
+
+	// Where the address to stop at or the addresses watched must be, and the bank
+	// if that is PLACE_BANK. All of them must be addresses that place can have.
+	Place place;
+	uint32_t bank;
 };
+
+#define ROMSEL_BANK			0x0Fu
+#define ROMSEL_ANDY			0x80u
+#define ACCCON_E			0x02u
+#define ACCCON_X			0x04u
+#define ACCCON_Y			0x08u
+#define ACCCON_TST			0x40u
 
 #define WATCH_READ			1u
 #define WATCH_WRITE			2u
@@ -135,7 +167,7 @@ typedef DecodeResult (*DecodeRun)(Decoder *d, uint32_t last, uint32_t count);
 DecodeResult decode_run(Decoder *d, uint32_t last, uint32_t count);
 
 // Room for the copy.
-#define DECODE_CODE_MAX		7168u
+#define DECODE_CODE_MAX		8192u
 
 // What an instruction did that was watched for. A byte it didn't read or write
 // is DECODE_UNKNOWN.
@@ -150,9 +182,12 @@ struct Access
 // The kinds of access an instruction makes.
 uint32_t decode_access_kinds(const Instruction *in);
 
+// Could an instruction, wherever it is, find d's place at its addresses now?
+uint32_t decode_place_possible(const Decoder *d);
+
 // After DECODE_STOP, for the Decoder as it was then, and the cycles the
-// instruction turned out to take: did it do what is watched for? These two run
-// from flash.
+// instruction turned out to take: did it do what is watched for? These three
+// run from flash.
 uint32_t decode_access(const Decoder *d, uint32_t cycles, Access *access);
 
 #endif

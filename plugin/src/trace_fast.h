@@ -71,7 +71,7 @@ struct DecodeCode
 // The most cycles for one call of decode_fast.
 #define FAST_MAX			16384u
 // Room for a copy of fast_run.
-#define FAST_CODE_MAX		13712u
+#define FAST_CODE_MAX		13824u
 
 // Fill in the 512 handlers and watch_raw, for a fast half at base. Call it again whenever what
 // d watches for changes, though not for stopping and starting the same watch.

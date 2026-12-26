@@ -23,9 +23,9 @@
 #include "trace_pio.h"
 
 #define VERSION_MAJOR		0
-#define VERSION_MINOR		7
+#define VERSION_MINOR		8
 #define VERSION_PATCH		0
-#define VERSION_TEXT		"0.7.0"
+#define VERSION_TEXT		"0.8.0"
 
 #define TX_CHANNEL			ORA_LOG_CHANNEL_2
 #define RX_CHANNEL			ORA_LOG_CHANNEL_3
@@ -46,7 +46,7 @@
 #define SWAPPED_EDGES		16u
 
 #define BLOCK_SIZE			1024u
-#define LINE_MAX_LEN		80u
+#define LINE_MAX_LEN		112u
 
 // Live decoding: the ring the bus goes into, how close to full it may get, and
 // how many cycles to decode between looks at anything else.
@@ -118,6 +118,11 @@ struct Trigger
 	uint32_t watch_low;
 	uint32_t watch_span;
 	int32_t value;
+	// Which of the memories there, and what ACCCON holds at the start if the PC
+	// knows.
+	Place where;
+	uint32_t bank;
+	int32_t acccon;
 	uint32_t reached;
 	// The bus position of the instruction at the address.
 	uint32_t pos;
@@ -148,7 +153,7 @@ struct DecodeRam
 	uint8_t code[DECODE_CODE_MAX] __attribute__((aligned(16)));
 	uint8_t fast[FAST_CODE_MAX] __attribute__((aligned(16)));
 };
-#define DECODE_RAM_SIZE		24576u
+#define DECODE_RAM_SIZE		28672u
 _Static_assert(sizeof(DecodeRam) <= DECODE_RAM_SIZE, "DECODE_RAM_SIZE is too small");
 
 struct State
@@ -1246,8 +1251,8 @@ static const char *cmd_get(void)
 
 static void send_decoder(const Decoder *d)
 {
-	static const char *const names[] = { "pc", "a", "x", "y", "s" };
-	const int32_t values[] = { d->pc, d->a, d->x, d->y, d->s };
+	static const char *const names[] = { "pc", "a", "x", "y", "s", "romsel", "acccon" };
+	const int32_t values[] = { d->pc, d->a, d->x, d->y, d->s, d->romsel, d->acccon };
 	const int32_t flags[] = { d->n, d->v, d->d, d->i, d->z, d->c };
 	char text[7];
 
@@ -1264,7 +1269,7 @@ static void send_decoder(const Decoder *d)
 	}
 	text[6] = '\0';
 	send_text("flags", text);
-	for (uint32_t i = 0; i < 5u; i++)
+	for (uint32_t i = 0; i < 7u; i++)
 	{
 		if (values[i] < 0)
 		{
@@ -1323,6 +1328,8 @@ static Decoder *set_up_decoder(uint32_t scrambled, const Trigger *t)
 		d->watch_low = t->watch_low;
 		d->watch_span = t->watch_span;
 		d->watch_value = t->value;
+		d->place = t->where;
+		d->bank = t->bank;
 	}
 	s.decode.run = (DecodeRun)hw_copy_code((uintptr_t)decode_run, base + (uint32_t)offsetof(DecodeRam, code), DECODE_CODE_MAX);
 #if !defined(ORA_HOST_TEST)
@@ -1603,6 +1610,15 @@ static const char *decode_live(uint32_t ms, uint32_t send_wrch, Trigger *t)
 				uint32_t ready = ((int32_t)(from - oldest) >= 0) && (from - oldest >= t->fill);
 				d->stop = ready ? t->pc : DECODE_UNKNOWN;
 				d->watch = ready ? t->watch : 0u;
+				if (d->in_step && (t->acccon >= 0))
+				{
+					// Only the first time it finds its place. After a gap it may be old.
+					if (d->acccon < 0)
+					{
+						d->acccon = t->acccon;
+					}
+					t->acccon = DECODE_UNKNOWN;
+				}
 			}
 			began = hw_clocks();
 			waiting -= DECODE_LOOKAHEAD;
@@ -1711,10 +1727,49 @@ static const char *cmd_decode(void)
 	return decode_live(ms, send != NULL, NULL);
 }
 
+// "in=": a bank from 0 to f, or the name of another of the memories that share
+// addresses. All of the trigger's must be in it.
+static const char *read_place(Trigger *t, uint32_t first, uint32_t last)
+{
+	static const char *const names[] = { "andy", "mos", "hazel", "main", "shadow" };
+	static const uint8_t pages[][2] = { { 0x80, 0xBF }, { 0x80, 0x8F }, { 0xC0, 0xDF }, { 0xC0, 0xDF }, { 0x30, 0x7F }, { 0x30, 0x7F } };
+	const char *in = option("in");
+	uint32_t place = PLACE_ANDY;
+
+	if (in == NULL)
+	{
+		return NULL;
+	}
+	while ((place <= PLACE_SHADOW) && !is_word(in, names[place - PLACE_ANDY]))
+	{
+		place++;
+	}
+	if (place > PLACE_SHADOW)
+	{
+		place = PLACE_BANK;
+		if (!number_option("in", 16, &t->bank) || (t->bank > 15u))
+		{
+			return "in must be a bank, 0 to f, or andy, mos, hazel, main or shadow";
+		}
+		if ((first < 0x9000u) && (last >= 0x9000u))
+		{
+			return "in a bank, 8000 to 8fff and 9000 to bfff must be done separately, because andy can hide the first";
+		}
+	}
+	t->where = (Place)place;
+	if ((first >> 8 < pages[place - PLACE_BANK][0]) || (last >> 8 > pages[place - PLACE_BANK][1]))
+	{
+		return "that memory isn't at those addresses";
+	}
+	return NULL;
+}
+
 // "trigger pc=HEX before=N after=N ms=N": record until N cycles after the
 // program reaches an address, and keep N from before it. Instead of pc=, read=,
 // write= or access=, which is either, looks for an instruction that does that to
-// the address, or one from there to to=, with the byte value= if given. With before= it looks
+// the address, or one from there to to=, with the byte value= if given. in= asks for
+// one of the memories there, and acccon= says what &FE34 holds, which otherwise it
+// learns when the program uses it. With before= it looks
 // for the address only once there are that many. If it isn't reached within ms (0
 // is for ever), or the PC sends something first, keep the last ones instead.
 // The registers sent are those before the instruction there.
@@ -1727,7 +1782,9 @@ static const char *cmd_trigger(void)
 	uint32_t first = 0x10000u;
 	uint32_t last;
 	uint32_t value = 0x100u;
+	uint32_t acccon = 0;
 	uint32_t most;
+	const char *error;
 
 	if (s.setup_error != NULL)
 	{
@@ -1772,6 +1829,16 @@ static const char *cmd_trigger(void)
 	t->value = (option("value") == NULL) ? DECODE_UNKNOWN : (int32_t)value;
 	t->size = (s.buffer_size - HISTORY_OFFSET) & ~3u;
 	t->after = DEFAULT_AFTER;
+	if (!number_option("acccon", 16, &acccon) || (acccon > 0xFFu))
+	{
+		return "acccon must be a byte, 0 to ff";
+	}
+	t->acccon = (option("acccon") == NULL) ? DECODE_UNKNOWN : (int32_t)acccon;
+	error = read_place(t, first, last);
+	if (error != NULL)
+	{
+		return error;
+	}
 	most = t->size - HISTORY_SPARE;
 	if (!number_option("after", 10, &t->after) || (t->after == 0u) || (t->after > most))
 	{

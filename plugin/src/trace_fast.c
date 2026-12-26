@@ -26,6 +26,8 @@ static uint32_t run_fast(Decoder *d, const DecodeCode *code, uint32_t last)
 	uint32_t result;
 	uint32_t cycles;
 	Fast f;
+	// Only the C changes what is paged in, so this lasts until the fast half ends.
+	uint32_t possible = decode_place_possible(d);
 
 	if (length + DECODE_LOOKAHEAD > d->mask - at)
 	{
@@ -44,7 +46,7 @@ static uint32_t run_fast(Decoder *d, const DecodeCode *code, uint32_t last)
 	f.bus = bus;
 	f.last = bus + length;
 	f.order = d->order;
-	f.handlers = (d->watch != 0u) ? code->handlers : code->handlers + 256;
+	f.handlers = (possible && (d->watch != 0u)) ? code->handlers : code->handlers + 256;
 	f.a = d->a;
 	f.x = d->x;
 	f.y = d->y;
@@ -54,7 +56,7 @@ static uint32_t run_fast(Decoder *d, const DecodeCode *code, uint32_t last)
 	f.d = d->d;
 	f.i = d->i;
 	f.c = d->c;
-	f.stop = d->stop;
+	f.stop = possible ? d->stop : DECODE_UNKNOWN;
 	f.watch_low = d->watch_low;
 	f.watch_span = d->watch_span;
 	f.watch_value = d->watch_value;

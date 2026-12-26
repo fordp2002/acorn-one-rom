@@ -251,13 +251,31 @@ def address(text: str) -> int:
 	return value
 
 
+def memory_at(at: int, record: dict) -> str:
+	"""Which of the memories that share an address was there, for an instruction at record's pc."""
+	romsel, acccon, pc = (int(record[key], 16) if record[key] != "unknown" else None for key in ("romsel", "acccon", "pc"))
+	if 0x8000 <= at < 0xC000:
+		if romsel is None:
+			return " in a bank the One ROM doesn't know"
+		return " in ANDY" if romsel & 0x80 and at < 0x9000 else " in bank %X" % (romsel & 15)
+	if acccon is None:
+		return ""
+	if 0xC000 <= at < 0xE000:
+		return " in HAZEL" if acccon & 8 else " in the MOS"
+	if 0x3000 <= at < 0x8000:
+		# The MOS's VDU drivers have a bit of their own.
+		vdu = pc is not None and 0xC000 <= pc < 0xE000 and not acccon & 8
+		return " in shadow RAM" if acccon & (2 if vdu else 4) else " in main RAM"
+	return ""
+
+
 def listing(samples: bytes, place: int, show: int, decoder: str) -> list:
 	"""The instructions before the one at place, that one and a few after it, from decode6502."""
 	# As 16-bit samples, because older versions of --byte get a Master's 1 MHz
 	# cycles wrong.
 	words = bytearray(2 * len(samples))
 	words[::2] = samples
-	command = [decoder, "--machine=master", "-a", "-h", "-i", "-s", "-Y", "--phi2=", "--rnw=", "--sync=", "--rdy=", "--rst="]
+	command = [decoder, "--machine=master", "-a", "-h", "-i", "-r", "-s", "-Y", "--phi2=", "--rnw=", "--sync=", "--rdy=", "--rst="]
 	p = subprocess.run(command, input=bytes(words), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
 	before = collections.deque(maxlen=show)
 	lines = []
@@ -286,6 +304,11 @@ def do_trigger(link: Link, args) -> int:
 		what += " to &%04X" % args.to
 	if args.on != "run":
 		what = {"read": "a read of ", "write": "a write to ", "access": "a read of or write to "}[args.on] + what
+	if args.place is not None:
+		command += " in=" + args.place.lower()
+		what += " in " + ("bank " + args.place.upper() if len(args.place) == 1 else args.place.lower())
+	if args.acccon is not None:
+		command += " acccon=%x" % args.acccon
 	if args.value is not None:
 		command += " value=%x" % args.value
 		what += " with &%02X" % args.value
@@ -317,15 +340,20 @@ def do_trigger(link: Link, args) -> int:
 	reached = record["reached"] == "1"
 	if reached:
 		place = int(record["trigger_sample"])
-		found = "Reached " + what
+		found = "Reached &%04X%s" % (args.address, memory_at(args.address, record))
 		if args.on != "run":
 			did = ["%s &%02X" % (verb, int(record[key], 16)) for key, verb in (("access_read", "read"), ("access_written", "wrote")) if key in record]
-			found = "&%04X: the instruction at &%s %s" % (int(record["access_address"], 16), record["pc"].upper()[4:] if record["pc"] != "unknown" else "????", " and ".join(did))
+			at = int(record["access_address"], 16)
+			found = "&%04X%s: the instruction at &%s %s" % (at, memory_at(at, record), record["pc"].upper()[4:] if record["pc"] != "unknown" else "????", " and ".join(did))
 		print("%s\n%d cycles before it and %d from it on are in %s.bin" % (found, place, len(samples) - place, args.name))
 	else:
 		place = len(samples)
 		print("There was no %s: %s. The last %d cycles are in %s.bin" % (what.split(" ", 1)[1] if args.on != "run" else "instruction at " + what, record["stop_reason"], place, args.name))
 	print("Registers %s: %s" % ("before that instruction" if reached else "at the end", " ".join("%s=%s" % (key.upper(), record[key].upper()[4 if key == "pc" else 6:] if record[key] != "unknown" else "??") for key in ("pc", "a", "x", "y", "s")) + " " + record["flags"]))
+	if not reached and args.place is not None:
+		register = "ROMSEL" if args.address & 0xC000 == 0x8000 else "ACCCON"
+		if record[register.lower()] == "unknown":
+			print("The program hasn't used %s, so the One ROM doesn't know what is in %s" % (register, register) + (": see --acccon" if register == "ACCCON" else ""))
 	if record["gaps"] != "0":
 		print("Warning: the One ROM fell too far behind %s times, and could have missed it then" % record["gaps"])
 	if record["mismatches"] != "0":
@@ -441,6 +469,8 @@ def main() -> int:
 	tri.add_argument("name", help="output files' name, without an extension")
 	tri.add_argument("--on", choices=("run", "read", "write", "access"), default="run", help="what the program must do to the address: access is read or write (default run)")
 	tri.add_argument("--to", type=address, help="with --on, any address up to this one, in hex")
+	tri.add_argument("--in", dest="place", metavar="MEMORY", help="only in this one of the memories that share the address: a sideways bank from 0 to F, andy (&8000 to &8FFF), mos or hazel (&C000 to &DFFF), or main or shadow (&3000 to &7FFF)")
+	tri.add_argument("--acccon", type=address, help="what &FE34 holds now, in hex, if you know. Otherwise --in mos, hazel, main and shadow find nothing until the program uses it")
 	tri.add_argument("--value", type=address, help="with --on, only this byte, in hex")
 	tri.add_argument("--before", type=int, help="record this many cycles before looking for it, and keep them (default: look at once, and keep what there is, up to about 0.18 seconds)")
 	tri.add_argument("--after", type=int, default=1024, help="cycles to record from it on (default 1024)")

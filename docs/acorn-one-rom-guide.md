@@ -32,6 +32,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Record from a reset | Emulated; the RESET lead isn't fitted | `plugin/` |
 | Record what leads up to an address in a running program | Proven on a Master, with one routine that ran once | `tools/onerom_trace.py trigger` |
 | Find what reads or writes an address, or a byte there | Proven on a Master | `tools/onerom_trace.py trigger --on write` |
+| Tell sideways banks, ANDY, HAZEL and shadow RAM apart in a trigger | Proven on a Master | `tools/onerom_trace.py trigger --in 9` |
 | Decode a Master's instructions as they run | Proven, 80 million cycles with none lost or wrong | `tools/onerom_trace.py decode` |
 | Test ROM that diagnoses a broken Model B | Tested on made-up captures only | `rom/trace_test_rom.6502` |
 
@@ -233,6 +234,11 @@ tools/onerom_trace.py trigger FE30 NAME --on write  # ... before it next changes
 - **To catch something rare, record all the time and stop after it.** `trigger` keeps the last 0.2 seconds in a ring and ends when the program reaches an address, which it knows from live decoding. The hardware's own ring can be only 32 KB (16 ms), but copying it to a bigger one costs almost nothing. Ctrl-C keeps the last 0.2 seconds too, which suits a machine that has just gone wrong.
 - **An interrupt can come instead of the instruction at an address.** Its opcode is on the bus, but it doesn't run. Look at the next cycles before saying that it was reached.
 - **Watch memory to find who changes it.** `--on read`, `write` or `access` works from the instructions, so it needs no address leads, and gives the address of the instruction responsible. It doesn't see pushes and pulls. The more it has to look at, the slower it is, so filter in the fast path: a filter by value in the C alone fell behind, at 158 clocks for each cycle, and in the assembler took 18.
+- **Several memories share addresses on a Master,** and the data bus doesn't say which is in use. Follow the writes and reads of &FE30 and &FE34 (`trigger --in` does):
+  - &FE30 bits 0 to 3 are the sideways bank, and bit 7 puts ANDY over &8000 to &8FFF.
+  - &FE34 bit 3 (Y) puts HAZEL at &C000 to &DFFF.
+  - &FE34 bit 2 (X) puts shadow RAM at &3000 to &7FFF. But an instruction at &C000 to &DFFF in the MOS, as the VDU drivers are, goes by bit 1 (E). If HAZEL is there, it goes by X too.
+  - Bit 0 (D) only chooses which of the two the screen shows.
 - `decode6502 -Y` numbers samples from 1, not 0.
 - **It has to find its place** when it starts part way through a program. A guess made then can be wrong, so it must forget what it learnt before it was certain.
 - **1 MHz accesses add cycles on a Master.** Use `--machine=master` and allow for them. In byte mode a `decode6502` from before [this fix](https://github.com/hoglet67/6502Decoder/pull/21), merged on 26 December 2026, reports false failures for a Master.

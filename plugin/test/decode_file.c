@@ -17,7 +17,8 @@
 // (3) an address from FIRST to LAST, with the address and the bytes.
 // With VALUE it has only the places where that byte might be the one, as the
 // decoder stops there, with address 65536 if it wasn't.
-//   decode_file --watch FILE KINDS FIRST LAST [VALUE]
+// PLACE and BANK are numbers for the Decoder.
+//   decode_file --watch FILE KINDS FIRST LAST [VALUE [PLACE BANK]]
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -112,6 +113,14 @@ static int invent(const char *name, uint32_t len, uint32_t seed)
 			at[1] = 0x0E;
 			at[2] = 0x02;
 		}
+		else if ((random_number() & 511u) == 0u)
+		{
+			// ROMSEL or ACCCON: STA, STZ, TSB, TRB, LDA or STA ,X.
+			static const uint8_t opcodes[] = { 0x8D, 0x9C, 0x0C, 0x1C, 0xAD, 0x9D };
+			at[0] = opcodes[random_number() % sizeof(opcodes)];
+			at[1] = (uint8_t)(0x30u + (random_number() & 7u) - ((at[0] == 0x9Du) ? (uint32_t)(d.x & 0x1F) : 0u));
+			at[2] = 0xFE;
+		}
 		result = decode_run(&d, d.pos, 1);
 		// Find a value for the last byte that it accepts.
 		for (uint32_t end = 1; (result == DECODE_MISMATCH) && (end < 11u); end++)
@@ -187,7 +196,7 @@ static int try_starts(uint32_t len, uint32_t step)
 	return 0;
 }
 
-static int find_stops(uint32_t len, int32_t stop, uint32_t watch, uint32_t low, uint32_t span, int32_t value)
+static int find_stops(uint32_t len, int32_t stop, uint32_t watch, uint32_t low, uint32_t span, int32_t value, uint32_t place, uint32_t bank)
 {
 	Decoder d = { 0 };
 
@@ -200,6 +209,8 @@ static int find_stops(uint32_t len, int32_t stop, uint32_t watch, uint32_t low, 
 	d.watch_low = low;
 	d.watch_span = span;
 	d.watch_value = value;
+	d.place = (Place)place;
+	d.bank = bank;
 	decode_restart(&d, 0);
 	while (d.pos + DECODE_LOOKAHEAD <= len)
 	{
@@ -265,7 +276,7 @@ int main(int argc, char **argv)
 		fclose(f);
 		return try_starts(len, (uint32_t)atoi(argv[3]));
 	}
-	if (((argc == 4) && (strcmp(argv[1], "--stop") == 0)) || (((argc == 6) || (argc == 7)) && (strcmp(argv[1], "--watch") == 0)))
+	if (((argc == 4) && (strcmp(argv[1], "--stop") == 0)) || ((argc >= 6) && (argc <= 9) && (strcmp(argv[1], "--watch") == 0)))
 	{
 		f = fopen(argv[2], "rb");
 		if (f == NULL)
@@ -277,10 +288,10 @@ int main(int argc, char **argv)
 		fclose(f);
 		if (argc == 4)
 		{
-			return find_stops(len, (int32_t)strtol(argv[3], NULL, 16), 0, 0, 0, DECODE_UNKNOWN);
+			return find_stops(len, (int32_t)strtol(argv[3], NULL, 16), 0, 0, 0, DECODE_UNKNOWN, PLACE_ANY, 0);
 		}
 		low = (uint32_t)strtol(argv[4], NULL, 16);
-		return find_stops(len, DECODE_UNKNOWN, (uint32_t)atoi(argv[3]), low, (uint32_t)strtol(argv[5], NULL, 16) - low, (argc == 7) ? (int32_t)strtol(argv[6], NULL, 16) : DECODE_UNKNOWN);
+		return find_stops(len, DECODE_UNKNOWN, (uint32_t)atoi(argv[3]), low, (uint32_t)strtol(argv[5], NULL, 16) - low, (argc >= 7) ? (int32_t)strtol(argv[6], NULL, 16) : DECODE_UNKNOWN, (argc == 9) ? (uint32_t)atoi(argv[7]) : PLACE_ANY, (argc == 9) ? (uint32_t)atoi(argv[8]) : 0u);
 	}
 	for (int i = 2; i < argc; i++)
 	{
@@ -341,6 +352,8 @@ int main(int argc, char **argv)
 		show("I", d.i, 1);
 		show("Z", d.z, 1);
 		show("C", d.c, 1);
+		show("RS", d.romsel, 2);
+		show("AC", d.acccon, 2);
 		printf("\n");
 	}
 	fprintf(stderr, "cycles=%u instructions=%u interrupts=%u checks=%u mismatches=%u unsure_cycles=%u\n", len - start, d.instructions, d.interrupts, d.checks, d.mismatches, d.unsure_cycles);
