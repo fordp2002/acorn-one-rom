@@ -6,7 +6,7 @@ This folder adds a 6502 bus trace recorder for [One ROM](https://github.com/pier
 
 Licensed under the GNU GPL v3, as the rest of this repository (see `../LICENSE.txt`).
 
-**Status:** the One ROM plugin is not written yet. This folder holds the first test ROM, for the BBC Model B, and the PC checker for its captures, both tested only against synthetic captures so far. It also holds a tool that shows the VDU output in a capture, tested on real Master 128 and Model B captures. See `HANDOVER.md` for what comes next.
+**Status:** the One ROM plugin has a first version, in `plugin/`, tested only in emulation. This folder also holds the first test ROM, for the BBC Model B, and the PC checker for its captures, both tested only against synthetic captures so far. It also holds a tool that shows the VDU output in a capture, tested on real Master 128 and Model B captures. See `HANDOVER.md` for what comes next.
 
 ## First test ROM (BBC Model B)
 
@@ -39,9 +39,41 @@ No further tests are added until these are proven on hardware.
 | `tools/vdu_text.py` | Shows the text a machine sent to its VDU |
 | `tools/selftest_vdu.sh` | Tests `vdu_text.py` against hoglet67's real reset captures |
 | `speed_test/run.sh` | Estimates whether the decoder could keep up with a live 6502 on an RP2350 |
+| `plugin/` | The One ROM plugin, its wiring and its tests |
+| `tools/onerom_trace.py` | Runs the plugin from the PC and saves captures |
+| `rom/rfs_header.6502` | Service code for a ROM Filing System ROM |
+| `rom/rfs_demo.rom` | Demo ROM with five files in it |
+| `tools/rfs_rom.py` | Packs files into a ROM Filing System ROM |
+| `tools/make_rfs_demo.py` | Makes the demo ROM |
+| `tools/check_loop.py` | Checks a capture of the demo ROM's `LOOP` program |
+| `tools/selftest_rfs.mjs` | Runs the demo ROM on emulated machines |
+| `captures/` | Recordings from a real Master with MOS 3.50: at the BASIC prompt, and running `LOOP` |
 | `docs/` | Design documents |
 | `HANDOVER.md` | Where the project stands and what comes next |
-| `build.sh` | Builds the ROM |
+| `build.sh` | Builds the ROMs |
+
+## Files in a ROM (ROM Filing System)
+
+`tools/rfs_rom.py` packs files into a 16 KB sideways ROM. It needs no plugin and no leads. Run `./build.sh` once first.
+
+```
+tools/rfs_rom.py OUT.rom FILE[,NAME[,LOAD[,EXEC]]] ...
+```
+
+Names are 1 to 10 characters, addresses are hex. The largest single file is about 16,000 bytes; files that don't fit are refused.
+
+With `rom/rfs_demo.rom` in a sideways ROM socket (not the OS socket), type:
+
+| Command | Expect |
+| --- | --- |
+| `*ROM` | Selects the ROM Filing System |
+| `*CAT` | `*ONEROM*`, `HELLO`, `SPEED`, `BIG`, `KEYS`, `LOOP` |
+| `CHAIN "HELLO"` | `Hello from a One ROM` |
+| `CHAIN "SPEED"` | Times loading 8 KB and checks it: about 1,300 bytes/s, `0 errors` |
+| `*RUN LOOP` | Nothing: it runs until Ctrl-Break, for `plugin/README.md`'s test without RESET |
+| `*EXEC KEYS` | Types a `PRINT` line; shows `Typed by *EXEC` and `42` |
+
+`node tools/selftest_rfs.mjs` checks all this in jsbeeb on a Model B (OS 1.20) and a Master (MOS 3.20 and 3.50). On a real Master with MOS 3.50, with the ROM in a Fire 28 A, `*CAT` lists the files and `SPEED` loads 8 KB in 5.67 s (1,444 bytes/s) with 0 errors.
 
 ## How the ROM keeps the trace predictable
 
@@ -92,7 +124,7 @@ Tests 1 and 2 read two more files next to the capture, if present:
 
 A test whose file or keys are missing reports NOT RUN, and the others still run. If RESET would not go low or never returned high, tests 3–5 are not run, since the capture is not from a reset. A failed Test 2 marks tests 3–5 as unreliable, since every sample depends on PHI2. Exit status is 0 for pass, 1 for a failed test and 2 if the capture can't be checked.
 
-Until the One ROM plugin exists, a logic analyser can prove the ROM: sample D0–D7 on each PHI2 falling edge from RESET going high, and save the bytes.
+Without a One ROM, a logic analyser can prove the ROM: sample D0–D7 on each PHI2 falling edge from RESET going high, and save the bytes.
 
 To see the trace itself:
 
