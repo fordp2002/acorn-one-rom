@@ -147,7 +147,7 @@ The plugin uses the USB plugin's second serial port, named "One ROM Trace". Comm
 | Command | Does |
 | --- | --- |
 | `status` | Versions, claims, buffer size and pin levels |
-| `capture hold=100 reset=x1 phi2=x2 bytes=N phi2cycles=N rom=staged` | Runs a capture. Every option may be left out. `reset=none` records without a reset. The pads are `sel_b` and `sel_a` on revisions A and B |
+| `capture hold=100 reset=x1 phi2=x2 bytes=N phi2cycles=N rom=staged crc=no` | Runs a capture. `crc=no` leaves out the served ROM's checksum, which takes about 0.2 s. Every option may be left out. `reset=none` records without a reset. The pads are `sel_b` and `sel_a` on revisions A and B |
 | `get what=samples first=N count=N` | Sends 1,024-byte blocks of the last capture. `what=phi2` sends the PHI2 timings |
 | `load size=N crc=HEX` | Takes a ROM image for the next capture: replies `load = ready`, then reads N bytes |
 | `decode ms=N send=vdu` | Decodes live for N ms, or for ever if N is 0, until any byte arrives. Then sends its counts. `send=vdu` sends the VDU bytes as well |

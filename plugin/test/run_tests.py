@@ -134,6 +134,24 @@ def free_run(folder, bus):
 	expect(status == 1 and "D4" in text, "a stuck data line was not found", text)
 
 
+def no_crc(folder, bus):
+	"""A quick look leaves out the ROM's checksum and nothing else."""
+	from onerom_trace import Link, TraceError
+	with Device(bus, "--board", "a", "--free-run", "yes", "--phi2-lag", "2", "--hold", "1") as device:
+		link = Link(device.port, 5.0)
+		command = "capture reset=none hold=10 bytes=4096 phi2cycles=1"
+		full = link.command(command, extra=1.0)
+		quick = link.command(command + " crc=no", extra=1.0)
+		expect(full.pop("rom_crc32", None) is not None, "no checksum without crc=no", full)
+		expect(quick["samples"] == "4096" and set(quick) == set(full), "the records differ", (full, quick))
+		expect(len(link.fetch("samples", 4096)) == 4096, "no samples")
+		try:
+			link.command(command + " crc=yes", extra=1.0)
+			expect(False, "crc=yes accepted")
+		except TraceError:
+			pass
+
+
 def full_buffer(folder, bus):
 	name = os.path.join(folder, "cap")
 	with Device(bus) as device:
@@ -304,7 +322,7 @@ def vdu(folder, bus):
 		expect(p.returncode == 0 and b"VDU bytes" in err, "stopping with Ctrl-C", err.decode())
 
 
-CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc, decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, vdu]
+CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, no_crc, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc, decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, vdu]
 
 
 def main() -> int:

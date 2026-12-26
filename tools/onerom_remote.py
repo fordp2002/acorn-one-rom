@@ -100,7 +100,7 @@ def open_trace():
 	lock(port)
 	try:
 		link = Link(port, 5.0)
-		record = link.command("capture reset=none hold=10 bytes=64 phi2cycles=1", extra=1.0)
+		record = link.command("capture reset=none hold=10 bytes=64 phi2cycles=1 crc=no", extra=1.0)
 		return link if int(record["samples"]) else None
 	except (NoReply, TraceError):
 		return None
@@ -121,7 +121,7 @@ def look(link) -> bytes:
 	"""What is on the bus now. Polls are 10 ms apart, which is 20,000 cycles, but
 	one may be late: look for longer before deciding there are none."""
 	for cycles in (24000, 60000):
-		record = link.command("capture reset=none hold=10 bytes=%d phi2cycles=1" % cycles, extra=1.0)
+		record = link.command("capture reset=none hold=10 bytes=%d phi2cycles=1 crc=no" % cycles, extra=1.0)
 		bus = link.fetch("samples", int(record["samples"]))
 		if find_taken(bus) is not None:
 			break

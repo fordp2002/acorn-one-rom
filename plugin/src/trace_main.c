@@ -25,7 +25,7 @@
 #define VERSION_MAJOR		0
 #define VERSION_MINOR		5
 #define VERSION_PATCH		0
-#define VERSION_TEXT		"0.5.0"
+#define VERSION_TEXT		"0.5.1"
 
 #define TX_CHANNEL			ORA_LOG_CHANNEL_2
 #define RX_CHANNEL			ORA_LOG_CHANNEL_3
@@ -806,6 +806,7 @@ struct Capture
 	uint8_t reset;
 	uint8_t phi2;
 	uint8_t use_staged;
+	uint8_t skip_crc;
 	uint8_t level_before;
 	uint8_t level_asserted;
 	uint8_t exited;
@@ -816,6 +817,7 @@ static const char *read_capture_options(Capture *c)
 	const char *reset = option("reset");
 	const char *phi2 = option("phi2");
 	const char *rom = option("rom");
+	const char *crc = option("crc");
 	uint32_t reset_pad = 0;
 	uint32_t free_run = 0;
 	uint32_t phi2_pad;
@@ -869,6 +871,11 @@ static const char *read_capture_options(Capture *c)
 		bytes = s.buffer_size - c->phi2_words * 4u;
 	}
 	c->sample_words = bytes / 4u;
+	if ((crc != NULL) && !is_word(crc, "no"))
+	{
+		return "crc can only be no";
+	}
+	c->skip_crc = (crc != NULL);
 	c->use_staged = 0;
 	if (rom != NULL)
 	{
@@ -1078,6 +1085,11 @@ static void send_record(const Capture *c)
 	send_uint("samples", s.samples_bytes);
 	send_uint("phi2_bytes", s.phi2_bytes);
 	send_text("stop_reason", c->stop_reason);
+	// Reading the whole ROM takes longer than a short capture.
+	if (c->skip_crc)
+	{
+		return;
+	}
 	(void)s.api.active_slot(&slot);
 	send_hex("rom_crc32", (c->use_staged && !c->level_asserted) ? s.staged_crc : slot_crc(slot));
 }
