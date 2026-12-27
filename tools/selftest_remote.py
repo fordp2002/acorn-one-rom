@@ -112,7 +112,7 @@ def main() -> int:
 
 	# The pattern the tool looks for is what the ROM has.
 	check("the poll in the ROM", NEW[:0x100].count(b"\xBD\xF0\x0D\x29\x7F\xA8\xCC\x80\x81") == 1)
-	check("where the files start", NEW[tool.files_at(7)] == ord("*") and NEW[tool.files_at(7) - 1] != ord("*"))
+	check("where the files start", NEW[tool.files_at(9)] == ord("*") and NEW[tool.files_at(9) - 1] != ord("*") and (tool.files_at(6), tool.files_at(8)) == (0x400, 0x500))
 
 	check("the ROM without remote control", b"\xF0\x0D" not in PLAIN[:0x100].replace(b"\x9D\xF0\x0D", b"") and PLAIN[0x200] == ord("*"))
 
@@ -200,7 +200,26 @@ def main() -> int:
 		check("if it doesn't, the ROM stays", got[0] == 1 and "not replaced" in got[1] and master.rom[0x200:] == NEW[0x200:], got)
 		master = Master()
 		got = attempt(master, "files", other)
-		check("files alone leave it on", got[0] == 0 and master.on and not master.typed and master.rom[0x500:] == OTHER[0x500:], got)
+		check("files alone leave it on", got[0] == 0 and master.on and not master.typed and master.rom[0x600:] == OTHER[0x600:], got)
+		for what, master, args, status, keys in (
+			("press", Master(), ["press", "ctrl-a", "CTRL-Z", "a", "-", "f1", "shift-f1", "ctrl-f9", "left", "shift-copy", "return"], 0, bytes((1, 26, 97, 45, 0x81, 0x91, 0xA9, 0x8C, 0x9B, 13))),
+			("press when busy", Master(asleep=True), ["press", "ctrl-a"], 1, b""),
+			("press anyway when busy", Master(asleep=True), ["press", "--anyway", "ctrl-a"], 0, b"\1"),
+			("press with an older ROM", Master(older(NEW)), ["press", "ctrl-a"], 0, b"\1"),
+			("press no such key", Master(), ["press", "a", "ctrl-@"], 1, b""),
+			("press Shift with a letter", Master(), ["press", "shift-a"], 1, b""),
+			("hold both", Master(), ["hold", "ctrl", "shift"], 0, b"\xF6\xFC"),
+			("hold when busy", Master(asleep=True), ["hold", "ctrl"], 0, b"\xF6"),
+			("hold with an older ROM", Master(older(NEW)), ["hold", "ctrl"], 1, b""),
+			("hold when off", Master(on=False), ["hold", "ctrl"], 1, b""),
+			("release", Master(), ["release"], 0, b"\xF7\xFB"),
+			("release with an older ROM", Master(older(NEW)), ["release"], 0, b"\xFB"),
+			("prompt lets go first", Master(), ["prompt"], 0, b"\xF7\xFB\x1B"),
+			("run lets go of Ctrl", Master(), ["run", "A"], 0, b"\xF7\xFB\xFCA\xFB"),
+		):
+			got = attempt(master, *args)
+			master.poll()
+			check(what, got[0] == status and master.typed == keys, (got, master.typed))
 		for what, master, status in (("power-on", Master(), 0), ("power-on when off", Master(on=False), 1), ("power-on with an older ROM", Master(older(NEW)), 0)):
 			got = attempt(master, "power-on")
 			check(what, got[0] == status and (master.on or OFF_TEXT in got[1]), got)

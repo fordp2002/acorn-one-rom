@@ -20,19 +20,24 @@
 \ The PC writes into the mailbox below, in the One ROM's copy of this ROM. The MOS polls
 \ this ROM 100 times a second, and each time it takes one byte from the mailbox:
 \   0        ignored
+\   &F6      hold Ctrl down
+\   &F7      let go of Ctrl
 \   &F9      copy a page to memory from where the files are, which the PC has
 \            borrowed. The nth place in the mailbox after page_place is for the
 \            nth page, so a row of these copies one page at each poll
 \   &F8      the same, but compare the page. It is only taken if they are the same
 \   &FA      write write_count bytes from write_data to memory, once
 \   &FB      let go of Shift
-\   &FC      hold Shift down, as the MOS sees it when it stops at a full page
+\   &FC      hold Shift down
 \   &FD      park: wait in RAM until this ROM has gone and come back, then reset.
 \            For programming the One ROM, when the MOS would run what isn't there
 \   &FE      reset, as Break does
 \   &FF      reset, as at power-on
 \   others   typed on the keyboard; 27 acts as Escape
 \ Until the keyboard buffer has room, the byte stays in the mailbox.
+\ Shift and Ctrl are held as far as the MOS can tell: at a full page, in OSBYTE 118, 121
+\ and 129, and so for INKEY(-1) and INKEY(-2). With both held the MOS stops printing. A
+\ program that reads the keyboard's own hardware doesn't see them.
 \ While peek_count isn't 0, each poll also reads that many bytes of memory from
 \ peek_address, so that the PC can see them on the bus.
 \ OS 1.20 has no such polling, so on a Model B only the files work.
@@ -56,13 +61,20 @@ KEYV		= &0228
 KEYV_EXTENDED	= &FF3C			\ where KEYV points when a ROM has it
 KEYV_ROM	= &0DDB				\ address and ROM number for that
 OLD_KEYV	= &0DED				\ the same for IND3V, which nothing uses
+HELD		= &0DEF				\ and the last byte of that, while KEYV_ROM is ours: the keys held
+HELD_SHIFT	= &40				\ as the MOS has them
+HELD_CTRL	= &80
+KEY_SHIFT	= &80				\ what the MOS asks for to test one key
+KEY_CTRL	= &81
 STACK_TOP	= &0200
 OSASCI	= &FFE3
 OSBYTE	= &FFF4
 OS_MASTER	= 3				\ from OSBYTE 0, and later machines are higher
 
 MAILBOX_SIZE	= 128			\ a power of 2
-KEYS_FIRST		= &F8			\ this and above aren't typed
+KEYS_FIRST		= &F6			\ this and above aren't typed
+KEYS_CTRL_DOWN	= &F6
+KEYS_CTRL_UP	= &F7
 KEYS_CHECK		= &F8
 KEYS_PAGE		= &F9
 KEYS_WRITE		= &FA
@@ -205,8 +217,12 @@ IF REMOTE
 	BEQ jump_park
 	CMP #KEYS_WRITE
 	BEQ jump_write
-	BCC jump_page
-	JSR shift
+	BCS jump_hold
+	CMP #KEYS_CHECK
+	BCS jump_page
+
+.jump_hold
+	JSR hold
 	JMP taken
 
 .jump_page
@@ -243,7 +259,7 @@ SKIPTO &8100
 .mailbox_end				\ place after the last byte the PC has put in
 	EQUB 0
 .signature
-	EQUS "ONEROM REMOTE 8"
+	EQUS "ONEROM REMOTE 9"
 
 .peek_count					\ write this last
 	EQUB 0
@@ -402,56 +418,6 @@ ASSERT HI(peek_byte) = HI(P%)
 	TXA
 	RTS
 
-\ A = KEYS_SHIFT_DOWN or KEYS_SHIFT_UP. Interrupts are off.
-.shift
-	LDX KEYV
-	LDY KEYV + 1
-	CPX #LO(KEYV_EXTENDED)
-	BNE not_held
-	CPY #HI(KEYV_EXTENDED)
-	BNE not_held
-	CMP #KEYS_SHIFT_UP
-	BNE shift_done			\ down already
-	LDA KEYV_ROM + 2
-	CMP THISROM
-	BNE shift_done			\ another ROM has it
-	LDA OLD_KEYV
-	STA KEYV
-	LDA OLD_KEYV + 1
-	STA KEYV + 1
-
-.shift_done
-	RTS
-
-.not_held
-	CMP #KEYS_SHIFT_UP
-	BEQ shift_done
-	STX OLD_KEYV
-	STY OLD_KEYV + 1
-	LDA #LO(keyv)
-	STA KEYV_ROM
-	LDA #HI(keyv)
-	STA KEYV_ROM + 1
-	LDA THISROM
-	STA KEYV_ROM + 2
-	LDA #LO(KEYV_EXTENDED)
-	STA KEYV
-	LDA #HI(KEYV_EXTENDED)
-	STA KEYV + 1
-	RTS
-
-\ C and V say what the MOS wants: both clear is "are Shift and Ctrl down?" The
-\ Master's MOS takes the answer from A: bit 6 is Shift, bit 7 is Ctrl.
-.keyv
-	BCS old_keyv
-	BVS old_keyv
-	JSR old_keyv
-	ORA #&40
-	RTS
-
-.old_keyv
-	JMP (OLD_KEYV)
-
 \ Nothing comes back from this, so it can have the whole stack.
 .park
 	SEI
@@ -513,6 +479,104 @@ SKIPTO &8300
 
 .write_data
 	SKIP 256
+
+\ A = one of the four KEYS_ codes for Shift and Ctrl. Those that let go are odd.
+\ Interrupts are off.
+.hold
+	LDX #HELD_SHIFT
+	CMP #KEYS_SHIFT_UP
+	BCS hold_keys
+	LDX #HELD_CTRL
+
+.hold_keys					\ X = which keys
+	TAY
+	LDA KEYV
+	CMP #LO(KEYV_EXTENDED)
+	BNE none_held
+	LDA KEYV + 1
+	CMP #HI(KEYV_EXTENDED)
+	BNE none_held
+	LDA KEYV_ROM + 2
+	CMP THISROM
+	BNE hold_done			\ another ROM has it
+	TYA
+	LSR A
+	TXA
+	BCS let_go
+	ORA HELD
+	STA HELD
+
+.hold_done
+	RTS
+
+.let_go
+	EOR #&FF
+	AND HELD
+	STA HELD
+	BNE hold_done
+	LDA OLD_KEYV
+	STA KEYV
+	LDA OLD_KEYV + 1
+	STA KEYV + 1
+	RTS
+
+.none_held
+	TYA
+	LSR A
+	BCS hold_done
+	STX HELD
+	LDA KEYV
+	STA OLD_KEYV
+	LDA KEYV + 1
+	STA OLD_KEYV + 1
+	LDA #LO(keyv)
+	STA KEYV_ROM
+	LDA #HI(keyv)
+	STA KEYV_ROM + 1
+	LDA THISROM
+	STA KEYV_ROM + 2
+	LDA #LO(KEYV_EXTENDED)
+	STA KEYV
+	LDA #HI(KEYV_EXTENDED)
+	STA KEYV + 1
+	RTS
+
+\ C and V say what the MOS wants. Both clear is "are Shift and Ctrl down?", and the
+\ Master's MOS takes the answer from A. Only C set is "is key X down?", or a search of
+\ the other keys. The answer is X again, or without its top bit if the key is up.
+.keyv
+	BVS old_keyv
+	BCS one_key
+	JSR old_keyv
+	ORA HELD
+	BPL no_ctrl
+	LDX #KEY_CTRL			\ as when it is really down. OSBYTE 118 returns this
+
+.no_ctrl
+	RTS
+
+.one_key
+	PHA
+	LDA #HELD_SHIFT
+	CPX #KEY_SHIFT
+	BEQ is_held
+	CPX #KEY_CTRL
+	BNE not_this
+	LDA #HELD_CTRL
+
+.is_held
+	AND HELD
+	BEQ not_this
+	PLA
+	TXA
+	RTS
+
+.not_this
+	PLA
+	SEC						\ as it was
+
+.old_keyv
+	JMP (OLD_KEYV)
 
 .other_service
 	CMP #SERVICE_COMMAND
@@ -612,7 +676,8 @@ SKIPTO &8300
 	PHP
 	SEI
 	LDA #KEYS_SHIFT_UP
-	JSR shift
+	LDX #HELD_SHIFT + HELD_CTRL
+	JSR hold_keys
 	LDX THISROM
 	LDA #0
 	STA TAKEN, X
@@ -642,12 +707,12 @@ SKIPTO &8300
 .off_text
 	EQUS "Remote control is off", 13
 
-ASSERT P% <= &8500
-SKIPTO &8500
+ASSERT P% <= &8600
+SKIPTO &8600
 
 .files
 
-ASSERT files = &8500		\ onerom_remote.py and selftest_rfs.mjs know this
+ASSERT files = &8600		\ onerom_remote.py and selftest_rfs.mjs know this
 
 ELSE
 \ Say that remote control is off, in case the PC later puts in the ROM that has it.

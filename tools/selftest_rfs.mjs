@@ -4,9 +4,9 @@
 // Runs the RFS demo ROMs, with and without remote control, on emulated machines:
 // types the commands and checks what the machine prints and loads.
 //
-//   node tools/selftest_rfs.mjs [b|mos320|mos350|b-remote|mos320-remote|mos350-remote] ...
+//   node tools/selftest_rfs.mjs [b|mos320|mos350|b-remote|mos320-remote|mos350-remote|mos320-keys|mos350-keys] ...
 //
-// With no names it does all of them.
+// The last two are Shift, Ctrl and other keys. With no names it does all of them.
 //
 // JSBEEB is a checkout of jsbeeb with its packages installed. MOS350 is a
 // 128 KB Master MOS 3.50 image in b-em's layout.
@@ -25,8 +25,8 @@ console.log = () => {};
 const plainRom = fs.readFileSync(path.join(here, "../rom/rfs_demo.rom"));
 const remoteRom = fs.readFileSync(path.join(here, "../rom/rfs_demo_remote.rom"));
 const BANK = 0x4000;
-const FILES = 0x500;
-const PAGES = 59;
+const FILES = 0x600;
+const PAGES = 58;
 const machines = {
 	b: { model: "B-DFS1.2", bank: 3 },
 	mos320: { model: "Master", bank: 8 },		// bank 8 is IC27
@@ -44,9 +44,10 @@ function peekLoop(rom, base) {
 }
 
 async function test(name) {
-	const withRemote = name.endsWith("-remote");
+	const keysOnly = name.endsWith("-keys");
+	const withRemote = keysOnly || name.endsWith("-remote");
 	const rom = withRemote ? remoteRom : plainRom;
-	const { model, bank, os } = machines[name.replace("-remote", "")];
+	const { model, bank, os } = machines[name.replace(/-(remote|keys)$/, "")];
 	const m = new TestMachine(model);
 	await m.initialise();
 	const cpu = m.processor;
@@ -75,18 +76,22 @@ async function test(name) {
 		return got;
 	}
 
-	await command("*ROM", 1, [">"]);
-	const cat = await command("*CAT", 25, ["ONEROM", "HELLO", "SPEED", "BIG", "KEYS", "LOOP"]);
-	if (/error|\?/i.test(cat)) {
-		throw new Error(`*CAT reported a fault: ${cat}`);
+	let speed = "";
+	if (!keysOnly) {
+		await command("*ROM", 1, [">"]);
+		const cat = await command("*CAT", 25, ["ONEROM", "HELLO", "SPEED", "BIG", "KEYS", "LOOP"]);
+		if (/error|\?/i.test(cat)) {
+			throw new Error(`*CAT reported a fault: ${cat}`);
+		}
+		await command('CHAIN "HELLO"', 5, ["Hello from a One ROM"]);
+		const said = await command('CHAIN "SPEED"', 45, ["bytes/s"]);
+		const result = said.match(/8192 bytes in (\d+) cs, (\d+) bytes\/s, (\d+) errors/);
+		if (!result || result[3] !== "0") {
+			throw new Error(`SPEED: ${said}`);
+		}
+		speed = `${result[2]} bytes/s`;
+		await command("*EXEC KEYS", 15, ["Typed by *EXEC", "42"]);
 	}
-	await command('CHAIN "HELLO"', 5, ["Hello from a One ROM"]);
-	const speed = await command('CHAIN "SPEED"', 45, ["bytes/s"]);
-	const result = speed.match(/8192 bytes in (\d+) cs, (\d+) bytes\/s, (\d+) errors/);
-	if (!result || result[3] !== "0") {
-		throw new Error(`SPEED: ${speed}`);
-	}
-	await command("*EXEC KEYS", 15, ["Typed by *EXEC", "42"]);
 	// Remote control, through the mailbox tools/onerom_remote.py writes to.
 	if (model === "Master" && withRemote) {
 		const base = cpu.romOffset + bank * BANK;
@@ -162,6 +167,99 @@ async function test(name) {
 		};
 		const ON = "Remote control is on";
 		const OFF = "Remote control is off";
+		const SHIFT_UP = 0xfb;
+		const SHIFT_DOWN = 0xfc;
+		const word = (at) => m.readbyte(at) | (m.readbyte(at + 1) << 8);
+		const keyv = word(0x228);
+		if (keysOnly) {
+			// Shift and Ctrl together or apart: the MOS and programs must see what they do
+			// with the real keys, whichever of the two is held which way.
+			const CTRL_DOWN = 0xf6;
+			const CTRL_UP = 0xf7;
+			const real = { [SHIFT_DOWN]: "ShiftLeft", [CTRL_DOWN]: "ControlLeft" };
+			await command("MODE7", 1, [">"]);
+			// Look for a second, keep what was seen, and print it after the keys are let go
+			await command("10T%=TIME:REPEATUNTILTIME>T%+50", 1, [">"]);
+			await command("20J%=INKEY-1:B%=INKEY-2:C%=INKEY-3:D%=INKEY-99:A%=118:E%=USR&FFF4", 1, [">"]);
+			await command("30A%=121:X%=0:F%=USR&FFF4 AND&FFFF:X%=128:G%=USR&FFF4 AND&FFFF:X%=129:H%=USR&FFF4 AND&FFFF", 1, [">"]);
+			await command("40A%=122:I%=USR&FFF4 AND&FFFF", 1, [">"]);
+			await command("50T%=TIME:REPEATUNTILTIME>T%+100", 1, [">"]);
+			await command('60P."#";J%;" ";B%;" ";C%;" ";D%;" ";~E%;" ";~F%;" ";~G%;" ";~H%;" ";~I%;"#"', 1, [">"]);
+			const seen = async (down, up) => {
+				await m.type("RUN");
+				down();
+				await m.runFor(2_400_000);
+				up();
+				await m.runFor(1_600_000);
+				const text = m.drainText();
+				const got = text.match(/#(-?\d[^"#]*)#/);
+				if (!got) {
+					throw new Error(`Shift and Ctrl: the test program didn't finish: ${JSON.stringify(text)}`);
+				}
+				return got[1];
+			};
+			const views = new Set();
+			for (const keys of [[], [SHIFT_DOWN], [CTRL_DOWN], [SHIFT_DOWN, CTRL_DOWN], [CTRL_DOWN, SHIFT_DOWN]]) {
+				const want = await seen(() => keys.forEach((key) => m.keyDown(real[key])), () => keys.forEach((key) => m.keyUp(real[key])));
+				const got = await seen(() => post(keys), () => post([SHIFT_UP, CTRL_UP]));
+				if (got !== want) {
+					throw new Error(`Shift and Ctrl: ${keys} looks like ${got}, and the real keys like ${want}`);
+				}
+				views.add(want);
+			}
+			// One held by the PC and the other really held
+			for (const [mine, other] of [[SHIFT_DOWN, "ControlLeft"], [CTRL_DOWN, "ShiftLeft"]]) {
+				const got = await seen(() => { post([mine]); m.keyDown(other); }, () => { post([SHIFT_UP, CTRL_UP]); m.keyUp(other); });
+				views.add(got);
+			}
+			if (views.size !== 4) {
+				throw new Error(`Shift and Ctrl: ${views.size} different results, not 4: ${[...views]}`);
+			}
+			// Letting go of one leaves the other
+			if (await seen(() => post([SHIFT_DOWN, CTRL_DOWN, SHIFT_UP]), () => post([CTRL_UP])) !== [...views][2]) {
+				throw new Error("Shift and Ctrl: letting go of Shift let go of Ctrl too");
+			}
+			if (word(0x228) !== keyv) {
+				throw new Error("Shift and Ctrl: KEYV was not put back");
+			}
+			// Both held stop printing, until one is let go
+			post([...chars("CLS:FORI%=100TO499:P.I%:NEXT\r")]);
+			await m.runFor(1_200_000);
+			post([SHIFT_DOWN, CTRL_DOWN]);
+			await m.runFor(400_000);
+			const stoppedAt = word(0x424);
+			await m.runFor(1_000_000);
+			if (word(0x424) !== stoppedAt || stoppedAt < 100 || stoppedAt >= 499) {
+				throw new Error(`Shift and Ctrl together didn't stop the printing: ${stoppedAt}, ${word(0x424)}`);
+			}
+			post([CTRL_UP]);
+			await m.runFor(12_000_000);
+			if (word(0x424) !== 500) {
+				throw new Error("Shift and Ctrl: printing didn't go on");
+			}
+			post([SHIFT_UP]);
+			m.drainText();
+			// Ctrl with a letter, and the keys that aren't characters
+			await remote([...chars("P.GET,GET\r"), 1, 26], 1, "1        26");
+			await remote([...chars('*KEY1 P."ONE"|M\r*KEY2 P."no"|M\r'), 0x81], 1, "\nONE");
+			await remote([...chars("*FX4,1\rP.GET,GET,GET\r"), 0x8b, 0x8c, 0x8f], 1, "135       136       139");
+			await remote(chars("*FX4\rNEW\r"), 1, ">");
+			post([CTRL_DOWN, SHIFT_DOWN, ...chars("*REMOTE OFF\r")]);
+			await m.runFor(200_000);
+			m.keyDown("ShiftLeft");
+			m.keyUp("ShiftLeft");
+			await m.runFor(2_000_000);
+			if (word(0x228) === keyv) {
+				throw new Error("Shift and Ctrl: *REMOTE OFF got through while the MOS had stopped printing");
+			}
+			post([CTRL_UP]);
+			await m.runFor(2_000_000);
+			if (word(0x228) !== keyv || !m.drainText().includes(OFF)) {
+				throw new Error("Shift and Ctrl: still held after *REMOTE OFF");
+			}
+			await command("*REMOTE ON", 1, [ON]);
+			return "the same as with the real keys";
+		}
 		await expect(true, "at startup");
 		for (const text of ["*REMOTE", "*REMOTE O", "*REMOTE ONE", "*REMOTE OFFS", "*REMOTEON", "*REMOT ON", "*REMOTE ON OFF"]) {
 			await command(text, 1, ["Bad command"]);
@@ -199,10 +297,6 @@ async function test(name) {
 		await remote(chars('CHAIN "HELLO"\r'), 6, "Hello from a One ROM");
 
 		// Shift, for output that stops at the end of each page.
-		const SHIFT_UP = 0xfb;
-		const SHIFT_DOWN = 0xfc;
-		const word = (at) => m.readbyte(at) | (m.readbyte(at + 1) << 8);
-		const keyv = word(0x228);
 		const count = async (bytes, first, last, next) => {
 			await remote(bytes, 3, `${first}\n`);
 			// What it printed was checked for the first; now where it has got to.
@@ -474,10 +568,10 @@ async function test(name) {
 	if (new Set(seen).size < 50) {
 		throw new Error("LOOP: it isn't counting");
 	}
-	return `${result[2]} bytes/s`;
+	return speed;
 }
 
-const names = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(machines).flatMap((name) => [name, `${name}-remote`]);
+const names = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(machines).flatMap((name) => [name, `${name}-remote`, ...(machines[name].model === "Master" ? [`${name}-keys`] : [])]);
 let failed = 0;
 await Promise.all(names.map(async (name) => {
 	try {

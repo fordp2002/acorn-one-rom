@@ -158,6 +158,8 @@ tools/onerom_remote.py read 2FF0 30        # show &30 bytes of the BBC's memory 
 tools/onerom_remote.py write 2FFE 11 22    # write bytes to the BBC's memory
 tools/onerom_remote.py load FILE 3000      # put a file in the BBC's memory
 tools/onerom_remote.py screen              # show the text on the BBC's screen, in mode 7
+tools/onerom_remote.py press ctrl-a f1     # keys by name; also shift-f1, left, copy, tab and so on
+tools/onerom_remote.py hold ctrl           # hold down shift, ctrl or both, until "release"
 tools/onerom_remote.py escape
 tools/onerom_remote.py break               # as the Break key; power-on is the harsher kind
 tools/onerom_remote.py files NEW.rom       # swap in other files, until the One ROM restarts
@@ -206,7 +208,9 @@ The PC writes to a mailbox in the One ROM's copy of the ROM, and while remote co
 
 `run` needs the plugin and PHI2. It types a line, collects what the Master prints through live decoding, and stops when BASIC's prompt comes back. It holds Shift down meanwhile, so paged output such as `*HELP MOS` doesn't stop. If the line never finishes, it is stopped with Escape.
 
-`run` and `type` send nothing unless the Master is waiting for input. `state` tells these apart from the bus: waiting for input, waiting for Shift, busy, parked, running with remote control off, or crashed.
+`press ctrl-a` sends what Ctrl-A puts in the keyboard buffer. `hold` is for programs that look at the keys themselves, with `INKEY(-1)`, `INKEY(-2)` or `OSBYTE` 118, 121 and 129: the ROM answers for the keyboard, and gives the same answers as the real keys in an emulator with MOS 3.20 and 3.50. Not yet tried on a real Master. As at the keyboard, Shift and Ctrl held together stop the MOS printing, and `state` then says it is waiting for Shift. `release`, `prompt` and any `run` let go of both. A game that reads the keyboard's hardware itself won't see them, and other keys can't be held.
+
+`run`, `type` and `press` send nothing unless the Master is waiting for input. `state` tells these apart from the bus: waiting for input, waiting for Shift, busy, parked, running with remote control off, or crashed.
 
 `read` works while a program runs, at about 3,500 bytes a second. The ROM reads the bytes on each poll, and the PC takes them from the bus, with their addresses to check them by. It refuses &FC00 to &FEFF, where reading can change the hardware, and &8000 to &BFFF, where it would only see its own ROM. 7 KB of the MOS read this way from a real Master was right in every byte.
 

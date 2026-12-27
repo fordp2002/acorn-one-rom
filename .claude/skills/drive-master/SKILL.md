@@ -35,6 +35,7 @@ tools/onerom_remote.py run 'CHAIN "TEST"' --timeout 120
 ```
 
 - Use `run`, not `type`: it checks the prompt before and after. `type` is for programs that ask for input.
+- For keys that aren't text: `press ctrl-a`, `press f1 shift-f2 left return`. Use `--anyway` if the program watches the keyboard without waiting. For a program that checks whether Shift or Ctrl is down, `hold ctrl`, `press` what it needs, then `release`. Always release. If it says the ROM is too old, a new one must be programmed.
 - Quote for the shell: `*`, `$`, `&` and `"` all mean something to it.
 - Look at `*ROMS` and `*HELP` before using a command that may not be there. The MOS passes an unknown one to the filing system, which can wait for a disc.
 - Busy after a disc or an unknown command: there may be no disc in the drive. The DFS waits for ever, but `escape` ends it. Then ask the user to put a disc in.

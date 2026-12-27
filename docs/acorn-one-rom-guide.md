@@ -26,6 +26,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Use a new ROM without any Break | Proven, on MOS 3.53 | Section 5 |
 | Load files from a ROM, with no disc | Proven on a Master; emulated on a Model B | `tools/rfs_rom.py` |
 | Type, press Shift, Escape or Break, and read the replies, over USB | Proven on a Master; can't work on OS 1.20 | `tools/onerom_remote.py` |
+| Ctrl with a letter, function and cursor keys, and holding Shift or Ctrl for programs that look | Emulator only, MOS 3.20 and 3.50 | `tools/onerom_remote.py press`, `hold` and `release` |
 | Read and write the Master's memory, and see its mode 7 screen | Proven | `tools/onerom_remote.py` |
 | Program the trace One ROM while the Master waits in RAM | Proven, 13 s | `tools/onerom_remote.py program` |
 | Record the data bus of a running machine | Proven on a Master | `tools/onerom_trace.py capture --no-reset` |
@@ -211,7 +212,7 @@ tools/onerom_remote.py screen           # the text on a mode 7 screen
 tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDRESS
 ```
 
-`shift`, `escape`, `break`, `power-on`, `type`, `files` and `program` are the others.
+`shift`, `press`, `hold`, `release`, `escape`, `break`, `power-on`, `type`, `files` and `program` are the others.
 
 **How it works.**
 
@@ -221,7 +222,11 @@ tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDR
 - *Polls for somebody else:* the MOS polls every ROM if any one asks. A ROM that hasn't asked isn't in the count in Y, so it must pass the call on untouched.
 - *Off, or crashed?* Neither polls. If the Master still answers its interrupts, it is only off.
 - *Master to PC:* the trace plugin decodes the bus and sends what goes through OSWRCH. The PC can also see that each byte was taken.
-- *Shift* is a hook on the MOS's KEYV, so that paged output such as `*HELP MOS` doesn't stop.
+- *Shift and Ctrl* are a hook on the MOS's KEYV, there only while one is held. The MOS calls it in two ways that matter, and version 8 and earlier answered only the first, for Shift:
+  - C and V clear, "are Shift and Ctrl down?": bits 6 and 7 of A, and bit 7 of X for Ctrl. `OSBYTE` 118 passes X on to programs.
+  - C set and V clear, "is key X down?", with X = &80 for Shift and &81 for Ctrl: X and A come back the same if it is, or without bit 7. `INKEY(-1)` and `INKEY(-2)` use this.
+- *Ctrl with a letter* needs no hook. It is a character, 1 to 26, as function and cursor keys are &80 to &8F, with &10 added for Shift and &20 for Ctrl.
+- *Where the files start* depends on the version: &8400 up to 6, &8500 in 7 and 8, &8600 from 9. `files_at` in `onerom_remote.py` knows.
 - *Reading memory:* the ROM reads the bytes and the PC takes them from the bus, with their addresses to check them by. About 700 bytes a second.
 - *Files, without changing the ROM:* put a small program in the free memory between BASIC's variables (`VARTOP`, &02) and `HIMEM` (&06), have BASIC `CALL` it, and use only the standard filing system calls. An error comes back as BASIC's own message. Assemble it for two addresses: the bytes that differ are the high bytes to change when moving it.
 - *Reading a lot of memory quickly:* a loop of `LDA page,X: INX: BNE` with interrupts off puts a byte on the bus every 9 cycles, with a pattern that can't be mistaken. Record from its first instruction with `trigger pc=`. That should be 25 KB in one recording. Proven on a real Master with small files.
@@ -229,7 +234,7 @@ tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDR
 - **To change part of a file,** open it with `OSFIND` &C0 and write with `OSGBPB` 1, which has the place in the file. ADFS lets even a locked file be changed this way, so look at the attributes first (bit 3). Set the name before every call that uses it: loading the wrong, longer file writes over whatever is above the buffer.
 - **Use only the MOS's own file calls** (`OSFILE`, `OSFIND`, `OSGBPB`, `OSBGET`, `OSBPUT`, `OSARGS`), never sectors, disc hardware or a filing system's private calls, so that Econet and filing systems not by Acorn can work. Don't decide what one can do from its number: try the call, check the result, and have another way. `onerom_files.py` saves the whole file where part of one can't be changed. Tested by pretending to be an unknown filing system, not yet with a real one.
 - **Never call `OSFIND` with A=0 and Y=0 to tidy up.** It closes every open file, not only yours.
-- *Writing memory:* the PC borrows the part of the ROM that holds the files, 14.75 KB, and the Master copies a page of it at each poll. Then it compares every page, and won't go past one that is different. 16 KB takes under 3 seconds.
+- *Writing memory:* the PC borrows the part of the ROM that holds the files, 14.5 KB, and the Master copies a page of it at each poll. Then it compares every page, and won't go past one that is different. 16 KB takes under 3 seconds.
 - **Don't run the `onerom` program for every small read or write.** Each run takes 0.2 seconds to find the One ROM, and reading a 50-byte file needed 186 of them: 39 seconds. The live ROM is at &90000000 on the One ROM's PICOBOOT interface, so `tools/onerom_usb.py` reads and writes it there in 1.5 ms, and the same file takes 6.5 seconds. It falls back to `onerom`. 97 random writes to main and shadow memory, each followed by a read, all came back right on a real Master.
 - **To take remote control out and get it back with nobody at the keyboard,** run a BASIC program that does `*REMOTE OFF`, waits, and does `*REMOTE ON`. Another ROM can be put in and used meanwhile. That is how a sideways ROM's own command was debugged on a real Master. Put the first ROM back before the wait ends, and use one with the same type byte.
 - **If the Master is busy and you don't know why, record it.** 30 ms of the bus showed the DFS going round &80A0, waiting for a disc that wasn't there and looking at the Escape flag, so Escape was the way out.

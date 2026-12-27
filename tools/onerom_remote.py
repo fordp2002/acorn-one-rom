@@ -10,6 +10,12 @@ Control a Master over USB, through a One ROM serving an RFS ROM.
   onerom_remote.py type TEXT          type TEXT and press Return
   onerom_remote.py type -n TEXT       the same without Return
   onerom_remote.py shift              press Shift, to see the next page
+  onerom_remote.py press KEY ...      press keys by name: ctrl-a, f1, shift-f1, ctrl-f1,
+                                      left, right, up, down, copy, delete, tab, return,
+                                      space, escape, or any one character
+  onerom_remote.py hold KEY ...       hold down shift, ctrl or both, for programs that
+                                      look for them. With both, the MOS stops printing
+  onerom_remote.py release            let go of Shift and Ctrl
   onerom_remote.py escape             press Escape
   onerom_remote.py break              reset, as Break does
   onerom_remote.py power-on           reset, as at power-on: BASIC programs are lost
@@ -27,8 +33,9 @@ Control a Master over USB, through a One ROM serving an RFS ROM.
   onerom_remote.py program FILE.bin   program the One ROM. The BBC waits in RAM
                                       meanwhile, then is reset
 
-"run" and "type" send nothing unless the BBC is waiting for input. "run" holds
-Shift down, so that paged output doesn't stop.
+"run", "type" and "press" send nothing unless the BBC is waiting for input. "run" holds
+Shift down, so that paged output doesn't stop. It lets go of Shift and Ctrl when it ends,
+and so does "prompt".
 
 The ROM must have remote control in it: make it with "rfs_rom.py --remote". It is on
 from when the BBC starts. *REMOTE OFF stops it until the next reset, or *REMOTE ON.
@@ -64,15 +71,22 @@ END = 0x180
 SIGNATURE = b"ONEROM REMOTE "
 NO_REMOTE_SIGNATURE = b"ONEROM RFS"		# in the same place in a ROM without remote control
 # After it comes the version, a digit. 2 has Shift and parking, 3 reads memory,
-# 4 shadow memory too, 5 writes memory, 6 writes whole pages, 7 has *REMOTE OFF, 8 is on after every reset.
-OLDEST, READS_MEMORY, READS_SHADOW, WRITES_MEMORY, WRITES_PAGES, HAS_SWITCH = 2, 3, 4, 5, 6, 7
+# 4 shadow memory too, 5 writes memory, 6 writes whole pages, 7 has *REMOTE OFF, 8 is on after every reset,
+# 9 has Ctrl, and shows held keys to programs.
+OLDEST, READS_MEMORY, READS_SHADOW, WRITES_MEMORY, WRITES_PAGES, HAS_SWITCH, HOLDS_KEYS = 2, 3, 4, 5, 6, 7, 9
 PEEK_COUNT, PEEK_ADDRESS, PEEK_SHADOW = 0x190, 0x191, 0x193
 WRITE_COUNT, WRITE_DATA = 0x194, 0x300
 PAGE_PLACE = 0x197
 FEWEST_PAGES = 4				# below this, small writes are as quick
 PEEK_MAX = 255
 CHECK_PAGE, COPY_PAGE, WRITE, SHIFT_UP, SHIFT_DOWN, PARK, BREAK, POWER_ON = range(0xF8, 0x100)
+CTRL_DOWN, CTRL_UP = 0xF6, 0xF7	# typed as characters by a ROM before version 9
 ESCAPE = 27
+KEYS = {"return": 13, "escape": ESCAPE, "tab": 9, "space": 32, "delete": 127}
+# These have other codes with Shift or Ctrl
+SPECIAL_KEYS = {"copy": 0x8B, "left": 0x8C, "right": 0x8D, "down": 0x8E, "up": 0x8F}
+SPECIAL_KEYS.update(("f%d" % i, 0x80 + i) for i in range(10))
+MODIFIERS = {"shift": 0x10, "ctrl": 0x20}
 CHUNK = 64
 
 INPUT, SHIFT, BUSY, OFF, PARKED, REMOTE_OFF, NO_REMOTE = range(7)
@@ -151,6 +165,8 @@ def version_of(data: bytes) -> int:
 
 def files_at(version: int) -> int:
 	"""Where the files start in the ROM."""
+	if version >= HOLDS_KEYS:
+		return 0x600
 	return 0x500 if version >= HAS_SWITCH else 0x400
 
 
@@ -491,6 +507,27 @@ def send(keys: bytes, wait: float, link=None):
 	return link
 
 
+def key_code(name: str) -> int:
+	"""The character the MOS gives a program for a key, such as ctrl-a or shift-f1."""
+	if len(name) == 1 and 32 <= ord(name) < 127:
+		return ord(name)
+	modifier, _, key = name.rpartition("-")
+	modifier, key = modifier.lower(), key.lower()
+	if not modifier and key in KEYS:
+		return KEYS[key]
+	if key in SPECIAL_KEYS and (not modifier or modifier in MODIFIERS):
+		return SPECIAL_KEYS[key] + MODIFIERS.get(modifier, 0)
+	if modifier == "ctrl" and len(key) == 1 and ("a" <= key <= "z" or key in "[\\]^_"):
+		return ord(key) & 31
+	raise RemoteError("there is no key called %s that can be pressed. Some that can be: ctrl-a, shift-f1, left, return" % name)
+
+
+def release_keys() -> bytes:
+	"""What lets go of every key that this ROM can hold."""
+	held = version_of(peek(END, 2 + len(SIGNATURE))) >= HOLDS_KEYS
+	return bytes([CTRL_UP, SHIFT_UP] if held else [SHIFT_UP])
+
+
 def at_prompt(reply: bytes) -> bool:
 	"""BASIC's prompt comes after a new line, or a control code such as "paged mode off"."""
 	return len(reply) >= 2 and reply[-1:] == b">" and reply[-2] < 32
@@ -568,7 +605,7 @@ def prompt(link):
 	if now in UNREACHABLE:
 		raise RemoteError("the BBC is %s" % STATES[now])
 	# Escape also ends a wait for Shift, and clears a part-typed line.
-	send(bytes([SHIFT_UP, ESCAPE]), 10, link)
+	send(release_keys() + bytes([ESCAPE]), 10, link)
 	now = wait_state(link, (INPUT,), 5)
 	if now != INPUT:
 		raise RemoteError("Escape didn't stop it: the BBC is %s. \"break\" would" % STATES[now])
@@ -580,13 +617,14 @@ def prompt(link):
 
 def run(text: str, quiet: float = 0.5, timeout: float = 60, wait: float = 30, on_bytes=None) -> bytes:
 	"""Type a line at BASIC's prompt and return what the BBC sends to its VDU
-	because of it. However it ends, Shift is let go, and a line that didn't
+	because of it. However it ends, Shift and Ctrl are let go, and a line that didn't
 	finish is stopped with Escape."""
 	link = need_trace()
 	need_input(link)
 	press_return(link, 0.3, 3, None)
 	try:
-		send(bytes([SHIFT_DOWN]) + text.encode("ascii"), wait, link)
+		# With Ctrl held too the MOS would stop printing.
+		send(release_keys() + bytes([SHIFT_DOWN]) + text.encode("ascii"), wait, link)
 		reply = press_return(link, quiet, timeout, on_bytes)
 		send(bytes([SHIFT_UP]), wait, link)
 		return reply
@@ -777,6 +815,11 @@ def main() -> int:
 	typing.add_argument("--anyway", action="store_true", help="type even if the BBC isn't waiting for input")
 	typing.add_argument("--wait", type=float, default=30, help="seconds to wait for the BBC to take each part (default 30)")
 	typing.add_argument("text")
+	pressing = sub.add_parser("press", help="press keys by name, such as ctrl-a, shift-f1 or left")
+	pressing.add_argument("--anyway", action="store_true", help="press them even if the BBC isn't waiting for input")
+	pressing.add_argument("key", nargs="+")
+	sub.add_parser("hold", help="hold down Shift, Ctrl or both").add_argument("key", nargs="+", choices=sorted(MODIFIERS))
+	sub.add_parser("release", help="let go of Shift and Ctrl")
 	for name, text in (("state", "what is the BBC doing?"), ("prompt", "get back to BASIC's prompt"), ("shift", "press Shift, to see the next page"), ("escape", "press Escape"), ("break", "reset, as Break does"), ("power-on", "reset, as at power-on")):
 		sub.add_parser(name, help=text)
 	running = sub.add_parser("run", help="type text at the prompt and show the reply")
@@ -800,11 +843,22 @@ def main() -> int:
 		if args.command == "type":
 			text = args.text.replace("\n", "\r")
 			if any(ord(c) > 126 or (ord(c) < 32 and c != "\r") for c in text):
-				raise RemoteError("only plain ASCII text can be typed")
+				raise RemoteError("only plain ASCII text can be typed. \"press\" is for other keys")
 			link = open_trace()
 			if link and not args.anyway:
 				need_input(link)
 			report(send(text.encode("ascii") + (b"" if args.n else b"\r"), args.wait, link))
+		elif args.command == "press":
+			keys = bytes(key_code(name) for name in args.key)
+			link = open_trace()
+			if link and not args.anyway:
+				need_input(link)
+			report(send(keys, 10, link))
+		elif args.command == "hold":
+			mailbox_end(HOLDS_KEYS)
+			report(send(bytes(SHIFT_DOWN if key == "shift" else CTRL_DOWN for key in args.key), 10))
+		elif args.command == "release":
+			report(send(release_keys(), 10))
 		elif args.command == "run":
 			if any(not 32 <= ord(c) < 127 for c in args.text):
 				raise RemoteError("only one line of plain ASCII text can be typed")

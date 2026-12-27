@@ -377,7 +377,9 @@ It holds Shift down for you, so long lists don't stop part way. The others you'l
 | `read 5000 10` | Shows memory: address and length in hex |
 | `write 5000 41 42` | Changes memory, up to &7FFF |
 | `load FILE 5000` | Puts a file from the PC in the Master's memory: 16 KB in under 3 seconds |
-| `escape`, `shift`, `break` | Press that key |
+| `escape`, `shift`, `break` | Press that key. `shift` is for the next page of a long list |
+| `press ctrl-a f1` | Presses keys by name. Also `shift-f1`, `ctrl-f1`, `left`, `right`, `up`, `down`, `copy`, `tab`, `delete`, `return`, or any one character. Add `--anyway` for a program that looks at the keyboard without stopping to wait |
+| `hold ctrl`, `release` | Hold down `shift`, `ctrl` or both, for a program that checks for them, and let go. Holding both stops the Master printing |
 | `program NEW.bin` | Programs the One ROM in place, in about 13 seconds. The Master is reset, so save your work first |
 
 ### Another disc in the Gotek
@@ -471,6 +473,8 @@ tools/onerom_files.py  ls                    the files in the Master's current d
                        put FILE [NAME]       copy one to the Master
                        deploy FOLDER         send what beebasm -fo FOLDER built
                        shift | escape | break
+                       press KEY ...         such as ctrl-a, shift-f1, left
+                       hold shift|ctrl       until: release
                        program NEW.bin       program the One ROM in place
 ```
 
