@@ -35,6 +35,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Tell sideways banks, ANDY, HAZEL and shadow RAM apart in a trigger | Proven on a Master | `tools/onerom_trace.py trigger --in 9` |
 | Stop the Nth time, after other things have happened, or by name | Proven on a Master | `tools/onerom_trace.py trigger OSWRCH --count 3 --first 5007` |
 | See the Master's RAM at the moment of a trigger, as far as it has been read or written | Proven on a Master | `tools/onerom_trace.py trigger 5007 --cache 256` |
+| Read and write files in the Master's own filing system | Emulated only, on DFS, ADFS and RFS | `tools/onerom_files.py`, `rom/files.6502` |
 | Debug from VS Code: breakpoints, stepping both ways, registers, call stack | Proven on a Master's MOS and a sideways ROM; own source on a made-up Master only | `vscode/` |
 | Decode a Master's instructions as they run | Proven, 80 million cycles with none lost or wrong | `tools/onerom_trace.py decode` |
 | Test ROM that diagnoses a broken Model B | Tested on made-up captures only | `rom/trace_test_rom.6502` |
@@ -228,6 +229,9 @@ tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDR
 - *Master to PC:* the trace plugin decodes the bus and sends what goes through OSWRCH. The PC can also see that each byte was taken.
 - *Shift* is a hook on the MOS's KEYV, so that paged output such as `*HELP MOS` doesn't stop.
 - *Reading memory:* the ROM reads the bytes and the PC takes them from the bus, with their addresses to check them by. About 700 bytes a second.
+- *Files, without changing the ROM:* put a small program in the free memory between BASIC's variables (`VARTOP`, &02) and `HIMEM` (&06), have BASIC `CALL` it, and use only the standard filing system calls. An error comes back as BASIC's own message. Assemble it for two addresses: the bytes that differ are the high bytes to change when moving it.
+- *Reading a lot of memory quickly:* a loop of `LDA page,X: INX: BNE` with interrupts off puts a byte on the bus every 9 cycles, with a pattern that can't be mistaken. Record from its first instruction with `trigger pc=`. That should be 25 KB in one recording. Not yet tried on a real Master.
+- **Never call `OSFIND` with A=0 and Y=0 to tidy up.** It closes every open file, not only yours.
 - *Writing memory:* the PC borrows the part of the ROM that holds the files, 14.75 KB, and the Master copies a page of it at each poll. Then it compares every page, and won't go past one that is different. 16 KB takes 7 seconds, where 255 bytes at a time took nearly 2 minutes. **USB commands are slow to start (0.2 s) and fast once going (15 KB in 0.4 s), so send a lot in each.**
 - `files` changes the ROM while the Master is using it. With remote control on it refuses one whose code is different, as that code runs 100 times a second. With it off, nothing runs from the ROM at the prompt, so a ROM with remote control and one without can replace each other. Proven on a Master, taking it out.
 - The two ROMs have "ONEROM R" in the same place, which is what a parked Master waits for. The one without remote control clears the other's byte at &DF0 + bank at each reset, so that putting the other in later finds it off.
@@ -320,6 +324,7 @@ Take these, with their tests:
 | The MegaROM | `rom/megarom_reader.6502`, `rom/mega_wait.6502`, `rom/mega_put.6502`, `rom/hello_rom.6502`, `tools/read_megarom.py`, `tools/program_megarom.py`, `tools/change_megarom.py`, `tools/selftest_mega*.mjs`, `tools/selftest_change_megarom.py` |
 | Changing ROMs from the Master | `host_control_master/`. Works on a real Master |
 | Tracing | `plugin/`, and `decode6502` from 6502Decoder |
+| Files on the Master's discs | `tools/onerom_files.py`, `rom/files.6502`, `rom/files_1.bin`, `rom/files_2.bin`, `tools/onerom_remote.py`, `tools/onerom_trace.py`, `tools/vdu_text.py` |
 | Debugging from VS Code | `vscode/`, `tools/onerom_trace.py`, `tools/onerom_remote.py`, `tools/bbc_names.py`, `tools/vdu_text.py` |
 | Building | `build.sh` |
 
@@ -344,6 +349,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 27 December 2026 | Files in the Master's own filing system, over USB. Emulated only |
 | 27 December 2026 | The debugger knows sideways ROMs, and can put yours in the One ROM |
 | 27 December 2026 | A debugger for VS Code, first stage |
 | 27 December 2026 | ROMs with and without remote control. Tracing proven with none of it in the ROM |

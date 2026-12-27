@@ -33,7 +33,8 @@ Shift down, so that paged output doesn't stop.
 The ROM must have remote control in it: make it with "rfs_rom.py --remote". Even then
 it is off when the BBC is switched on. Type *REMOTE ON on its keyboard to
 use it, and *REMOTE OFF to stop. It stays on through resets. "state", "files" and
-"rom" work without it, and so does all of onerom_trace.py.
+"rom" work without it, and so does all of onerom_trace.py. onerom_files.py reads and writes
+files in the BBC's own filing system.
 
 It works while the MOS's interrupts are running, so not on a crashed machine or
 in a program that turns interrupts off.

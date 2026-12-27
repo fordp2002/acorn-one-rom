@@ -13,6 +13,7 @@ Tools for using [One ROM](https://github.com/piersfinlayson/one-rom), Piers Finl
 | Change one ROM in the MegaROM from the PC, and use it without a Break | Works on a real Master |
 | Change one ROM in the MegaROM from the Master itself | Works on a real Master with MOS 3.53. 3.20 and 3.50 are tested in an emulator only |
 | Record and decode what a Master's 6502 does | Works on a real Master. Recording from a reset is tested in an emulator only |
+| Read and write files on a Master's own discs, from the PC | Tested on emulated Masters with DFS and ADFS only |
 | Debug a Master's program from VS Code, forwards and backwards | Works on a real Master, stopping in its MOS and in a sideways ROM. With a program's own source, tested on a made-up Master only |
 | Test ROM to diagnose a broken Model B | Tested on made-up captures only |
 
@@ -96,6 +97,8 @@ No further tests are added until these are proven on hardware.
 | `tools/selftest_rfs.mjs` | Runs the demo ROM on emulated machines |
 | `docs/user-guide.md` | How to set it up and use it on a Master |
 | `vscode/` | A debugger for VS Code: its own page has the details |
+| `tools/onerom_files.py`, `rom/files.6502` | Files in the Master's own filing system, and the helper it runs there |
+| `.claude/skills/` | Instructions for an AI: driving a Master over USB, and making RFS ROMs |
 | `examples/clear.6502` | A program with a bug, to try the debugger on |
 | `examples/letters.6502` | The same for a sideways ROM |
 | `examples/BUG` | The BASIC program with a bug that the user guide finds |
@@ -147,6 +150,22 @@ tools/onerom_remote.py files NEW.rom       # swap in other files, until the One 
 tools/onerom_remote.py rom MYROM           # or any sideways ROM of your own
 tools/onerom_remote.py program NEW.bin     # program the One ROM, keeping the BBC safe meanwhile
 ```
+
+### Files on the Master's own discs
+
+```
+tools/onerom_files.py ls                   # the current directory. --json is for programs
+tools/onerom_files.py get PROG             # from the Master to the PC
+tools/onerom_files.py put notes.txt NOTES --text
+```
+
+They use whatever filing system, drive and directory the Master is using, so choose those first with `run '*ADFS'` or `run '*DIR WORK'`. `put` doesn't write over a file without `--replace`, and reads every file back to check it.
+
+The PC puts a 610-byte helper (`rom/files.6502`) in free memory and has BASIC `CALL` it. It uses the standard calls, `OSFILE`, `OSFIND`, `OSBGET`, `OSBPUT`, `OSGBPB` and `OSARGS`. Bytes go to the Master as `load` sends them. They come back faster: the helper runs through its buffer in a tight loop, and the PC takes them from a recording of the bus, 256 bytes in 1.2 ms.
+
+It needs BASIC's prompt. The program and its variables are left alone, but free memory just below `HIMEM` is used, as much as the file needs. A file bigger than that goes in pieces. `tools/selftest_files.py` tests it all on emulated Masters.
+
+### How it works
 
 The PC writes to a mailbox in the One ROM's copy of the ROM, and while remote control is on the MOS polls the ROM 100 times a second. With the trace plugin and its PHI2 lead, the PC also watches the bus to see that the BBC took each byte.
 

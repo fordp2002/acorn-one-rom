@@ -386,6 +386,23 @@ It holds Shift down for you, so long lists don't stop part way. The others you'l
 | `escape`, `shift`, `break` | Press that key |
 | `program NEW.bin` | Programs the One ROM in place, in about 13 seconds. The Master is reset, so save your work first |
 
+### Files on the Master's discs
+
+`tools/onerom_files.py` copies files between the PC and whatever the Master is using: DFS, ADFS or a network.
+
+```
+tools/onerom_remote.py run '*ADFS'           choose it, as at the keyboard
+tools/onerom_remote.py run '*DIR WORK'
+tools/onerom_files.py ls                     what is there
+tools/onerom_files.py get PROG               copy it to the PC
+tools/onerom_files.py put notes.txt NOTES --text
+```
+
+- `put` won't write over a file unless you add `--replace`. It reads the file back to check it.
+- `--text` changes the line endings, which are different on the Master.
+- `get --inf` also keeps the load and execution addresses, in `PROG.inf`. `put` uses that file if it is there, or give `--load` and `--exec`.
+- Your BASIC program is left alone. Free memory just below `HIMEM` is used, so don't have machine code there.
+
 **One command at a time.** The One ROM can't watch the Master for you and type on it at once. So to catch something that you start from the PC, have the program wait first, as `BUG` does, and start the trigger while it waits:
 
 ```
@@ -438,6 +455,10 @@ tools/onerom_remote.py state                 what is the Master doing?
                        read ADDR LEN         show memory
                        write ADDR BYTE ...   change memory
                        load FILE ADDR        put a file in memory
+
+tools/onerom_files.py  ls                    the files in the Master's current directory
+                       get NAME [FILE]       copy one to the PC
+                       put FILE [NAME]       copy one to the Master
                        shift | escape | break
                        program NEW.bin       program the One ROM in place
 ```
