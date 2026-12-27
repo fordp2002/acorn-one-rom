@@ -208,14 +208,14 @@ def main() -> int:
 			("press with an older ROM", Master(older(NEW)), ["press", "ctrl-a"], 0, b"\1"),
 			("press no such key", Master(), ["press", "a", "ctrl-@"], 1, b""),
 			("press Shift with a letter", Master(), ["press", "shift-a"], 1, b""),
-			("hold both", Master(), ["hold", "ctrl", "shift"], 0, b"\xF6\xFC"),
+			("hold both", Master(), ["hold", "ctrl", "shift"], 0, b"\xF6\xF4"),
 			("hold when busy", Master(asleep=True), ["hold", "ctrl"], 0, b"\xF6"),
 			("hold with an older ROM", Master(older(NEW)), ["hold", "ctrl"], 1, b""),
 			("hold when off", Master(on=False), ["hold", "ctrl"], 1, b""),
-			("release", Master(), ["release"], 0, b"\xF7\xFB"),
+			("release", Master(), ["release"], 0, b"\xF7\xF5"),
 			("release with an older ROM", Master(older(NEW)), ["release"], 0, b"\xFB"),
-			("prompt lets go first", Master(), ["prompt"], 0, b"\xF7\xFB\x1B"),
-			("run lets go of Ctrl", Master(), ["run", "A"], 0, b"\xF7\xFB\xFCA\xFB"),
+			("prompt lets go first", Master(), ["prompt"], 0, b"\xF7\xF5\x1B"),
+			("run lets go of Ctrl", Master(), ["run", "A"], 0, b"\xF7\xF5\xFCA\xFB"),
 		):
 			got = attempt(master, *args)
 			master.poll()

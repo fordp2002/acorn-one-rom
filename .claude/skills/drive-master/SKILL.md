@@ -35,11 +35,12 @@ tools/onerom_remote.py run 'CHAIN "TEST"' --timeout 120
 ```
 
 - Use `run`, not `type`: it checks the prompt before and after. `type` is for programs that ask for input.
-- For keys that aren't text: `press ctrl-a`, `press f1 shift-f2 left return`. Use `--anyway` if the program watches the keyboard without waiting. For a program that checks whether Shift or Ctrl is down, `hold ctrl`, `press` what it needs, then `release`. Always release. If it says the ROM is too old, a new one must be programmed.
+- For keys that aren't text: `press ctrl-a`, `press f1 shift-f2 left return`. Use `--anyway` if the program watches the keyboard without waiting. For a program that checks whether Shift or Ctrl is down, `hold ctrl`, `press` what it needs, then `release`. Always release. `escape` works while a key is held, for programs that check Shift after an Escape. If it says the ROM is too old, a new one must be programmed.
 - Quote for the shell: `*`, `$`, `&` and `"` all mean something to it.
 - Look at `*ROMS` and `*HELP` before using a command that may not be there. The MOS passes an unknown one to the filing system, which can wait for a disc.
 - Busy after a disc or an unknown command: there may be no disc in the drive. The DFS waits for ever, but `escape` ends it. Then ask the user to put a disc in.
 - `break` with `*ROM` in use leaves the Master on tape, where a file command waits for ever too. Choose with `*DISC` or `*ADFS` after a reset.
+- After a reset, a program may have set the Break key to start itself again: look at `screen` before typing lines of BASIC, and `run '*KEY10'` clears it.
 - Leave the Master at the prompt when you finish.
 
 ## 3. Files

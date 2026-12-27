@@ -174,9 +174,11 @@ async function test(name) {
 		if (keysOnly) {
 			// Shift and Ctrl together or apart: the MOS and programs must see what they do
 			// with the real keys, whichever of the two is held which way.
+			const KEY_DOWN = 0xf4;
+			const KEY_UP = 0xf5;
 			const CTRL_DOWN = 0xf6;
 			const CTRL_UP = 0xf7;
-			const real = { [SHIFT_DOWN]: "ShiftLeft", [CTRL_DOWN]: "ControlLeft" };
+			const real = { [KEY_DOWN]: "ShiftLeft", [CTRL_DOWN]: "ControlLeft" };
 			await command("MODE7", 1, [">"]);
 			// Look for a second, keep what was seen, and print it after the keys are let go
 			await command("10T%=TIME:REPEATUNTILTIME>T%+50", 1, [">"]);
@@ -199,24 +201,29 @@ async function test(name) {
 				return got[1];
 			};
 			const views = new Set();
-			for (const keys of [[], [SHIFT_DOWN], [CTRL_DOWN], [SHIFT_DOWN, CTRL_DOWN], [CTRL_DOWN, SHIFT_DOWN]]) {
+			for (const keys of [[], [KEY_DOWN], [CTRL_DOWN], [KEY_DOWN, CTRL_DOWN], [CTRL_DOWN, KEY_DOWN]]) {
 				const want = await seen(() => keys.forEach((key) => m.keyDown(real[key])), () => keys.forEach((key) => m.keyUp(real[key])));
-				const got = await seen(() => post(keys), () => post([SHIFT_UP, CTRL_UP]));
+				const got = await seen(() => post(keys), () => post([KEY_UP, CTRL_UP]));
 				if (got !== want) {
 					throw new Error(`Shift and Ctrl: ${keys} looks like ${got}, and the real keys like ${want}`);
 				}
 				views.add(want);
 			}
 			// One held by the PC and the other really held
-			for (const [mine, other] of [[SHIFT_DOWN, "ControlLeft"], [CTRL_DOWN, "ShiftLeft"]]) {
-				const got = await seen(() => { post([mine]); m.keyDown(other); }, () => { post([SHIFT_UP, CTRL_UP]); m.keyUp(other); });
+			for (const [mine, other] of [[KEY_DOWN, "ControlLeft"], [CTRL_DOWN, "ShiftLeft"]]) {
+				const got = await seen(() => { post([mine]); m.keyDown(other); }, () => { post([KEY_UP, CTRL_UP]); m.keyUp(other); });
 				views.add(got);
 			}
 			if (views.size !== 4) {
 				throw new Error(`Shift and Ctrl: ${views.size} different results, not 4: ${[...views]}`);
 			}
+			// The Shift for paged output isn't a key that programs see
+			const paging = await seen(() => post([SHIFT_DOWN]), () => post([SHIFT_UP]));
+			if (paging !== [...views][1].replace("-1", "0").replace(/ \w*79 8079 /, (part) => part.replace("8079", "79"))) {
+				throw new Error(`Shift and Ctrl: Shift for paged output looks like ${paging}`);
+			}
 			// Letting go of one leaves the other
-			if (await seen(() => post([SHIFT_DOWN, CTRL_DOWN, SHIFT_UP]), () => post([CTRL_UP])) !== [...views][2]) {
+			if (await seen(() => post([KEY_DOWN, CTRL_DOWN, KEY_UP]), () => post([CTRL_UP])) !== [...views][2]) {
 				throw new Error("Shift and Ctrl: letting go of Shift let go of Ctrl too");
 			}
 			if (word(0x228) !== keyv) {
@@ -225,7 +232,7 @@ async function test(name) {
 			// Both held stop printing, until one is let go
 			post([...chars("CLS:FORI%=100TO499:P.I%:NEXT\r")]);
 			await m.runFor(1_200_000);
-			post([SHIFT_DOWN, CTRL_DOWN]);
+			post([KEY_DOWN, CTRL_DOWN]);
 			await m.runFor(400_000);
 			const stoppedAt = word(0x424);
 			await m.runFor(1_000_000);
@@ -237,14 +244,14 @@ async function test(name) {
 			if (word(0x424) !== 500) {
 				throw new Error("Shift and Ctrl: printing didn't go on");
 			}
-			post([SHIFT_UP]);
+			post([KEY_UP]);
 			m.drainText();
 			// Ctrl with a letter, and the keys that aren't characters
 			await remote([...chars("P.GET,GET\r"), 1, 26], 1, "1        26");
 			await remote([...chars('*KEY1 P."ONE"|M\r*KEY2 P."no"|M\r'), 0x81], 1, "\nONE");
 			await remote([...chars("*FX4,1\rP.GET,GET,GET\r"), 0x8b, 0x8c, 0x8f], 1, "135       136       139");
 			await remote(chars("*FX4\rNEW\r"), 1, ">");
-			post([CTRL_DOWN, SHIFT_DOWN, ...chars("*REMOTE OFF\r")]);
+			post([CTRL_DOWN, KEY_DOWN, ...chars("*REMOTE OFF\r")]);
 			await m.runFor(200_000);
 			m.keyDown("ShiftLeft");
 			m.keyUp("ShiftLeft");

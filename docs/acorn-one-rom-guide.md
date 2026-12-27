@@ -26,7 +26,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Use a new ROM without any Break | Proven, on MOS 3.53 | Section 5 |
 | Load files from a ROM, with no disc | Proven on a Master; emulated on a Model B | `tools/rfs_rom.py` |
 | Type, press Shift, Escape or Break, and read the replies, over USB | Proven on a Master; can't work on OS 1.20 | `tools/onerom_remote.py` |
-| Ctrl with a letter, function and cursor keys, and holding Shift or Ctrl for programs that look | Emulator only, MOS 3.20 and 3.50 | `tools/onerom_remote.py press`, `hold` and `release` |
+| Ctrl with a letter, function and cursor keys, and holding Shift or Ctrl for programs that look | Proven on a Master with MOS 3.50 | `tools/onerom_remote.py press`, `hold` and `release` |
 | Read and write the Master's memory, and see its mode 7 screen | Proven | `tools/onerom_remote.py` |
 | Program the trace One ROM while the Master waits in RAM | Proven, 13 s | `tools/onerom_remote.py program` |
 | Record the data bus of a running machine | Proven on a Master | `tools/onerom_trace.py capture --no-reset` |
@@ -225,6 +225,7 @@ tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDR
 - *Shift and Ctrl* are a hook on the MOS's KEYV, there only while one is held. The MOS calls it in two ways that matter, and version 8 and earlier answered only the first, for Shift:
   - C and V clear, "are Shift and Ctrl down?": bits 6 and 7 of A, and bit 7 of X for Ctrl. `OSBYTE` 118 passes X on to programs.
   - C set and V clear, "is key X down?", with X = &80 for Shift and &81 for Ctrl: X and A come back the same if it is, or without bit 7. `INKEY(-1)` and `INKEY(-2)` use this.
+- *Two kinds of Shift.* The one that `run` holds answers only the first question, so that long lists don't stop. If it answered the second too, a program started by `run` would think that somebody was holding Shift. `hold shift` answers both.
 - *Ctrl with a letter* needs no hook. It is a character, 1 to 26, as function and cursor keys are &80 to &8F, with &10 added for Shift and &20 for Ctrl.
 - *Where the files start* depends on the version: &8400 up to 6, &8500 in 7 and 8, &8600 from 9. `files_at` in `onerom_remote.py` knows.
 - *Reading memory:* the ROM reads the bytes and the PC takes them from the bus, with their addresses to check them by. About 700 bytes a second.

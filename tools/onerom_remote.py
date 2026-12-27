@@ -80,7 +80,9 @@ PAGE_PLACE = 0x197
 FEWEST_PAGES = 4				# below this, small writes are as quick
 PEEK_MAX = 255
 CHECK_PAGE, COPY_PAGE, WRITE, SHIFT_UP, SHIFT_DOWN, PARK, BREAK, POWER_ON = range(0xF8, 0x100)
-CTRL_DOWN, CTRL_UP = 0xF6, 0xF7	# typed as characters by a ROM before version 9
+# SHIFT_DOWN is only for paged output, and programs don't see it. KEY_DOWN is Shift for them too.
+# A ROM before version 9 types these as characters.
+KEY_DOWN, KEY_UP, CTRL_DOWN, CTRL_UP = range(0xF4, 0xF8)
 ESCAPE = 27
 KEYS = {"return": 13, "escape": ESCAPE, "tab": 9, "space": 32, "delete": 127}
 # These have other codes with Shift or Ctrl
@@ -525,7 +527,7 @@ def key_code(name: str) -> int:
 def release_keys() -> bytes:
 	"""What lets go of every key that this ROM can hold."""
 	held = version_of(peek(END, 2 + len(SIGNATURE))) >= HOLDS_KEYS
-	return bytes([CTRL_UP, SHIFT_UP] if held else [SHIFT_UP])
+	return bytes([CTRL_UP, KEY_UP] if held else [SHIFT_UP])
 
 
 def at_prompt(reply: bytes) -> bool:
@@ -856,7 +858,7 @@ def main() -> int:
 			report(send(keys, 10, link))
 		elif args.command == "hold":
 			mailbox_end(HOLDS_KEYS)
-			report(send(bytes(SHIFT_DOWN if key == "shift" else CTRL_DOWN for key in args.key), 10))
+			report(send(bytes(KEY_DOWN if key == "shift" else CTRL_DOWN for key in args.key), 10))
 		elif args.command == "release":
 			report(send(release_keys(), 10))
 		elif args.command == "run":

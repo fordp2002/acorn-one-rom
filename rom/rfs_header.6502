@@ -20,6 +20,8 @@
 \ The PC writes into the mailbox below, in the One ROM's copy of this ROM. The MOS polls
 \ this ROM 100 times a second, and each time it takes one byte from the mailbox:
 \   0        ignored
+\   &F4      hold Shift down
+\   &F5      let go of Shift, both kinds
 \   &F6      hold Ctrl down
 \   &F7      let go of Ctrl
 \   &F9      copy a page to memory from where the files are, which the PC has
@@ -27,8 +29,9 @@
 \            nth page, so a row of these copies one page at each poll
 \   &F8      the same, but compare the page. It is only taken if they are the same
 \   &FA      write write_count bytes from write_data to memory, once
-\   &FB      let go of Shift
-\   &FC      hold Shift down
+\   &FB      let go of Shift, if it was held with &FC
+\   &FC      hold Shift down only so that the MOS doesn't stop at a full page. A
+\            program that asks for it with INKEY(-1) doesn't see it
 \   &FD      park: wait in RAM until this ROM has gone and come back, then reset.
 \            For programming the One ROM, when the MOS would run what isn't there
 \   &FE      reset, as Break does
@@ -62,8 +65,10 @@ KEYV_EXTENDED	= &FF3C			\ where KEYV points when a ROM has it
 KEYV_ROM	= &0DDB				\ address and ROM number for that
 OLD_KEYV	= &0DED				\ the same for IND3V, which nothing uses
 HELD		= &0DEF				\ and the last byte of that, while KEYV_ROM is ours: the keys held
-HELD_SHIFT	= &40				\ as the MOS has them
+HELD_PAGING	= &40				\ Shift and Ctrl, as the MOS has them
 HELD_CTRL	= &80
+HELD_KEY	= &20				\ Shift shows as a key too. The MOS's answer has this bit set anyway
+HELD_SHIFT	= HELD_PAGING + HELD_KEY
 KEY_SHIFT	= &80				\ what the MOS asks for to test one key
 KEY_CTRL	= &81
 STACK_TOP	= &0200
@@ -72,7 +77,9 @@ OSBYTE	= &FFF4
 OS_MASTER	= 3				\ from OSBYTE 0, and later machines are higher
 
 MAILBOX_SIZE	= 128			\ a power of 2
-KEYS_FIRST		= &F6			\ this and above aren't typed
+KEYS_FIRST		= &F4			\ this and above aren't typed
+KEYS_KEY_DOWN	= &F4
+KEYS_KEY_UP	= &F5
 KEYS_CTRL_DOWN	= &F6
 KEYS_CTRL_UP	= &F7
 KEYS_CHECK		= &F8
@@ -480,13 +487,16 @@ SKIPTO &8300
 .write_data
 	SKIP 256
 
-\ A = one of the four KEYS_ codes for Shift and Ctrl. Those that let go are odd.
+\ A = one of the six KEYS_ codes for Shift and Ctrl. Those that let go are odd.
 \ Interrupts are off.
 .hold
-	LDX #HELD_SHIFT
+	LDX #HELD_PAGING
 	CMP #KEYS_SHIFT_UP
 	BCS hold_keys
 	LDX #HELD_CTRL
+	CMP #KEYS_CTRL_DOWN
+	BCS hold_keys
+	LDX #HELD_SHIFT
 
 .hold_keys					\ X = which keys
 	TAY
@@ -557,7 +567,7 @@ SKIPTO &8300
 
 .one_key
 	PHA
-	LDA #HELD_SHIFT
+	LDA #HELD_KEY
 	CPX #KEY_SHIFT
 	BEQ is_held
 	CPX #KEY_CTRL
