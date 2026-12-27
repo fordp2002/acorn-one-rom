@@ -11,6 +11,9 @@
 \   14  read a byte: returned in Y
 \ Works on OS 1.20 and later, and on the Master.
 \
+\ build.sh makes two of these: rfs_header.bin, with REMOTE = 0, does only that, and
+\ rfs_remote.bin, with REMOTE = 1, has remote control too. The rest of this is about it.
+\
 \ On a Master it also lets the PC control the BBC (tools/onerom_remote.py), once
 \ somebody has typed *REMOTE ON. *REMOTE OFF stops it. Until then the ROM asks for no
 \ polls, and tracing needs nothing from it. It stays on through resets, but not
@@ -96,9 +99,15 @@ ORG &8000
 	BEQ start_reading
 	CMP #SERVICE_BYTE
 	BEQ read_byte
+IF REMOTE
 	CMP #SERVICE_POLL
 	BEQ poll
 	JMP other_service
+ELSE
+	CMP #SERVICE_RESET
+	BEQ reset
+	RTS
+ENDIF
 
 .start_reading
 	PHA
@@ -137,6 +146,7 @@ ORG &8000
 	PLA
 	RTS
 
+IF REMOTE
 \ Y = ROMs still to be polled. The last one claims the call. If the polls are for
 \ other ROMs, this one isn't counted and must leave the call as it is.
 .poll
@@ -666,4 +676,29 @@ SKIPTO &8500
 
 ASSERT files = &8500		\ onerom_remote.py and selftest_rfs.mjs know this
 
-SAVE "rfs_header.bin", start, files
+ELSE
+\ Say that remote control is off, in case the PC later puts in the ROM that has it.
+.reset
+	PHA
+	LDA #0
+	STA TAKEN, X
+	PLA
+	RTS
+
+ASSERT P% <= &8181
+SKIPTO &8181
+
+.signature					\ in the same place and, for .park_code, like the other's
+	EQUS "ONEROM RFS"
+
+SKIPTO &8200
+
+.files
+ENDIF
+
+
+IF REMOTE
+	SAVE "rfs_remote.bin", start, files
+ELSE
+	SAVE "rfs_header.bin", start, files
+ENDIF

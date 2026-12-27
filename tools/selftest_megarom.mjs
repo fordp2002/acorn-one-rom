@@ -33,7 +33,7 @@ async function test(name) {
 	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "megarom"));
 	try {
 		const rom = path.join(folder, "reader.rom");
-		execFileSync("python3", [path.join(here, "rfs_rom.py"), rom, path.join(here, "../rom/megarom_reader.bin") + ",READER,FFFF2000,FFFF2000"]);
+		execFileSync("python3", [path.join(here, "rfs_rom.py"), "--remote", rom, path.join(here, "../rom/megarom_reader.bin") + ",READER,FFFF2000,FFFF2000"]);
 		cpu.ramRomOs.set(fs.readFileSync(rom), cpu.romOffset + 8 * BANK);
 		m.reset(true);
 		const printed = [];

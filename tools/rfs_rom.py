@@ -4,13 +4,16 @@
 """
 Pack files into a 16 KB sideways ROM for the BBC's ROM Filing System.
 
-  rfs_rom.py OUT.rom FILE[,NAME[,LOAD[,EXEC]]] ...
+  rfs_rom.py [--remote] OUT.rom FILE[,NAME[,LOAD[,EXEC]]] ...
 
 On the BBC: *ROM, then *CAT, LOAD, CHAIN, *LOAD, *RUN or *EXEC as usual.
 
 NAME defaults to the file's own name; LOAD and EXEC are hex. A FILE.inf beside
 the file ("NAME LOAD EXEC") supplies whatever isn't given. Otherwise LOAD is
 FFFF1900 and EXEC FFFF8023, which suit BASIC programs.
+
+With --remote the ROM also has remote control for a Master: see onerom_remote.py.
+Tracing works with either kind of ROM.
 """
 
 import argparse
@@ -22,7 +25,8 @@ ROM_BASE = 0x8000
 BLOCK = 256
 MAX_NAME = 10
 REMOTE_ON = 0x199				# remote_on in rfs_header.6502
-HEADER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rom", "rfs_header.bin")
+ROMS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rom")
+HEADER, REMOTE_HEADER = os.path.join(ROMS, "rfs_header.bin"), os.path.join(ROMS, "rfs_remote.bin")
 
 
 class RfsError(Exception):
@@ -65,9 +69,10 @@ def pack_file(name: str, load: int, exec_: int, data: bytes, address: int) -> by
 	return out
 
 
-def build_rom(title: str, files, remote_on: bool = False) -> bytes:
-	"""files: (name, load, exec, data) tuples. Returns the 16 KB image."""
-	rom = open(HEADER, "rb").read()
+def build_rom(title: str, files, remote: bool = False, remote_on: bool = False) -> bytes:
+	"""files: (name, load, exec, data) tuples. With remote, it has
+	remote control, which remote_on turns on from the start. Returns the 16 KB image."""
+	rom = open(REMOTE_HEADER if remote or remote_on else HEADER, "rb").read()
 	if remote_on:
 		rom = rom[:REMOTE_ON] + b"\1" + rom[REMOTE_ON + 1:]
 	for name, load, exec_, data in [("*%s*" % title, 0, 0, b"")] + list(files):
@@ -96,12 +101,13 @@ def read_spec(spec: str):
 def main() -> int:
 	ap = argparse.ArgumentParser(description="Pack files into a ROM Filing System ROM.")
 	ap.add_argument("--title", default="ONEROM", help="title shown first by *CAT, up to 8 characters")
-	ap.add_argument("--remote-on", action="store_true", help="have remote control on from when the Master is switched on, without *REMOTE ON")
+	ap.add_argument("--remote", action="store_true", help="add remote control for a Master, once *REMOTE ON is typed on it")
+	ap.add_argument("--remote-on", action="store_true", help="the same, and have it on from when the Master is switched on, without *REMOTE ON")
 	ap.add_argument("output")
 	ap.add_argument("files", nargs="+", metavar="FILE[,NAME[,LOAD[,EXEC]]]")
 	args = ap.parse_args()
 	try:
-		rom = build_rom(args.title, [read_spec(f) for f in args.files], args.remote_on)
+		rom = build_rom(args.title, [read_spec(f) for f in args.files], args.remote, args.remote_on)
 	except (RfsError, OSError) as e:
 		print("Error: %s" % e, file=sys.stderr)
 		return 1

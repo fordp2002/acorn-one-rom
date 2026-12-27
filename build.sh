@@ -5,8 +5,10 @@ set -e
 cd "$(dirname "$0")/rom"
 "${BEEBASM:-beebasm}" -i trace_test_rom.6502 -d -labels trace_test_rom.labels
 echo "Built rom/trace_test_rom.bin ($(wc -c < trace_test_rom.bin) bytes) and rom/trace_test_rom.labels"
-"${BEEBASM:-beebasm}" -i rfs_header.6502
+"${BEEBASM:-beebasm}" -i rfs_header.6502 -D REMOTE=0
 echo "Built rom/rfs_header.bin ($(wc -c < rfs_header.bin) bytes)"
+"${BEEBASM:-beebasm}" -i rfs_header.6502 -D REMOTE=1
+echo "Built rom/rfs_remote.bin ($(wc -c < rfs_remote.bin) bytes)"
 "${BEEBASM:-beebasm}" -i megarom_reader.6502
 echo "Built rom/megarom_reader.bin ($(wc -c < megarom_reader.bin) bytes)"
 "${BEEBASM:-beebasm}" -i mega_put.6502
@@ -16,3 +18,4 @@ echo "Built rom/mega_wait.bin ($(wc -c < mega_wait.bin) bytes)"
 "${BEEBASM:-beebasm}" -i hello_rom.6502
 echo "Built rom/hello_rom.bin ($(wc -c < hello_rom.bin) bytes)"
 python3 ../tools/make_rfs_demo.py rfs_demo.rom
+python3 ../tools/make_rfs_demo.py --remote rfs_demo_remote.rom

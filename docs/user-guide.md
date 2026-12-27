@@ -11,7 +11,7 @@ Put a One ROM in a spare ROM socket of a BBC Master 128, connect it to a PC by U
 
 Loading files needs no wiring. The others need one extra wire, and on some One ROMs two resistors.
 
-**Tracing only watches.** You use the Master's own keyboard as usual, and the One ROM runs nothing on it. Remote control is separate, and is off until you type `*REMOTE ON` on the Master (section 9).
+**Tracing only watches.** You use the Master's own keyboard as usual, and the One ROM runs nothing on it. Remote control is separate: you choose whether to put it in the ROM at all (section 3), and even then it is off until you type `*REMOTE ON` on the Master (section 9).
 
 **Contents:** [What you need](#1-what-you-need) · [Set up the PC](#2-set-up-the-pc) · [Make the ROM](#3-make-the-rom) · [Program and fit it](#4-program-the-one-rom-and-fit-it) · [Load files](#5-first-success-load-files) · [Fit the PHI2 lead](#6-fit-the-phi2-lead) · [Find a bug](#7-find-a-bug) · [Reading the results](#8-reading-the-results) · [Remote control](#9-remote-control-if-you-want-it) · [When it goes wrong](#10-when-it-goes-wrong) · [Commands](#11-commands-on-one-page)
 
@@ -76,6 +76,14 @@ tr '\n' '\r' < examples/BUG > BUG
 tools/rfs_rom.py my.rom BUG
 ```
 
+**With or without remote control?** That makes a ROM without it, which is all you need for tracing and for files. If you also want to type on the Master from the PC, or read its screen and memory, add `--remote`:
+
+```
+tools/rfs_rom.py --remote my.rom BUG
+```
+
+You can change your mind later without programming anything: see section 5.
+
 Now build the complete image for the One ROM: its own firmware, the USB and trace plugins, and your ROM. This is for revision A:
 
 ```
@@ -89,7 +97,7 @@ For another revision, change `fire-28-a`. For C and D, also use `--reserve-pin x
 
 ## 4. Program the One ROM and fit it
 
-> **Never use `onerom program` on a One ROM in a Master that is switched on.** The Master crashes as its ROM disappears. Do the first one on the desk. After that, `tools/onerom_remote.py program` does it safely in place (section 9).
+> **Never use `onerom program` on a One ROM in a Master that is switched on.** The Master crashes as its ROM disappears. Do the first one on the desk. After that, `tools/onerom_remote.py program` can do it safely in place, with remote control on (section 9).
 
 **1.** With the One ROM **out of the Master**, connect it to the PC and check the revision:
 
@@ -149,13 +157,15 @@ Then on the Master:
 
 That lasts until the One ROM loses power. Then it goes back to the files it was programmed with. Don't swap while the Master is loading a file.
 
+The same command changes between a ROM with remote control and one without. If remote control is on, type `*REMOTE OFF` on the Master first.
+
 | File | How to use it on the Master |
 | --- | --- |
 | Lines to type, as text | `*EXEC NAME` |
 | A BASIC program that the Master saved | `CHAIN "NAME"` |
 | Machine code | `*RUN NAME`. Give its addresses in hex when you pack it: `tools/rfs_rom.py my.rom GAME,GAME,3000,3000` |
 
-There is room for about 14,800 bytes. `*DISC` or `*ADFS` goes back to your discs.
+There is room for about 15,600 bytes, or 14,800 with remote control. `*DISC` or `*ADFS` goes back to your discs.
 
 ## 6. Fit the PHI2 lead
 
@@ -209,7 +219,7 @@ tools/onerom_trace.py decode --seconds 2
 
 You want `Result: PASS` at the end.
 
-To see on the PC whatever the Master prints, run this and use the Master. Ctrl-C stops it:
+**What the Master prints** can go to the PC too. This is off unless you ask for it. Start it, then use the Master. Ctrl-C turns it off again:
 
 ```
 tools/onerom_trace.py vdu
@@ -344,7 +354,7 @@ The decoder joins in the middle of a program, so take no notice of the first few
 
 ## 9. Remote control, if you want it
 
-You can also type on the Master from the PC, and read its screen and memory. Nothing above needs this. It suits a Master in another room, or a script that runs tests. It needs the PHI2 lead, except for `type`.
+You can also type on the Master from the PC, and read its screen and memory. Nothing above needs this. It suits a Master in another room, or a script that runs tests. It needs the PHI2 lead, except for `type`, and a ROM made with `tools/rfs_rom.py --remote`.
 
 On the Master, type:
 
@@ -391,7 +401,7 @@ tools/onerom_trace.py trigger 80 who --on write --value 0
 | --- | --- |
 | `*ROMS` doesn't show it | See the end of section 4 |
 | `remote control is off` | Only remote control needs it. To use it, type `*REMOTE ON` on the Master |
-| `*REMOTE ON` says `Bad command` | The Master can't see the ROM, or the ROM is from before version 7. Make it again with `tools/rfs_rom.py` |
+| `*REMOTE ON` says `Bad command`, or `has no remote control` | The ROM was made without it. Make one with `tools/rfs_rom.py --remote` and swap it in with `files` (section 5) |
 | `the BBC is waiting for Shift` | A long list has stopped at the end of a page. `tools/onerom_remote.py shift`, or `prompt` to give up on it |
 | `nothing was sent, because the BBC is busy` | A program is running. `prompt` presses Escape. If that doesn't do it, `break` |
 | `another command is using the One ROM` | Another of these tools is still running, perhaps in another window |
@@ -408,7 +418,7 @@ Don't switch the Master off and on as a habit. Ctrl-Break does the same job and 
 ## 11. Commands on one page
 
 ```
-tools/rfs_rom.py OUT.rom FILE ...            pack files in a ROM
+tools/rfs_rom.py OUT.rom FILE ...            pack files in a ROM. --remote adds remote control
 tools/onerom_remote.py files NEW.rom         swap the files in a running Master
 
 tools/onerom_trace.py  decode --seconds 2    check that it can follow the Master
@@ -416,7 +426,7 @@ tools/onerom_trace.py  decode --seconds 2    check that it can follow the Master
                        trigger ADDR NAME     record what leads up to ADDR being run
 ```
 
-With `*REMOTE ON` typed on the Master:
+With a ROM made with `--remote`, and `*REMOTE ON` typed on the Master:
 
 ```
 tools/onerom_remote.py state                 what is the Master doing?

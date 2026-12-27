@@ -30,7 +30,7 @@ from onerom_trace import NoReply, TraceError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 READER = os.path.join(HERE, "..", "rom", "megarom_reader.bin")
-DEMO = os.path.join(HERE, "..", "rom", "rfs_demo.rom")
+DEMO = os.path.join(HERE, "..", "rom", "rfs_demo_remote.rom")
 PAGES = 512
 BANK = 16384
 TRIES = 4
@@ -67,7 +67,7 @@ def ranges(numbers):
 
 def read() -> bytes:
 	pages = {}
-	image = rfs_rom.build_rom("READER", [("READER", 0xFFFF2000, 0xFFFF2000, open(READER, "rb").read())])
+	image = rfs_rom.build_rom("READER", [("READER", 0xFFFF2000, 0xFFFF2000, open(READER, "rb").read())], remote=True)
 	with tempfile.TemporaryDirectory() as folder:
 		name = os.path.join(folder, "reader.rom")
 		with open(name, "wb") as f:

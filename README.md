@@ -73,8 +73,8 @@ No further tests are added until these are proven on hardware.
 | `plugin/` | The One ROM plugin, its wiring and its tests |
 | `tools/onerom_trace.py` | Runs the plugin from the PC: saves captures, records what leads up to an address, and shows what a Master prints as it prints it |
 | `tools/bbc_names.py` | The MOS's names for addresses, and labels from a file |
-| `rom/rfs_header.6502` | Service code for a ROM Filing System ROM |
-| `rom/rfs_demo.rom` | Demo ROM with five files in it |
+| `rom/rfs_header.6502` | Service code for a ROM Filing System ROM, with and without remote control |
+| `rom/rfs_demo.rom`, `rom/rfs_demo_remote.rom` | Demo ROM with five files in it, without and with remote control |
 | `tools/rfs_rom.py` | Packs files into a ROM Filing System ROM |
 | `tools/onerom_remote.py` | Types on a Master and resets it, over USB, once `*REMOTE ON` has been typed there |
 | `tools/selftest_remote.py` | Tests it with a made-up Master |
@@ -103,10 +103,10 @@ No further tests are added until these are proven on hardware.
 `tools/rfs_rom.py` packs files into a 16 KB sideways ROM. It needs no plugin and no leads. Run `./build.sh` once first.
 
 ```
-tools/rfs_rom.py OUT.rom FILE[,NAME[,LOAD[,EXEC]]] ...
+tools/rfs_rom.py [--remote] OUT.rom FILE[,NAME[,LOAD[,EXEC]]] ...
 ```
 
-Names are 1 to 10 characters, addresses are hex. The largest single file is about 14,800 bytes; files that don't fit are refused.
+Names are 1 to 10 characters, addresses are hex. The largest single file is about 15,600 bytes, or 14,800 with `--remote`; files that don't fit are refused.
 
 With `rom/rfs_demo.rom` in a sideways ROM socket (not the OS socket), type:
 
@@ -123,9 +123,9 @@ With `rom/rfs_demo.rom` in a sideways ROM socket (not the OS socket), type:
 
 ## Remote control of a Master
 
-Every ROM made by `rfs_rom.py` also lets the PC control a Master over USB. It needs no RESET lead.
+A ROM made by `rfs_rom.py --remote` also lets the PC control a Master over USB. It needs no RESET lead. Without `--remote` the ROM has none of this in it, and tracing works just the same.
 
-**It is off until you type `*REMOTE ON` on the Master.** `*REMOTE OFF` stops it. It stays on through Break, Ctrl-Break and resets from the PC, and is off again at power-on. Tracing, and swapping the files with `files`, never need it. `rfs_rom.py --remote-on` makes a ROM that has it on from the start. Tested in an emulator with MOS 3.20 and 3.50, not yet on a real Master.
+**It is off until you type `*REMOTE ON` on the Master.** `*REMOTE OFF` stops it. It stays on through Break, Ctrl-Break and resets from the PC, and is off again at power-on. Tracing, and swapping the files with `files`, never need it. `rfs_rom.py --remote-on` makes a ROM that has it on from the start. `files` can change a running Master from one kind of ROM to the other while remote control is off. On a real Master with MOS 3.53 it is off after programming, and tracing works with either ROM. The switch itself is tested in an emulator only, with MOS 3.20 and 3.50.
 
 ```
 tools/onerom_remote.py state               # what is the BBC doing?
@@ -155,7 +155,7 @@ The PC writes to a mailbox in the One ROM's copy of the ROM, and while remote co
 
 `write` and `load` change &0000 to &7FFF only, and read it back. They refuse the stack and the bytes the MOS and this ROM are using. Each write is done once. 16 KB takes about 7 seconds. Whole pages go by way of the part of the ROM that holds the files, which is put back afterwards, so don't load a file from the ROM at the same time. If the PC is stopped part way, send the files again with `files`. To run a BASIC program put at `PAGE` this way, type `OLD` first.
 
-`program` first parks the Master in a loop in its own RAM. Without that, the MOS goes on polling a ROM that isn't there and runs whatever it finds. When the new ROM is back the Master is reset. On a real Master it took 13 seconds, with nobody touching the machine (26 December 2026). The new image must also hold a ROM from `rfs_rom.py`, or the Master stays parked until Ctrl-Break.
+`program` first parks the Master in a loop in its own RAM. Without that, the MOS goes on polling a ROM that isn't there and runs whatever it finds. When the new ROM is back the Master is reset. On a real Master it took 13 seconds, with nobody touching the machine (26 December 2026). The new image must also hold a ROM from `rfs_rom.py`, of either kind, or the Master stays parked until Ctrl-Break.
 
 It needs the MOS's interrupts, so it can't recover a crashed machine; that needs the RESET lead. OS 1.20 has no such polling, so it doesn't work on a Model B. Proven on a real Master with MOS 3.50 (26 December 2026): typing, Escape, both resets, and loading a file after swapping the ROM with no Break. Just after a reset the BBC can take over 10 seconds to start reading its keyboard; what was sent waits for it.
 
@@ -167,7 +167,7 @@ With the plugin and its PHI2 lead, the One ROM decodes the Master's instructions
 tools/onerom_trace.py vdu
 ```
 
-Ctrl-C stops it. See "Live decoding" in `plugin/README.md`.
+It is off unless this is running, and Ctrl-C stops it. It needs nothing from the ROM. See "Live decoding" in `plugin/README.md`.
 
 ## Reading a Master's MegaROM
 

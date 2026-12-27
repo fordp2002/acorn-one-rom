@@ -19,17 +19,19 @@ Control a Master over USB, through a One ROM serving an RFS ROM.
                                       write to the BBC's memory. All are in hex
   onerom_remote.py load FILE ADDRESS  put a file in the BBC's memory
   onerom_remote.py screen             show the text on the BBC's screen, in mode 7
-  onerom_remote.py files FILE.rom     swap in another ROM from rfs_rom.py, until
-                                      the One ROM next restarts
+  onerom_remote.py files FILE.rom     swap in another ROM from rfs_rom.py, with or
+                                      without remote control, until the One ROM
+                                      next restarts
   onerom_remote.py program FILE.bin   program the One ROM. The BBC waits in RAM
                                       meanwhile, then is reset
 
 "run" and "type" send nothing unless the BBC is waiting for input. "run" holds
 Shift down, so that paged output doesn't stop.
 
-Remote control is off when the BBC is switched on. Type *REMOTE ON on its keyboard to
-use it, and *REMOTE OFF to stop. It stays on through resets. Only "state" and "files"
-work without it, and all of onerom_trace.py does.
+The ROM must have remote control in it: make it with "rfs_rom.py --remote". Even then
+it is off when the BBC is switched on. Type *REMOTE ON on its keyboard to
+use it, and *REMOTE OFF to stop. It stays on through resets. "state" and "files" work
+without it, and so does all of onerom_trace.py.
 
 It works while the MOS's interrupts are running, so not on a crashed machine or
 in a program that turns interrupts off.
@@ -55,6 +57,7 @@ ROM_SIZE = 16384
 MAILBOX, MAILBOX_SIZE = 0x100, 128
 END = 0x180
 SIGNATURE = b"ONEROM REMOTE "
+NO_REMOTE_SIGNATURE = b"ONEROM RFS"		# in the same place in a ROM without remote control
 # After it comes the version, a digit. 2 has Shift and parking, 3 reads memory,
 # 4 shadow memory too, 5 writes memory, 6 writes whole pages, 7 is off until *REMOTE ON.
 OLDEST, READS_MEMORY, READS_SHADOW, WRITES_MEMORY, WRITES_PAGES, HAS_SWITCH = 2, 3, 4, 5, 6, 7
@@ -67,7 +70,8 @@ CHECK_PAGE, COPY_PAGE, WRITE, SHIFT_UP, SHIFT_DOWN, PARK, BREAK, POWER_ON = rang
 ESCAPE = 27
 CHUNK = 64
 
-INPUT, SHIFT, BUSY, OFF, PARKED, REMOTE_OFF = range(6)
+INPUT, SHIFT, BUSY, OFF, PARKED, REMOTE_OFF, NO_REMOTE = range(7)
+UNREACHABLE = (OFF, PARKED, REMOTE_OFF, NO_REMOTE)
 STATES = {
 	INPUT: "waiting for input",
 	SHIFT: "waiting for Shift, at the end of a page",
@@ -75,6 +79,7 @@ STATES = {
 	OFF: "not polling the One ROM: it has crashed, or interrupts are off. It needs Ctrl-Break by hand",
 	PARKED: "parked, waiting for the One ROM to be programmed",
 	REMOTE_OFF: "running, but remote control is off: type *REMOTE ON on its keyboard",
+	NO_REMOTE: "running, but the ROM in the One ROM has no remote control. rfs_rom.py --remote makes one that has",
 }
 
 
@@ -129,8 +134,15 @@ def files_at(version: int) -> int:
 	return 0x500 if version >= HAS_SWITCH else 0x400
 
 
+def is_ours(image: bytes) -> bool:
+	"""Is this a ROM from rfs_rom.py that can be swapped?"""
+	return version_of(image[END:]) >= OLDEST or image[END + 1:END + 1 + len(NO_REMOTE_SIGNATURE)] == NO_REMOTE_SIGNATURE
+
+
 def mailbox_end(needed: int = OLDEST) -> int:
 	data = peek(END, 2 + len(SIGNATURE))
+	if data[1:1 + len(NO_REMOTE_SIGNATURE)] == NO_REMOTE_SIGNATURE:
+		raise RemoteError("the ROM in the One ROM has no remote control. rfs_rom.py --remote makes one that has")
 	if data[0] >= MAILBOX_SIZE or version_of(data) < OLDEST:
 		raise RemoteError("the One ROM isn't serving a ROM with remote control, or it is an old one")
 	if version_of(data) < needed:
@@ -219,7 +231,9 @@ def full_state(link, bus: bytes) -> int:
 	"""As state_of, but tells a BBC that doesn't poll the One ROM from one that has
 	stopped. If the MOS is running and doesn't poll, nothing has asked it to."""
 	now = state_of(bus)
-	return REMOTE_OFF if now == OFF and (wants_key(bus) or interrupted(link)) else now
+	if now == OFF and (wants_key(bus) or interrupted(link)):
+		return REMOTE_OFF if version_of(peek(END, 2 + len(SIGNATURE))) else NO_REMOTE
+	return now
 
 
 def state(link) -> int:
@@ -525,13 +539,13 @@ def press_return(link, quiet: float, timeout: float, on_bytes) -> bytes:
 def need_input(link):
 	now = state(link)
 	if now != INPUT:
-		raise RemoteError("nothing was sent, because the BBC is %s%s" % (STATES[now], "" if now in (OFF, PARKED, REMOTE_OFF) else ". \"prompt\" gets it back to BASIC"))
+		raise RemoteError("nothing was sent, because the BBC is %s%s" % (STATES[now], "" if now in UNREACHABLE else ". \"prompt\" gets it back to BASIC"))
 
 
 def prompt(link):
 	"""Get back to BASIC's prompt from whatever the BBC is doing, short of a reset."""
 	now = state(link)
-	if now in (OFF, PARKED, REMOTE_OFF):
+	if now in UNREACHABLE:
 		raise RemoteError("the BBC is %s" % STATES[now])
 	# Escape also ends a wait for Shift, and clears a part-typed line.
 	send(bytes([SHIFT_UP, ESCAPE]), 10, link)
@@ -577,7 +591,7 @@ def program(name: str):
 	except (RemoteError, subprocess.TimeoutExpired) as e:
 		raise RemoteError("%s. The BBC stays parked until the One ROM is programmed, or Ctrl-Break" % e)
 	link, now = wait_back(30)
-	if now == REMOTE_OFF:
+	if now in (REMOTE_OFF, NO_REMOTE):
 		print("Programmed, and the BBC has been reset. It is %s" % STATES[now])
 		return
 	prompt(link)
@@ -604,7 +618,7 @@ def wait_back(seconds: float):
 			return link, now
 		# A BBC still starting up doesn't wait for a key.
 		if now == OFF and wants_key(bus):
-			return link, REMOTE_OFF
+			return link, full_state(link, bus)
 	raise RemoteError("the One ROM was programmed, but the BBC is %s" % (STATES[now] if now is not None else "out of sight"))
 
 
@@ -635,35 +649,52 @@ def power_on():
 	return link
 
 
+def same_code(image: bytes, live: bytes) -> bool:
+	"""Are these the same but for the files, the mailbox and what the PC writes to?"""
+	version = version_of(live[END:])
+	if not version:
+		return image[:0x200] == live[:0x200]
+	has_switch = version >= HAS_SWITCH
+	return all(image[first:last] == live[first:last] for first, last in ((0, MAILBOX), (END + 1, PEEK_COUNT), (REMOTE_ON + has_switch, WRITE_DATA), (WRITE_DATA + 256, files_at(version))))
+
+
 def files(name: str):
 	image = bytearray(open(name, "rb").read())
-	if len(image) != ROM_SIZE or version_of(image[END:END + 2 + len(SIGNATURE)]) < OLDEST:
+	if len(image) != ROM_SIZE or not is_ours(image):
 		raise RemoteError("%s is not a 16 KB ROM from this version of rfs_rom.py" % name)
-	mailbox_end()
-	version = version_of(image[END:END + 2 + len(SIGNATURE)])
-	has_switch = version >= HAS_SWITCH
-	# The BBC may run the start of the ROM 100 times a second, so that can't change.
-	for first, last in ((0, MAILBOX), (END + 1, PEEK_COUNT), (REMOTE_ON + has_switch, WRITE_DATA), (WRITE_DATA + 256, files_at(version))):
-		if image[first:last] != peek(first, last - first):
-			raise RemoteError("%s has another version of remote control: program it instead" % name)
-	# Keep the mailbox as it is, or the BBC would type what it found there.
-	image[MAILBOX:END + 1] = peek(MAILBOX, MAILBOX_SIZE + 1)
-	if has_switch:
-		image[REMOTE_ON:REMOTE_ON + 1] = peek(REMOTE_ON, 1)
+	live = peek(0, ROM_SIZE)
+	if not is_ours(live):
+		raise RemoteError("the ROM in the One ROM isn't one from rfs_rom.py, or it is an old one")
+	version = version_of(live[END:])
+	if same_code(image, live):
+		if version:
+			# Keep the mailbox as it is, or the BBC would type what it found there.
+			image[MAILBOX:END + 1] = peek(MAILBOX, MAILBOX_SIZE + 1)
+		if version >= HAS_SWITCH:
+			image[REMOTE_ON:REMOTE_ON + 1] = live[REMOTE_ON:REMOTE_ON + 1]
+	elif version:
+		# With remote control on, the BBC runs the ROM 100 times a second, so its code can't change.
+		link = need_trace()
+		if version < HAS_SWITCH or state(link) != REMOTE_OFF:
+			raise RemoteError("%s has other code in it, so it can't replace the ROM while remote control is on. Type *REMOTE OFF on the BBC first, or program it instead" % name)
 	poke(0, bytes(image))
 	if peek(0, ROM_SIZE) != bytes(image):
 		raise RemoteError("the ROM did not read back correctly: send it again")
-	print("The BBC can now use the files in %s" % name)
+	print("The BBC can now use the files in %s. That ROM %s remote control" % (name, "has" if version_of(image[END:]) else "doesn't have"))
 
 
 def show_state():
 	link = open_trace()
-	end = mailbox_end()
 	if not link:
+		mailbox_end()
 		print("The ROM has remote control. Without PHI2 there is no way to see the BBC")
 		return
 	bus = look(link)
 	now = full_state(link, bus)
+	if now in UNREACHABLE:
+		print("The BBC is %s" % STATES[now])
+		return
+	end = mailbox_end()
 	place = find_taken(bus)
 	waiting = 0 if place is None else (end - place) % MAILBOX_SIZE
 	print("The BBC is %s%s" % (STATES[now], ", with %d characters still to take" % waiting if waiting else ""))

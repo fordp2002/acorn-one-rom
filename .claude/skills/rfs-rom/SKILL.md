@@ -17,10 +17,11 @@ Run everything from the top of the repository.
 
 ```
 ./build.sh          # once: makes rom/rfs_header.bin; needs beebasm
-tools/rfs_rom.py OUT.rom FILE[,NAME[,LOAD[,EXEC]]] ...
+tools/rfs_rom.py [--remote] OUT.rom FILE[,NAME[,LOAD[,EXEC]]] ...
 ```
 
-- About 14,800 bytes in all. The tool refuses anything too big.
+- `--remote` adds remote control for a Master. Ask whether the user wants it; tracing doesn't need it.
+- About 15,600 bytes in all, or 14,800 with `--remote`. The tool refuses anything too big.
 - Names are 1 to 10 characters, no spaces. Addresses are hex.
 - BASIC programs must be tokenised, and need no addresses. Machine code needs both.
 - `NAME.inf` beside a file supplies its name and addresses.
@@ -31,7 +32,7 @@ tools/rfs_rom.py OUT.rom FILE[,NAME[,LOAD[,EXEC]]] ...
 
 ## 3. Swap the files in (Master, no programming)
 
-If the One ROM already serves a ROM with remote control, nothing needs programming or resetting. `files` always works. Typing needs `*REMOTE ON` typed on the machine first, which `state` will say. Otherwise ask the user to type the commands there. Ask before typing on or resetting the user's machine.
+If the One ROM already serves a ROM with remote control, nothing needs programming or resetting. `files` always works. Typing needs a ROM made with `--remote`, and `*REMOTE ON` typed on the machine first; `state` says which is missing. Otherwise ask the user to type the commands there. Ask before typing on or resetting the user's machine.
 
 ```
 tools/onerom_remote.py state                 # what is the BBC doing? "prompt" gets it back to BASIC

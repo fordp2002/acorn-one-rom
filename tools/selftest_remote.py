@@ -15,8 +15,10 @@ import tempfile
 import onerom_remote as tool
 from rfs_rom import build_rom
 
-NEW = build_rom("TEST", [("ONE", 0, 0, b"one\r")])
-OTHER = build_rom("TEST", [("TWO", 0, 0, b"two\r")])
+NEW = build_rom("TEST", [("ONE", 0, 0, b"one\r")], remote=True)
+OTHER = build_rom("TEST", [("TWO", 0, 0, b"two\r")], remote=True)
+PLAIN = build_rom("TEST", [("ONE", 0, 0, b"one\r")])
+PLAIN_OTHER = build_rom("TEST", [("TWO", 0, 0, b"two\r")])
 WAITS_FOR_KEY = b"\x6C\x2C\x02" + bytes(60)
 
 
@@ -31,7 +33,10 @@ class Master:
 	def __init__(self, rom=NEW, on=True, crashed=False, asleep=False, new_flag=0, phi2=True):
 		self.rom = bytearray(rom)
 		self.on, self.crashed, self.asleep, self.phi2 = on, crashed, asleep, phi2
-		self.rom[tool.REMOTE_ON] = new_flag
+		if self.switched():
+			self.rom[tool.REMOTE_ON] = new_flag
+		elif not tool.version_of(self.rom[tool.END:]):
+			self.on = False
 		self.place = self.rom[tool.END]
 		self.parked = False
 		self.flag_at_reset = None
@@ -82,7 +87,8 @@ class Master:
 		was_on = self.on and self.switched()
 		self.rom[:] = open(args[-1], "rb").read()
 		self.parked = False
-		self.on = was_on or not self.switched()
+		version = tool.version_of(self.rom[tool.END:])
+		self.on = version != 0 and (was_on or version < tool.HAS_SWITCH)
 		self.place = self.rom[tool.END]
 
 
@@ -110,9 +116,12 @@ def main() -> int:
 
 	# The pattern the tool looks for is what the ROM has.
 	check("the poll in the ROM", NEW[:0x100].count(b"\xBD\xF0\x0D\x29\x7F\xA8\xCC\x80\x81") == 1)
-	check("the flag in the ROM", NEW[tool.REMOTE_ON] == 0 and build_rom("T", [], True)[tool.REMOTE_ON] == 1)
+	check("the flag in the ROM", NEW[tool.REMOTE_ON] == 0 and build_rom("T", [], remote_on=True)[tool.REMOTE_ON] == 1)
 	check("where the files start", NEW[tool.files_at(7)] == ord("*") and NEW[tool.files_at(7) - 1] != ord("*"))
 
+	check("the ROM without remote control", b"\xF0\x0D" not in PLAIN[:0x100].replace(b"\x9D\xF0\x0D", b"") and PLAIN[0x200] == ord("*"))
+
+	NONE_TEXT = "has no remote control"
 	OFF_TEXT = "remote control is off: type *REMOTE ON"
 	with tempfile.TemporaryDirectory() as folder:
 		def file(name, data):
@@ -121,6 +130,7 @@ def main() -> int:
 				f.write(data)
 			return name
 
+		plain, plain_other = file("plain", PLAIN), file("plain_other", PLAIN_OTHER)
 		new, other, old = file("new", NEW), file("other", OTHER), file("old", older(NEW))
 		for what, master, args, status, text in (
 			("state when on", Master(), ["state"], 0, "waiting for input"),
@@ -140,6 +150,20 @@ def main() -> int:
 			("files when off", Master(on=False), ["files", other], 0, "can now use"),
 			("files on an older ROM", Master(older(NEW)), ["files", other], 1, "program it instead"),
 			("files from an older ROM", Master(), ["files", old], 1, "program it instead"),
+			("files of the other kind when on", Master(), ["files", plain], 1, "*REMOTE OFF"),
+			("files of the other kind when crashed", Master(on=False, crashed=True), ["files", plain], 1, "*REMOTE OFF"),
+			("files of the other kind when off", Master(on=False), ["files", plain], 0, "doesn't have remote"),
+			("files, both without remote control", Master(PLAIN), ["files", plain_other], 0, "doesn't have remote"),
+			("the same with no PHI2", Master(PLAIN, phi2=False), ["files", plain_other], 0, "doesn't have remote"),
+			("files that add remote control", Master(PLAIN), ["files", other], 0, "has remote"),
+			("files on somebody else's ROM", Master(bytes(16384)), ["files", other], 1, "isn't one from"),
+			("state without remote control", Master(PLAIN), ["state"], 0, NONE_TEXT),
+			("state without it when crashed", Master(PLAIN, crashed=True), ["state"], 0, "Ctrl-Break"),
+			("type without remote control", Master(PLAIN), ["type", "A"], 1, NONE_TEXT),
+			("type without it or PHI2", Master(PLAIN, phi2=False), ["type", "A"], 1, NONE_TEXT),
+			("prompt without remote control", Master(PLAIN), ["prompt"], 1, NONE_TEXT),
+			("program a ROM without it", Master(), ["program", plain], 0, NONE_TEXT),
+			("program when it has none", Master(PLAIN), ["program", other], 1, NONE_TEXT),
 			("program when on", Master(), ["program", other], 0, "at BASIC's prompt"),
 			("program when off", Master(on=False), ["program", other], 1, OFF_TEXT),
 			("program over an older ROM", Master(older(NEW)), ["program", other], 0, OFF_TEXT),
@@ -148,7 +172,7 @@ def main() -> int:
 			got = attempt(master, *args)
 			check(what, got[0] == status and text in got[1], got)
 			if status and "A" in args:
-				check(what + ": nothing was left to take", master.rom[tool.END] == 0)
+				check(what + ": nothing was left to take", master.rom[tool.END] in (0, PLAIN[tool.END]))
 
 		for flag in (0, 1):
 			master = Master(new_flag=flag)
