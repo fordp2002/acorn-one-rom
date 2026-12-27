@@ -32,7 +32,7 @@ tools/rfs_rom.py [--remote] OUT.rom FILE[,NAME[,LOAD[,EXEC]]] ...
 
 ## 3. Swap the files in (Master, no programming)
 
-If the One ROM already serves a ROM with remote control, nothing needs programming or resetting. `files` always works. Typing needs a ROM made with `--remote`, and `*REMOTE ON` typed on the machine first; `state` says which is missing. Otherwise ask the user to type the commands there. Ask before typing on or resetting the user's machine.
+If the One ROM already serves a ROM with remote control, nothing needs programming or resetting. `files` always works. Typing needs a ROM made with `--remote`; `state` says if it isn't. Otherwise ask the user to type the commands there. Ask before typing on or resetting the user's machine.
 
 ```
 tools/onerom_remote.py state                 # what is the BBC doing? "prompt" gets it back to BASIC

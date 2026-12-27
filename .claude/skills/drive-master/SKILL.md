@@ -21,7 +21,7 @@ tools/onerom_remote.py prompt        # to BASIC's prompt. It presses Escape: ask
 | waiting for input | Go on |
 | waiting for Shift | `shift` shows the next page. `prompt` gives up on it |
 | busy | A program is running. Leave it alone unless it is yours |
-| remote control is off | Ask the user to type `*REMOTE ON` on the Master. It lasts until power-off |
+| remote control is off | Ask the user to press Ctrl-Break, or type `*REMOTE ON`. It is on after every reset, unless somebody typed `*REMOTE OFF` |
 | has no remote control | A ROM made with `rfs_rom.py --remote` is needed: see the rfs-rom skill |
 | not polling the One ROM | It has crashed. Ask the user to press Ctrl-Break. Don't ask for a power cycle |
 

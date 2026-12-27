@@ -30,16 +30,13 @@ def older(rom: bytes) -> bytes:
 class Master:
 	"""Stands in for the BBC and the One ROM."""
 
-	def __init__(self, rom=NEW, on=True, crashed=False, asleep=False, new_flag=0, phi2=True):
+	def __init__(self, rom=NEW, on=True, crashed=False, asleep=False, phi2=True):
 		self.rom = bytearray(rom)
 		self.on, self.crashed, self.asleep, self.phi2 = on, crashed, asleep, phi2
-		if self.switched():
-			self.rom[tool.REMOTE_ON] = new_flag
-		elif not tool.version_of(self.rom[tool.END:]):
+		if not tool.version_of(self.rom[tool.END:]):
 			self.on = False
 		self.place = self.rom[tool.END]
-		self.parked = False
-		self.flag_at_reset = None
+		self.parked = self.deaf = False
 		self.typed = b""
 
 	def switched(self) -> bool:
@@ -52,11 +49,11 @@ class Master:
 			if key == tool.PARK:
 				self.parked = True
 			elif key == tool.POWER_ON:
-				self.flag_at_reset = self.rom[tool.REMOTE_ON]
-				self.on = not self.switched() or self.flag_at_reset != 0
 				self.place = self.rom[tool.END]
 			else:
 				self.typed += bytes([key])
+				if self.typed.endswith(b"*REMOTE OFF\r") and self.switched() and not self.deaf:
+					self.on = False
 
 	def look(self, link) -> bytes:
 		self.poll()
@@ -84,11 +81,10 @@ class Master:
 	def onerom(self, *args, timeout=30):
 		"""Program it: the Master is reset when the ROM is back."""
 		assert args[0] == "program" and self.parked
-		was_on = self.on and self.switched()
 		self.rom[:] = open(args[-1], "rb").read()
 		self.parked = False
 		version = tool.version_of(self.rom[tool.END:])
-		self.on = version != 0 and (was_on or version < tool.HAS_SWITCH)
+		self.on = version != 0
 		self.place = self.rom[tool.END]
 
 
@@ -116,7 +112,6 @@ def main() -> int:
 
 	# The pattern the tool looks for is what the ROM has.
 	check("the poll in the ROM", NEW[:0x100].count(b"\xBD\xF0\x0D\x29\x7F\xA8\xCC\x80\x81") == 1)
-	check("the flag in the ROM", NEW[tool.REMOTE_ON] == 0 and build_rom("T", [], remote_on=True)[tool.REMOTE_ON] == 1)
 	check("where the files start", NEW[tool.files_at(7)] == ord("*") and NEW[tool.files_at(7) - 1] != ord("*"))
 
 	check("the ROM without remote control", b"\xF0\x0D" not in PLAIN[:0x100].replace(b"\x9D\xF0\x0D", b"") and PLAIN[0x200] == ord("*"))
@@ -143,17 +138,18 @@ def main() -> int:
 			("type when on", Master(), ["type", "A"], 0, "has taken it"),
 			("type when off", Master(on=False), ["type", "A"], 1, OFF_TEXT),
 			("type anyway when off", Master(on=False), ["type", "--anyway", "A"], 1, OFF_TEXT),
-			("type with no PHI2", Master(on=False, phi2=False), ["type", "A"], 0, "*REMOTE ON"),
+			("type with no PHI2", Master(on=False, phi2=False), ["type", "A"], 0, "*REMOTE OFF"),
 			("run when off", Master(on=False), ["run", "A"], 1, OFF_TEXT),
 			("break when off", Master(on=False), ["break"], 1, OFF_TEXT),
 			("break when crashed", Master(crashed=True), ["break"], 1, "Ctrl-Break"),
 			("write when off", Master(on=False), ["write", "2000", "1"], 1, OFF_TEXT),
 			("files when on", Master(), ["files", other], 0, "can now use"),
 			("files when off", Master(on=False), ["files", other], 0, "can now use"),
-			("files on an older ROM", Master(older(NEW)), ["files", other], 1, "program it instead"),
-			("files from an older ROM", Master(), ["files", old], 1, "program it instead"),
-			("files of the other kind when on", Master(), ["files", plain], 1, "*REMOTE OFF"),
-			("files of the other kind when crashed", Master(on=False, crashed=True), ["files", plain], 1, "*REMOTE OFF"),
+			("files on an older ROM", Master(older(NEW)), ["files", other], 1, "program a new one"),
+			("files from an older ROM", Master(), ["files", old], 0, "It is off until Ctrl-Break"),
+			("files of the other kind when on", Master(), ["files", plain], 0, "doesn't have remote"),
+			("files of the other kind when crashed", Master(on=False, crashed=True), ["files", plain], 1, "to a prompt first"),
+			("files of the other kind when busy", Master(asleep=True), ["files", plain], 1, "to a prompt first"),
 			("files of the other kind when off", Master(on=False), ["files", plain], 0, "doesn't have remote"),
 			("files, both without remote control", Master(PLAIN), ["files", plain_other], 0, "doesn't have remote"),
 			("the same with no PHI2", Master(PLAIN, phi2=False), ["files", plain_other], 0, "doesn't have remote"),
@@ -163,7 +159,9 @@ def main() -> int:
 			("rom with no PHI2", Master(PLAIN, phi2=False), ["rom", mine_file], 0, "can use it now"),
 			("rom on a crashed BBC", Master(on=False, crashed=True), ["rom", mine_file], 0, "can use it now"),
 			("rom when remote control is off", Master(on=False), ["rom", mine_file], 0, "can use it now"),
-			("rom when remote control is on", Master(), ["rom", mine_file], 1, "*REMOTE OFF"),
+			("rom when remote control is on", Master(), ["rom", mine_file], 0, "can use it now"),
+			("rom when busy", Master(asleep=True), ["rom", mine_file], 1, "to a prompt first"),
+			("rom over an older one", Master(older(NEW)), ["rom", mine_file], 1, "program a new one"),
 			("rom when that can't be seen", Master(phi2=False), ["rom", mine_file], 1, "without PHI2"),
 			("rom, the same again", Master(mine.ljust(16384, b"\xFF")), ["rom", mine_file], 0, "already"),
 			("rom, back to the RFS", Master(mine.ljust(16384, b"\xFF")), ["rom", plain], 0, "can use it now"),
@@ -179,7 +177,7 @@ def main() -> int:
 			("program when it has none", Master(PLAIN), ["program", other], 1, NONE_TEXT),
 			("program when on", Master(), ["program", other], 0, "at BASIC's prompt"),
 			("program when off", Master(on=False), ["program", other], 1, OFF_TEXT),
-			("program over an older ROM", Master(older(NEW)), ["program", other], 0, OFF_TEXT),
+			("program over an older ROM", Master(older(NEW)), ["program", other], 0, "at BASIC's prompt"),
 			("program an older ROM", Master(), ["program", old], 0, "at BASIC's prompt"),
 		):
 			got = attempt(master, *args)
@@ -191,22 +189,21 @@ def main() -> int:
 		attempt(master, "rom", mine_file)
 		check("rom is all there", master.rom == mine.ljust(16384, b"\xFF"))
 		master = Master()
-		attempt(master, "rom", mine_file)
-		check("rom refused leaves the old one", master.rom == NEW)
-
-		for flag in (0, 1):
-			master = Master(new_flag=flag)
-			got = attempt(master, "files", other)
-			check("files leaves the flag at %d" % flag, got[0] == 0 and master.rom[tool.REMOTE_ON] == flag and master.rom[0x500:] == OTHER[0x500:], got)
+		got = attempt(master, "rom", mine_file)
+		check("remote control goes off before the ROM does", got[0] == 0 and not master.on and master.typed == b"*REMOTE OFF\r", (got, master.typed))
+		master = Master()
+		master.deaf = True
+		clock = [0.0]
+		real, tool.time.monotonic = tool.time.monotonic, lambda: clock.__setitem__(0, clock[0] + 1) or clock[0]
+		got = attempt(master, "rom", mine_file)
+		tool.time.monotonic = real
+		check("if it doesn't, the ROM stays", got[0] == 1 and "not replaced" in got[1] and master.rom[0x200:] == NEW[0x200:], got)
+		master = Master()
+		got = attempt(master, "files", other)
+		check("files alone leave it on", got[0] == 0 and master.on and not master.typed and master.rom[0x500:] == OTHER[0x500:], got)
+		for what, master, status in (("power-on", Master(), 0), ("power-on when off", Master(on=False), 1), ("power-on with an older ROM", Master(older(NEW)), 0)):
 			got = attempt(master, "power-on")
-			check("power-on with the flag at %d" % flag, got[0] == 0 and master.flag_at_reset == 1 and master.on and master.rom[tool.REMOTE_ON] == flag, got)
-		master = Master(on=False)
-		got = attempt(master, "power-on")
-		check("power-on when off", got[0] == 1 and OFF_TEXT in got[1] and master.rom[tool.REMOTE_ON] == 0, got)
-		master = Master(older(NEW))
-		before = master.rom[tool.REMOTE_ON]
-		got = attempt(master, "power-on")
-		check("power-on with an older ROM", got[0] == 0 and master.flag_at_reset == before, got)
+			check(what, got[0] == status and (master.on or OFF_TEXT in got[1]), got)
 	print("%d failed" % failed if failed else "All passed")
 	return 1 if failed else 0
 

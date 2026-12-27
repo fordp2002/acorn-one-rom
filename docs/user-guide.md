@@ -11,7 +11,7 @@ Put a One ROM in a spare ROM socket of a BBC Master 128, connect it to a PC by U
 
 Loading files needs no wiring. The others need one extra wire, and on some One ROMs two resistors.
 
-**Tracing only watches.** You use the Master's own keyboard as usual, and the One ROM runs nothing on it. Remote control is separate: you choose whether to put it in the ROM at all (section 3), and even then it is off until you type `*REMOTE ON` on the Master (section 9).
+**Tracing only watches.** You use the Master's own keyboard as usual, and the One ROM runs nothing on it. Remote control is separate: you choose whether to put it in the ROM at all (section 3), and `*REMOTE OFF` stops it (section 9).
 
 **Contents:** [What you need](#1-what-you-need) · [Set up the PC](#2-set-up-the-pc) · [Make the ROM](#3-make-the-rom) · [Program and fit it](#4-program-the-one-rom-and-fit-it) · [Load files](#5-first-success-load-files) · [Fit the PHI2 lead](#6-fit-the-phi2-lead) · [Find a bug](#7-find-a-bug) · [Reading the results](#8-reading-the-results) · [Remote control](#9-remote-control-if-you-want-it) · [When it goes wrong](#10-when-it-goes-wrong) · [Commands](#11-commands-on-one-page)
 
@@ -356,13 +356,7 @@ The decoder joins in the middle of a program, so take no notice of the first few
 
 You can also type on the Master from the PC, and read its screen and memory. Nothing above needs this. It suits a Master in another room, or a script that runs tests. It needs the PHI2 lead, except for `type`, and a ROM made with `tools/rfs_rom.py --remote`.
 
-On the Master, type:
-
-```
-*REMOTE ON
-```
-
-It answers `Remote control is on`. It stays on through Break, Ctrl-Break and any reset from the PC, until the Master is switched off. `*REMOTE OFF` stops it sooner. While it is on, the Master looks for something from the PC 100 times a second, which takes about 2% of its time.
+With that ROM it is on from when the Master starts. `*REMOTE OFF` stops it, until `*REMOTE ON` or the next reset. If you have just swapped the ROM in with `files`, press Ctrl-Break once. While it is on, the Master looks for something from the PC 100 times a second, which takes about 2% of its time.
 
 `run` types a line and shows what the Master prints:
 
@@ -411,14 +405,12 @@ tools/onerom_remote.py type RUN
 tools/onerom_trace.py trigger 80 who --on write --value 0
 ```
 
-**To have it on from the start,** say if nobody will be at the Master, make the ROM with `tools/rfs_rom.py --remote-on` and program the One ROM with that.
-
 ## 10. When it goes wrong
 
 | What you see | What to do |
 | --- | --- |
 | `*ROMS` doesn't show it | See the end of section 4 |
-| `remote control is off` | Only remote control needs it. To use it, type `*REMOTE ON` on the Master |
+| `remote control is off` | Only remote control needs it. Type `*REMOTE ON` on the Master, or press Ctrl-Break |
 | `*REMOTE ON` says `Bad command`, or `has no remote control` | The ROM was made without it. Make one with `tools/rfs_rom.py --remote` and swap it in with `files` (section 5) |
 | `the BBC is waiting for Shift` | A long list has stopped at the end of a page. `tools/onerom_remote.py shift`, or `prompt` to give up on it |
 | `nothing was sent, because the BBC is busy` | A program is running. `prompt` presses Escape. If that doesn't do it, `break` |
@@ -445,7 +437,7 @@ tools/onerom_trace.py  decode --seconds 2    check that it can follow the Master
                        trigger ADDR NAME     record what leads up to ADDR being run
 ```
 
-With a ROM made with `--remote`, and `*REMOTE ON` typed on the Master:
+With a ROM made with `--remote`:
 
 ```
 tools/onerom_remote.py state                 what is the Master doing?

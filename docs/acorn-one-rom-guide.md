@@ -200,16 +200,7 @@ On the machine: `*ROM`, then `*CAT`, `CHAIN "NAME"`, `*LOAD`, `*RUN` or `*EXEC`.
 
 **It is a choice when the ROM is made.** Some people want it and some don't, so `rfs_rom.py` leaves it out, and `rfs_rom.py --remote` puts it in. Tracing works the same with either, and must go on doing so. Seeing what the Master prints (`onerom_trace.py vdu`) is part of tracing, and is off unless that is running.
 
-A ROM that has it lets a PC control a Master **once `*REMOTE ON` has been typed on it:**
-
-| | Remote control |
-| --- | --- |
-| Power-on | Off |
-| `*REMOTE ON`, `*REMOTE OFF` | On, off |
-| Break, Ctrl-Break, `break`, `power-on` and `program` from the PC | Stays as it was |
-| A ROM made with `rfs_rom.py --remote-on` | On after every reset |
-
-The switch is new in version 7 of the ROM. Before that it was always on. On a real Master it is off after programming, and tracing works with either ROM; `*REMOTE ON` itself is tested in an emulator only (MOS 3.20 and 3.50).
+With it, the PC can control the Master from when it starts. It is on after every reset: power-on, Break and Ctrl-Break. `*REMOTE OFF` stops it until the next reset, or `*REMOTE ON`. (Version 7 of the ROM was off until `*REMOTE ON`. From version 8 it is always on at the start.) Tested in an emulator with MOS 3.20 and 3.50.
 
 ```
 tools/onerom_remote.py state            # what is it doing?
@@ -224,7 +215,8 @@ tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDR
 **How it works.**
 
 - *PC to Master:* the PC writes to a mailbox in the One ROM's copy of the ROM, over USB. The Master's MOS polls its ROMs 100 times a second (service call 21), and the ROM takes a byte each time. Source: `rom/rfs_header.6502`.
-- *The switch:* the ROM asks for polls with OSBYTE 22 and gives them up with OSBYTE 23. The MOS forgets who asked at every reset, so the ROM asks again (service call 39) if it was on. It keeps that in bit 7 of its byte at &DF0 + bank, which the MOS leaves alone at Break and Ctrl-Break. After a real power-on that byte could be anything, so there it goes by the kind of reset, from OSBYTE 253. The PC's `power-on` sets a byte in the ROM for as long as the reset takes.
+- *The switch:* the ROM asks for polls with OSBYTE 22 and gives them up with OSBYTE 23. The MOS forgets who asked at every reset, so the ROM asks again each time (service call 39). Bit 7 of its byte at &DF0 + bank says whether it has asked.
+- *Changing the ROM:* the Master runs it 100 times a second, so remote control must go off first. The PC types `*REMOTE OFF`, and checks on the bus that the polls have stopped.
 - *Polls for somebody else:* the MOS polls every ROM if any one asks. A ROM that hasn't asked isn't in the count in Y, so it must pass the call on untouched.
 - *Off, or crashed?* Neither polls. If the Master still answers its interrupts, it is only off.
 - *Master to PC:* the trace plugin decodes the bus and sends what goes through OSWRCH. The PC can also see that each byte was taken.
@@ -346,12 +338,12 @@ Take these, with their tests:
 - Can a One ROM serve as sideways RAM that survives the power-on clear?
 - Live decoding for the Model B.
 - Waiting for several breakpoints at once, for the debugger.
-- Does `*REMOTE ON` behave on a real Master as it does in the emulator?
 
 ## 13. Changes
 
 | Date | What |
 | --- | --- |
+| 27 December 2026 | Remote control is on from the start, in a ROM that has it |
 | 27 December 2026 | `deploy`: from BeebASM to running on the Master. Emulated only |
 | 27 December 2026 | Files in the Master's own filing system, over USB. Emulated only |
 | 27 December 2026 | The debugger knows sideways ROMs, and can put yours in the One ROM |

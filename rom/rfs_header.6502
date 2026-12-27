@@ -14,10 +14,9 @@
 \ build.sh makes two of these: rfs_header.bin, with REMOTE = 0, does only that, and
 \ rfs_remote.bin, with REMOTE = 1, has remote control too. The rest of this is about it.
 \
-\ On a Master it also lets the PC control the BBC (tools/onerom_remote.py), once
-\ somebody has typed *REMOTE ON. *REMOTE OFF stops it. Until then the ROM asks for no
-\ polls, and tracing needs nothing from it. It stays on through resets, but not
-\ power-on, unless remote_on below isn't 0: then it is on after every reset.
+\ On a Master it also lets the PC control the BBC (tools/onerom_remote.py). That is on
+\ after every reset. *REMOTE OFF stops it until the next one, or *REMOTE ON: then the
+\ ROM asks for no polls. Tracing needs nothing from it either way.
 \ The PC writes into the mailbox below, in the One ROM's copy of this ROM. The MOS polls
 \ this ROM 100 times a second, and each time it takes one byte from the mailbox:
 \   0        ignored
@@ -61,7 +60,6 @@ STACK_TOP	= &0200
 OSASCI	= &FFE3
 OSBYTE	= &FFF4
 OS_MASTER	= 3				\ from OSBYTE 0, and later machines are higher
-RESET_POWER_ON	= 1			\ from OSBYTE 253
 
 MAILBOX_SIZE	= 128			\ a power of 2
 KEYS_FIRST		= &F8			\ this and above aren't typed
@@ -245,7 +243,7 @@ SKIPTO &8100
 .mailbox_end				\ place after the last byte the PC has put in
 	EQUB 0
 .signature
-	EQUS "ONEROM REMOTE 7"
+	EQUS "ONEROM REMOTE 8"
 
 .peek_count					\ write this last
 	EQUB 0
@@ -266,9 +264,6 @@ SKIPTO &8100
 	EQUB 0
 
 .page_to					\ and the high byte of where it goes
-	EQUB 0
-
-.remote_on					\ not 0: remote control is on after every reset
 	EQUB 0
 
 \ X = how many, read only once: if the PC could change it on the way, this might
@@ -338,7 +333,6 @@ SKIPTO &8100
 ASSERT peek_count = &8190
 ASSERT write_count = &8194
 ASSERT page_place = &8197
-ASSERT remote_on = &8199
 ASSERT on_text = texts
 ASSERT HI(peek_byte) = HI(P%)
 
@@ -527,34 +521,13 @@ SKIPTO &8300
 	BEQ reset
 	RTS
 
-\ At every reset the MOS forgets who wanted polls. Ask again if remote control was on.
-\ At power-on, what is in TAKEN means nothing.
+\ At every reset the MOS forgets who wanted polls, so ask.
 .reset
 	PHA
 	TYA
 	PHA
-	LDA remote_on
-	BNE reset_on
-	LDA #253				\ what kind of reset?
-	LDX #0
-	LDY #&FF
-	JSR OSBYTE
-	CPX #RESET_POWER_ON
-	BEQ reset_off
-	LDX THISROM
-	LDA TAKEN, X
-	BMI reset_on
-
-.reset_off
-	LDX THISROM
-	LDA #0
-	STA TAKEN, X
-	BEQ reset_done
-
-.reset_on
 	JSR want_polls
 
-.reset_done
 .not_remote
 	LDX THISROM
 	PLA

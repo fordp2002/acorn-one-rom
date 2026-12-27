@@ -78,7 +78,7 @@ No further tests are added until these are proven on hardware.
 | `rom/rfs_header.6502` | Service code for a ROM Filing System ROM, with and without remote control |
 | `rom/rfs_demo.rom`, `rom/rfs_demo_remote.rom` | Demo ROM with five files in it, without and with remote control |
 | `tools/rfs_rom.py` | Packs files into a ROM Filing System ROM |
-| `tools/onerom_remote.py` | Types on a Master and resets it, over USB, once `*REMOTE ON` has been typed there |
+| `tools/onerom_remote.py` | Types on a Master and resets it, over USB |
 | `tools/selftest_remote.py` | Tests it with a made-up Master |
 | `tools/read_megarom.py` | Reads a Master's MegaROM by remote control |
 | `rom/megarom_reader.6502` | The program it runs on the Master |
@@ -132,7 +132,7 @@ With `rom/rfs_demo.rom` in a sideways ROM socket (not the OS socket), type:
 
 A ROM made by `rfs_rom.py --remote` also lets the PC control a Master over USB. It needs no RESET lead. Without `--remote` the ROM has none of this in it, and tracing works just the same.
 
-**It is off until you type `*REMOTE ON` on the Master.** `*REMOTE OFF` stops it. It stays on through Break, Ctrl-Break and resets from the PC, and is off again at power-on. Tracing, and swapping the files with `files`, never need it. `rfs_rom.py --remote-on` makes a ROM that has it on from the start. `files` can change a running Master from one kind of ROM to the other while remote control is off. On a real Master with MOS 3.53 it is off after programming, and tracing works with either ROM. The switch itself is tested in an emulator only, with MOS 3.20 and 3.50.
+**It is on from when the Master starts,** and after every reset. `*REMOTE OFF` stops it until the next reset, or `*REMOTE ON`. Tracing never needs it. `files` and `rom` can change a running Master from one kind of ROM to another: if remote control is on, they type `*REMOTE OFF` first, as the ROM can't be changed while the Master is using it. Tested in an emulator with MOS 3.20 and 3.50.
 
 ```
 tools/onerom_remote.py state               # what is the BBC doing?

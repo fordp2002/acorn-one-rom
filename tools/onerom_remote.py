@@ -30,10 +30,9 @@ Control a Master over USB, through a One ROM serving an RFS ROM.
 "run" and "type" send nothing unless the BBC is waiting for input. "run" holds
 Shift down, so that paged output doesn't stop.
 
-The ROM must have remote control in it: make it with "rfs_rom.py --remote". Even then
-it is off when the BBC is switched on. Type *REMOTE ON on its keyboard to
-use it, and *REMOTE OFF to stop. It stays on through resets. "state", "files" and
-"rom" work without it, and so does all of onerom_trace.py. onerom_files.py reads and writes
+The ROM must have remote control in it: make it with "rfs_rom.py --remote". It is on
+from when the BBC starts. *REMOTE OFF stops it until the next reset, or *REMOTE ON.
+"state", "files" and "rom" work without it, and so does all of onerom_trace.py. onerom_files.py reads and writes
 files in the BBC's own filing system.
 
 It works while the MOS's interrupts are running, so not on a crashed machine or
@@ -64,11 +63,11 @@ END = 0x180
 SIGNATURE = b"ONEROM REMOTE "
 NO_REMOTE_SIGNATURE = b"ONEROM RFS"		# in the same place in a ROM without remote control
 # After it comes the version, a digit. 2 has Shift and parking, 3 reads memory,
-# 4 shadow memory too, 5 writes memory, 6 writes whole pages, 7 is off until *REMOTE ON.
+# 4 shadow memory too, 5 writes memory, 6 writes whole pages, 7 has *REMOTE OFF, 8 is on after every reset.
 OLDEST, READS_MEMORY, READS_SHADOW, WRITES_MEMORY, WRITES_PAGES, HAS_SWITCH = 2, 3, 4, 5, 6, 7
 PEEK_COUNT, PEEK_ADDRESS, PEEK_SHADOW = 0x190, 0x191, 0x193
 WRITE_COUNT, WRITE_DATA = 0x194, 0x300
-PAGE_PLACE, REMOTE_ON = 0x197, 0x199
+PAGE_PLACE = 0x197
 FEWEST_PAGES = 4				# below this, small writes are as quick
 PEEK_MAX = 255
 CHECK_PAGE, COPY_PAGE, WRITE, SHIFT_UP, SHIFT_DOWN, PARK, BREAK, POWER_ON = range(0xF8, 0x100)
@@ -83,7 +82,7 @@ STATES = {
 	BUSY: "busy",
 	OFF: "not polling the One ROM: it has crashed, or interrupts are off. It needs Ctrl-Break by hand",
 	PARKED: "parked, waiting for the One ROM to be programmed",
-	REMOTE_OFF: "running, but remote control is off: type *REMOTE ON on its keyboard",
+	REMOTE_OFF: "running, but remote control is off: type *REMOTE ON on its keyboard, or press Ctrl-Break",
 	NO_REMOTE: "running, but the ROM in the One ROM has no remote control. rfs_rom.py --remote makes one that has",
 }
 
@@ -604,8 +603,7 @@ def program(name: str):
 
 
 def wait_back(seconds: float):
-	"""Wait for the One ROM to answer again and the BBC to be reset. Remote control
-	stays on, unless it was a ROM without *REMOTE ON that parked the BBC."""
+	"""Wait for the One ROM to answer again and the BBC to be reset."""
 	deadline = time.monotonic() + seconds
 	now = None
 	while time.monotonic() < deadline:
@@ -632,26 +630,7 @@ def hex_number(text: str) -> int:
 
 
 def report(link):
-	print("Done: the BBC has taken it" if link else "Sent. Without PHI2 there is no way to see whether the BBC took it. It won't until *REMOTE ON has been typed on it")
-
-
-def power_on():
-	"""Reset as at power-on, which would turn remote control off: have the ROM turn it
-	on again, just this once."""
-	link = open_trace()
-	mailbox_end()
-	has_switch = version_of(peek(END, 2 + len(SIGNATURE))) >= HAS_SWITCH
-	before = peek(REMOTE_ON, 1) if has_switch else b""
-	try:
-		if has_switch:
-			poke(REMOTE_ON, b"\1")
-		send(bytes([POWER_ON]), 10, link)
-		if not link:
-			time.sleep(5)
-	finally:
-		if has_switch:
-			poke(REMOTE_ON, before)
-	return link
+	print("Done: the BBC has taken it" if link else "Sent. Without PHI2 there is no way to see whether the BBC took it. It won't if *REMOTE OFF has been typed on it")
 
 
 def same_code(image: bytes, live: bytes) -> bool:
@@ -659,8 +638,20 @@ def same_code(image: bytes, live: bytes) -> bool:
 	version = version_of(live[END:])
 	if not version:
 		return image[:0x200] == live[:0x200]
-	has_switch = version >= HAS_SWITCH
-	return all(image[first:last] == live[first:last] for first, last in ((0, MAILBOX), (END + 1, PEEK_COUNT), (REMOTE_ON + has_switch, WRITE_DATA), (WRITE_DATA + 256, files_at(version))))
+	return all(image[first:last] == live[first:last] for first, last in ((0, MAILBOX), (END + 1, PEEK_COUNT), (PAGE_PLACE + 2, WRITE_DATA), (WRITE_DATA + 256, files_at(version))))
+
+
+def switch_off(link, version: int):
+	"""Turn remote control off, so that nothing runs the ROM while it is replaced."""
+	now = state(link)
+	if now == REMOTE_OFF:
+		return
+	if version < HAS_SWITCH or now != INPUT:
+		raise RemoteError("the ROM can't be replaced while remote control is on, and it can't be turned off from here, as the BBC is %s. %s" % (STATES[now], "It is an old ROM: program a new one instead" if version < HAS_SWITCH else "Get it to a prompt first, or type *REMOTE OFF on it"))
+	# It stops looking as soon as it has done this, so there is no last byte to see taken.
+	post(b"*REMOTE OFF\r", mailbox_end())
+	if wait_state(link, (REMOTE_OFF,), 5) != REMOTE_OFF:
+		raise RemoteError("*REMOTE OFF didn't turn remote control off, so the ROM was not replaced")
 
 
 def files(name: str):
@@ -675,17 +666,15 @@ def files(name: str):
 		if version:
 			# Keep the mailbox as it is, or the BBC would type what it found there.
 			image[MAILBOX:END + 1] = peek(MAILBOX, MAILBOX_SIZE + 1)
-		if version >= HAS_SWITCH:
-			image[REMOTE_ON:REMOTE_ON + 1] = live[REMOTE_ON:REMOTE_ON + 1]
 	elif version:
 		# With remote control on, the BBC runs the ROM 100 times a second, so its code can't change.
-		link = need_trace()
-		if version < HAS_SWITCH or state(link) != REMOTE_OFF:
-			raise RemoteError("%s has other code in it, so it can't replace the ROM while remote control is on. Type *REMOTE OFF on the BBC first, or program it instead" % name)
+		switch_off(need_trace(), version)
 	poke(0, bytes(image))
 	if peek(0, ROM_SIZE) != bytes(image):
 		raise RemoteError("the ROM did not read back correctly: send it again")
 	print("The BBC can now use the files in %s. That ROM %s remote control" % (name, "has" if version_of(image[END:]) else "doesn't have"))
+	if version_of(image[END:]) and not same_code(image, live):
+		print("It is off until Ctrl-Break, or *REMOTE ON is typed on the BBC")
 
 
 def sideways_rom(name: str) -> bytes:
@@ -712,7 +701,7 @@ def put_rom(name: str, link) -> str:
 		if link is None:
 			raise RemoteError("without PHI2 there is no way to see if the BBC has remote control on")
 		if find_taken(look(link)) is not None:
-			raise RemoteError("the ROM can't be replaced while remote control is on. Type *REMOTE OFF on the BBC first")
+			switch_off(link, version_of(live[END:]))
 	poke(0, image)
 	if peek(0, ROM_SIZE) != image:
 		raise RemoteError("the ROM did not read back correctly: send it again")
@@ -843,10 +832,8 @@ def main() -> int:
 				raise RemoteError("the BBC isn't waiting for Shift")
 			send(bytes([SHIFT_DOWN, SHIFT_UP]), 10, link)
 			print("Done: the BBC is %s" % STATES[wait_state(link, (INPUT, SHIFT), 2)])
-		elif args.command == "power-on":
-			report(power_on())
 		else:
-			report(send(bytes([{"escape": ESCAPE, "break": BREAK}[args.command]]), 10))
+			report(send(bytes([{"escape": ESCAPE, "break": BREAK, "power-on": POWER_ON}[args.command]]), 10))
 	except (RemoteError, TraceError, NoReply, OSError, subprocess.TimeoutExpired) as e:
 		print("Error: %s" % e, file=sys.stderr)
 		return 1

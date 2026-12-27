@@ -24,7 +24,6 @@ ROM_SIZE = 16384
 ROM_BASE = 0x8000
 BLOCK = 256
 MAX_NAME = 10
-REMOTE_ON = 0x199				# remote_on in rfs_header.6502
 ROMS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "rom")
 HEADER, REMOTE_HEADER = os.path.join(ROMS, "rfs_header.bin"), os.path.join(ROMS, "rfs_remote.bin")
 
@@ -69,12 +68,10 @@ def pack_file(name: str, load: int, exec_: int, data: bytes, address: int) -> by
 	return out
 
 
-def build_rom(title: str, files, remote: bool = False, remote_on: bool = False) -> bytes:
-	"""files: (name, load, exec, data) tuples. With remote, it has
-	remote control, which remote_on turns on from the start. Returns the 16 KB image."""
-	rom = open(REMOTE_HEADER if remote or remote_on else HEADER, "rb").read()
-	if remote_on:
-		rom = rom[:REMOTE_ON] + b"\1" + rom[REMOTE_ON + 1:]
+def build_rom(title: str, files, remote: bool = False) -> bytes:
+	"""files: (name, load, exec, data) tuples. With remote, it has remote control.
+	Returns the 16 KB image."""
+	rom = open(REMOTE_HEADER if remote else HEADER, "rb").read()
 	for name, load, exec_, data in [("*%s*" % title, 0, 0, b"")] + list(files):
 		rom += pack_file(name, load, exec_, data, ROM_BASE + len(rom))
 	rom += b"+"
@@ -101,13 +98,12 @@ def read_spec(spec: str):
 def main() -> int:
 	ap = argparse.ArgumentParser(description="Pack files into a ROM Filing System ROM.")
 	ap.add_argument("--title", default="ONEROM", help="title shown first by *CAT, up to 8 characters")
-	ap.add_argument("--remote", action="store_true", help="add remote control for a Master, once *REMOTE ON is typed on it")
-	ap.add_argument("--remote-on", action="store_true", help="the same, and have it on from when the Master is switched on, without *REMOTE ON")
+	ap.add_argument("--remote", action="store_true", help="add remote control for a Master")
 	ap.add_argument("output")
 	ap.add_argument("files", nargs="+", metavar="FILE[,NAME[,LOAD[,EXEC]]]")
 	args = ap.parse_args()
 	try:
-		rom = build_rom(args.title, [read_spec(f) for f in args.files], args.remote, args.remote_on)
+		rom = build_rom(args.title, [read_spec(f) for f in args.files], args.remote)
 	except (RfsError, OSError) as e:
 		print("Error: %s" % e, file=sys.stderr)
 		return 1

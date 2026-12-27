@@ -162,11 +162,12 @@ async function test(name) {
 		};
 		const ON = "Remote control is on";
 		const OFF = "Remote control is off";
-		await expect(false, "at startup");
-		await restart("break", "when off", false);
+		await expect(true, "at startup");
 		for (const text of ["*REMOTE", "*REMOTE O", "*REMOTE ONE", "*REMOTE OFFS", "*REMOTEON", "*REMOT ON", "*REMOTE ON OFF"]) {
 			await command(text, 1, ["Bad command"]);
 		}
+		await command("*REMOTE OFF", 1, [OFF]);
+		await expect(false, "after the first OFF");
 		await command("*REMOTE OFF", 1, [OFF]);
 		await expect(false, "after OFF when off");
 		await command("*REMOTE ON", 1, [ON]);
@@ -175,13 +176,12 @@ async function test(name) {
 		await expect(true, "after ON twice");
 		await command("*REMOTE OFF", 1, [OFF]);
 		await expect(false, "after OFF");
-		await command("*Remote On", 1, [ON]);
-		await restart("break", "when on", true);
-		await restart("ctrl-break", "when on", true);
-		await restart("power-on", "when on", false);
-		cpu.ramRomOs[base + 0x199] = 1;
-		await restart("power-on", "with remote_on", true);
-		cpu.ramRomOs[base + 0x199] = 0;
+		// On after every kind of reset, whatever it was before
+		for (const type of ["break", "ctrl-break", "power-on"]) {
+			await restart(type, "when off", true);
+			await restart(type, "when on", true);
+			await command("*Remote Off", 1, [OFF]);
+		}
 		await restart("break", "after that", true);
 		m.drainText();
 		await remote(chars('FORI%=1TO9999:NEXT:P."done"\rP."typed while busy, longer than the buffer"\r'), 8, "\ntyped while busy, longer than the buffer\n");
@@ -189,10 +189,7 @@ async function test(name) {
 		await remote([27], 1, "Escape at line 10");
 		await remote([0xfe], 4, "BASIC");
 		await remote(chars("P.?&28D+70\r"), 1, "70\n");
-		// What onerom_remote.py does for "power-on"
-		cpu.ramRomOs[base + 0x199] = 1;
 		await remote([0xff], 4, "BASIC");
-		cpu.ramRomOs[base + 0x199] = 0;
 		await remote(chars("P.?&28D+70\r"), 1, "71\n");
 		await remote(chars('*ROM\rCHAIN "HELLO"\r'), 6, "Hello from a One ROM");
 		// Swap the ROM while running, keeping the mailbox, then use it.
