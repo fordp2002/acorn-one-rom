@@ -16,6 +16,7 @@
 			"name": "letters.6502, a sideways ROM",
 			"preLaunchTask": "assemble letters",
 			"rom": "LETTERS",
+			"onerom": "../../working/one-rom/rust/target/release/onerom",
 			"listing": "letters.lst",
 			"decoder": "../../6502Decoder/decode6502",
 			"workspace": "${workspaceFolder}"

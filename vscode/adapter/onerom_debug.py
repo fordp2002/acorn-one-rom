@@ -243,8 +243,7 @@ class Session:
 			try:
 				status = link.command("status")
 				if config.get("rom"):
-					if config.get("onerom"):
-						onerom_remote.ONEROM = os.path.join(workspace, os.path.expanduser(config["onerom"]))
+					onerom_remote.ONEROM = self.find_onerom(config.get("onerom"), workspace)
 					onerom_remote.find_port = lambda: port
 					self.rom_message = onerom_remote.put_rom(os.path.join(workspace, config["rom"]), link)
 			finally:
@@ -279,6 +278,12 @@ class Session:
 			if path and os.path.isfile(path):
 				return path
 		raise Refused("decode6502 isn't there. Build it in a checkout of 6502Decoder, and give its place as \"decoder\"")
+
+	def find_onerom(self, given, workspace: str) -> str:
+		path = os.path.join(workspace, os.path.expanduser(given)) if given else shutil.which(onerom_remote.ONEROM)
+		if not path or not os.path.isfile(path):
+			raise Refused("the onerom tool isn't %s. It puts \"rom\" in the One ROM: give its place as \"onerom\"" % ("at " + path if path else "on the PATH"))
+		return path
 
 	def on_configuration_done(self, _):
 		def start():

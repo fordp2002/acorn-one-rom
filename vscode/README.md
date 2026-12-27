@@ -73,7 +73,7 @@ Breakpoints then wait for that bank only, and your names and source are shown on
 - The Debug Console says if the Master needs Ctrl-Break to find it. Press Ctrl-Break also if your ROM does something at a reset.
 - If your ROM crashes the Master, correct it, press F5, then Ctrl-Break. Tracing doesn't stop when the Master does.
 - Remote control must be off.
-- `onerom` is One ROM's command line tool. Leave it out if that is on your `PATH`.
+- `onerom` is the place of One ROM's command line tool. Leave it out if that is on your `PATH`.
 
 **To try it,** use `examples/letters.6502`: `*LETTERS HELLO` says 6, not 5. Open `examples` in VS Code, choose "letters.6502, a sideways ROM", put a breakpoint on `STX total` and press F5. Type `*LETTERS HELLO` on the Master, then step back to see what was counted.
 

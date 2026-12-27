@@ -672,6 +672,8 @@ def loading(folder, bus, source, line):
 				assert f.read() == image.ljust(16384, b"\xFF")
 		client = Client(adapter)
 		client.ask("initialize")
+		said = client.ask("attach", False, port=device.port, rom="MYROM", onerom="nowhere", listing="mine.lst", workspace=where)
+		assert "the onerom tool isn't at" in said, said
 		said = client.ask("attach", False, port=device.port, rom="MINE", onerom=fake, listing="mine.lst", workspace=where)
 		assert "isn't a sideways ROM" in said, said
 		client.close()
