@@ -395,6 +395,7 @@ tools/onerom_files.py put notes.txt NOTES --text
 - `put` won't write over a file unless you add `--replace`. It reads the file back to check it.
 - `--text` changes the line endings, which are different on the Master.
 - `get --inf` also keeps the load and execution addresses, in `PROG.inf`. `put` uses that file if it is there, or give `--load` and `--exec`.
+- `Disc full` on an empty disc: the disc's catalogue may have the wrong size. `*FREE` says how much is free.
 - With no disc in the drive the DFS waits for one, and `state` says busy. Press Escape with `tools/onerom_remote.py escape`.
 - After a Break with `*ROM` in use the Master is on tape: type `*DISC`.
 - `deploy FOLDER` brings the disc up to date with what `beebasm -fo FOLDER` built. Only the parts that have changed are sent and written. `--dry-run` shows what they are. Add `--run '*RUN MAIN'` to start it. See [the debugger's page](../vscode/README.md) for doing it all with F5.

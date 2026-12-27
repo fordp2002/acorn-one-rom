@@ -566,7 +566,15 @@ static INLINE uint32_t slow_cycles(Decoder *d, uint32_t opcode, uint32_t address
 	}
 	if ((page == 0xFEu) && ((low == 0x20u) || (low == 0xA0u) || (low == 0xE0u)))
 	{
-		return 0;
+		// Of these only the disc's are slow, as measured on a Master: the
+		// controller, &FE28 to &FE2B, and stores to the drive control latch, &FE24
+		// to &FE27. Reading the latch isn't.
+		uint32_t store = (opcode == 0x8Cu) || (opcode == 0x8Du) || (opcode == 0x8Eu) || (opcode == 0x9Cu) || (opcode == 0x9Du);
+		uint32_t four = address & 0xFCu;
+		if ((four != 0x28u) && ((four != 0x24u) || !store))
+		{
+			return 0;
+		}
 	}
 	if ((opcode == 0x8Cu) || (opcode == 0x8Du) || (opcode == 0x8Eu))
 	{

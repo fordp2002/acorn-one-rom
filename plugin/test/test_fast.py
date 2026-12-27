@@ -285,7 +285,7 @@ def compare_with_decode6502(name, data):
 			want = collections.defaultdict(list)
 			for place, address, k, value in theirs:
 				# An interrupt reads its vector, which the C doesn't count.
-				if k == kind and address < 0xFFFA:
+				if k == kind and (kind == 2 or address < 0xFFFA):
 					want[place].append((address, value))
 			for place in sorted(set(want) | set(ours)):
 				# With several, a pointer's low byte is the first.
