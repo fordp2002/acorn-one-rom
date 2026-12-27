@@ -7,8 +7,9 @@ Read and write files on a Master over USB, in whatever filing system it is using
   onerom_files.py ls                  the files in the current directory
   onerom_files.py get NAME [FILE]     copy a file from the Master to the PC
   onerom_files.py put FILE [NAME]     copy a file from the PC to the Master
-  onerom_files.py deploy FOLDER       copy what "beebasm -fo FOLDER" made. Files that
-                                      are the same already are left alone
+  onerom_files.py deploy FOLDER       bring the Master up to date with what
+                                      "beebasm -fo FOLDER" made, as rsync does: only
+                                      the parts that have changed are sent
 
 Choose the filing system, drive and directory first, as you would at the keyboard:
 
@@ -43,11 +44,13 @@ STACK_PAGES = 2					# left for BASIC below HIMEM
 # Places in rom/files.6502
 OPERATION, STATUS, VALUE, HANDLE, LEFT, BUFFER, PAGES = 3, 4, 5, 6, 7, 9, 10
 FILE_BLOCK, LIST_BLOCK, NAME, DUMP = 0x10, 0x22, 0x80, 0x100
-WHICH, FILE, OPEN, CLOSE, READ, WRITE, LIST = range(7)
+WHICH, FILE, OPEN, CLOSE, READ, WRITE, LIST, TRANSFER = range(8)
 RECORD, RECORD_NAME = 32, 17
 IS_FILE, IS_DIRECTORY = 1, 2
 LOCKED = 8
 CYCLES_A_BYTE = 9
+MOST_RUNS = 8					# separate changes in a file. For more, saving all of it is quicker
+WRITE_AT = 1					# for OSGBPB
 DUMP_PAGES = 100				# in one recording, which can be 356,336 cycles
 FILING_SYSTEMS = {0: "none", 1: "tape", 2: "tape", 3: "ROM Filing System", 4: "DFS", 5: "Econet", 6: "Telesoftware", 7: "IEEE", 8: "ADFS", 9: "Host", 10: "VFS"}
 ROM_FS, DFS = 3, 4
@@ -119,6 +122,20 @@ def pages_for(length: int) -> int:
 	return (length + PAGE - 1) // PAGE
 
 
+def changed_runs(old: bytes, new: bytes) -> list:
+	"""The pages of the new one that aren't in the same place in the old, joined up into
+	runs of bytes from one place to another."""
+	runs = []
+	for first in range(0, len(new), PAGE):
+		last = min(first + PAGE, len(new))
+		if old[first:last] != new[first:last]:
+			if runs and runs[-1][1] == first:
+				runs[-1] = (runs[-1][0], last)
+			else:
+				runs.append((first, last))
+	return runs
+
+
 def find_page(bus: bytes, page: int):
 	"""A page of memory as the helper read it with LDA page*256,X : INX : BNE, or None. With
 	interrupts off it takes the same cycles every time, so a page that is there is all there."""
@@ -150,6 +167,7 @@ class Files:
 		if not 0x800 <= variables_end < himem <= 0x8000 or self.room < 1:
 			raise FileError("there isn't enough free memory below HIMEM. A smaller mode, or NEW, makes room")
 		self.base *= PAGE
+		self.name = None			# the one that is in the helper
 		self.bbc.poke(self.base, bytes(assembled(self.base)))
 		self.system = self.call(WHICH)[0]
 		if self.system in TAPE or not self.system:
@@ -171,13 +189,17 @@ class Files:
 		return value, left
 
 	def set_name(self, name: str):
+		if name == self.name:
+			return
 		data = name.encode("ascii", "replace") + b"\r"
 		if len(data) > 127 or any(c < 33 or c > 126 for c in data[:-1]) or len(data) < 2:
 			raise FileError("%r can't be a file's name" % name)
 		self.bbc.poke(self.base + NAME, data)
+		self.name = name
 
-	def file(self, action: int, load: int = 0, execute: int = 0, start: int = 0, end: int = 0) -> Details:
-		"""OSFILE, with the name already set."""
+	def file(self, action: int, name: str, load: int = 0, execute: int = 0, start: int = 0, end: int = 0) -> Details:
+		"""OSFILE."""
+		self.set_name(name)
 		self.bbc.poke(self.base + FILE_BLOCK + 2, struct.pack("<4I", load & 0xFFFFFFFF, execute & 0xFFFFFFFF, start, end))
 		kind = self.call(FILE, action)[0]
 		return Details(kind, *struct.unpack("<4I", self.bbc.peek(self.base + FILE_BLOCK + 2, 16)))
@@ -210,6 +232,7 @@ class Files:
 			raise FileError("%s has no list of files. Use onerom_remote.py run '*CAT'" % self.system_name())
 		found = []
 		address, room = self.buffer_for(16 * PAGE)
+		self.name = None			# the names go there
 		self.bbc.poke(self.base + LIST_BLOCK, bytes(13))
 		while True:
 			finished, count = self.call(LIST, pages=room, buffer=address)
@@ -223,13 +246,11 @@ class Files:
 
 	def details(self, name: str) -> Details:
 		"""Kind 0 is nothing there."""
-		self.set_name(name)
-		return self.file(5)
+		return self.file(5, name)
 
 	def get(self, name: str):
 		"""Returns the file, and its details if the filing system gives them."""
 		if self.system == ROM_FS:
-			self.set_name(name)
 			return self.get_bytes(name), None
 		found = self.details(name)
 		if found.kind == 0:
@@ -238,12 +259,13 @@ class Files:
 			raise FileError("%s is a directory" % name)
 		return self.contents(name, found.length), found
 
-	def contents(self, name: str, length: int) -> bytes:
+	def contents(self, name: str, length: int, room_for: int = 0) -> bytes:
+		"""All of the file. If it fits, it is left in the buffer for that much."""
 		if not length:
 			return b""
-		if pages_for(length) <= self.room:
-			address, _ = self.buffer_for(length)
-			self.file(255, load=address | 0xFFFF0000)
+		if pages_for(max(length, room_for)) <= self.room:
+			address, _ = self.buffer_for(max(length, room_for))
+			self.file(255, name, load=address | 0xFFFF0000)
 			data = self.fetch(address, length)
 		else:
 			data = self.get_bytes(name)
@@ -267,6 +289,7 @@ class Files:
 			self.call(CLOSE)
 
 	def opened(self, how: int, name: str):
+		self.set_name(name)
 		if not self.call(OPEN, how)[0]:
 			raise FileError("%s could not be opened" % name)
 
@@ -283,49 +306,107 @@ class Files:
 			address, _ = self.buffer_for(len(data))
 			if data:
 				self.bbc.poke(address, data)
-			self.file(0, load, execute, address | 0xFFFF0000, (address + len(data)) | 0xFFFF0000)
+			self.file(0, name, load, execute, address | 0xFFFF0000, (address + len(data)) | 0xFFFF0000)
 		else:
 			self.put_bytes(name, data, load, execute)
+		return self.check(name, data)
+
+	def same_addresses(self, built, there: Details) -> bool:
+		# DFS keeps 18 bits of an address, and gives them back in its own way.
+		mask = 0x3FFFF if self.system == DFS else 0xFFFFFFFF
+		return not ((there.load ^ built.load) & mask or (there.execute ^ built.execute) & mask)
+
+	def deploy(self, build: list, replace: bool, say=print, dry_run: bool = False):
+		"""Bring the Master's files up to date with a build, sending as little as possible."""
+		if self.system == ROM_FS:
+			raise FileError("the ROM Filing System can't be written to. Choose another first, such as with *DISC or *ADFS")
+		there = {}
+		for built in build:
+			there[built.name] = self.details(built.name)
+			if there[built.name].kind == IS_DIRECTORY:
+				raise FileError("%s is a directory" % built.name)
+		if not replace and not dry_run:
+			# Say so before anything is written.
+			in_the_way = [built.name for built in build if there[built.name].kind and not (there[built.name].length == len(built.data) and self.same_addresses(built, there[built.name]) and self.contents(built.name, len(built.data)) == built.data)]
+			if in_the_way:
+				raise FileError("different files are there already: %s. --replace brings them up to date" % ", ".join(in_the_way))
+		sent = 0
+		for built in build:
+			if there[built.name].kind:
+				sent += self.update(built, there[built.name], say, dry_run)
+			else:
+				if not dry_run:
+					self.put(built.name, built.data, built.load, built.execute)
+				say("%s: new, %d bytes" % (built.name, len(built.data)))
+				sent += len(built.data)
+		say("%s %d of %d bytes" % ("Would send" if dry_run else "Sent", sent, sum(len(built.data) for built in build)))
+
+	def update(self, built, there: Details, say, dry_run: bool) -> int:
+		"""Change a file into the new one. Returns how many bytes had to be sent."""
+		name, data = built.name, built.data
+		old = self.contents(name, there.length, len(data))
+		runs = changed_runs(old, data)
+		sent = sum(last - first for first, last in runs)
+		if not runs and len(old) == len(data) and self.same_addresses(built, there):
+			say("%s: the same already" % name)
+			return 0
+		in_place = len(old) == len(data) and len(runs) <= MOST_RUNS
+		if len(data) == len(old) and not runs:
+			what = "only its addresses have changed"
+		elif in_place:
+			what = "%d of %d bytes, written in place" % (sent, len(data))
+		else:
+			what = "%d of %d bytes sent, and all of it saved" % (sent, len(data))
+		if there.attributes & LOCKED:
+			# ADFS would let a locked file be changed in place.
+			raise FileError("%s is locked on the Master" % name)
+		if dry_run:
+			say("%s: changed, %s" % (name, what))
+			return sent
+		if in_place:
+			if runs:
+				self.write_runs(name, data, runs)
+			if not self.same_addresses(built, there):
+				self.file(1, name, built.load, built.execute, there.length, there.attributes)
+		elif pages_for(max(len(old), len(data))) <= self.room:
+			# The old one is still in the buffer, so only the changes have to go there.
+			address, _ = self.buffer_for(max(len(old), len(data)))
+			for first, last in runs:
+				self.bbc.poke(address + first, data[first:last])
+			self.file(0, name, built.load, built.execute, address | 0xFFFF0000, (address + len(data)) | 0xFFFF0000)
+		else:
+			sent = len(data)
+			what = "all %d bytes sent, as it is too big for the free memory" % sent
+			self.put_bytes(name, data, built.load, built.execute)
+		self.check(name, data)
+		say("%s: %s" % (name, what))
+		return sent
+
+	def write_runs(self, name: str, data: bytes, runs: list):
+		"""Write parts of a file where they belong in it."""
+		self.opened(0xC0, name)
+		try:
+			for first, last in runs:
+				while first < last:
+					address, pages = self.buffer_for(last - first)
+					part = data[first:min(last, first + pages * PAGE)]
+					self.bbc.poke(address, part)
+					self.bbc.poke(self.base + LIST_BLOCK + 1, struct.pack("<III", address | 0xFFFF0000, len(part), first))
+					self.call(TRANSFER, WRITE_AT)
+					first += len(part)
+		finally:
+			self.call(CLOSE)
+
+	def check(self, name: str, data: bytes) -> Details:
+		"""Read a file back after writing it."""
 		after = self.details(name)
 		if after.kind != IS_FILE or after.length != len(data) or self.contents(name, len(data)) != data:
 			raise FileError("%s was written, but what reads back is different" % name)
 		return after
 
-	def same(self, built, there: Details) -> bool:
-		if there.kind != IS_FILE or there.length != len(built.data):
-			return False
-		# DFS keeps 18 bits of an address, and gives them back in its own way.
-		mask = 0x3FFFF if self.system == DFS else 0xFFFFFFFF
-		if (there.load ^ built.load) & mask or (there.execute ^ built.execute) & mask:
-			return False
-		return self.contents(built.name, there.length) == built.data
-
-	def deploy(self, build: list, replace: bool, say=print):
-		"""Send the files of a build that aren't there already."""
-		if self.system == ROM_FS:
-			raise FileError("the ROM Filing System can't be written to. Choose another first, such as with *DISC or *ADFS")
-		wanted = []
-		in_the_way = []
-		for built in build:
-			there = self.details(built.name)
-			if there.kind == IS_DIRECTORY:
-				raise FileError("%s is a directory" % built.name)
-			if self.same(built, there):
-				say("%s: the same already" % built.name)
-				continue
-			wanted.append(built)
-			if there.kind:
-				in_the_way.append(built.name)
-		# Say so before anything is written.
-		if in_the_way and not replace:
-			raise FileError("different files are there already: %s. --replace writes over them" % ", ".join(in_the_way))
-		for built in wanted:
-			self.put(built.name, built.data, built.load, built.execute, replace)
-			say("%s: %d bytes sent, and they read back right" % (built.name, len(built.data)))
-
 	def put_bytes(self, name: str, data: bytes, load: int, execute: int):
 		"""A piece at a time. Make it the right length first, so that there is room for it."""
-		self.file(7, load, execute, 0, len(data))
+		self.file(7, name, load, execute, 0, len(data))
 		self.opened(0xC0, name)
 		try:
 			at = 0
@@ -418,9 +499,10 @@ def main() -> int:
 	putting.add_argument("--load", type=hex_address, help="load address, in hex")
 	putting.add_argument("--exec", dest="execute", type=hex_address, help="execution address, in hex")
 	putting.add_argument("--replace", action="store_true", help="write over a file on the Master")
-	deploying = sub.add_parser("deploy", help="copy what \"beebasm -fo FOLDER\" made")
+	deploying = sub.add_parser("deploy", help="bring the Master up to date with what \"beebasm -fo FOLDER\" made")
 	deploying.add_argument("folder")
-	deploying.add_argument("--replace", action="store_true", help="write over files on the Master that are different")
+	deploying.add_argument("--replace", action="store_true", help="change files on the Master that are different")
+	deploying.add_argument("-n", "--dry-run", action="store_true", help="say what would be sent, and write nothing")
 	deploying.add_argument("--break", dest="press_break", action="store_true", help="press Break first, to end a program that is running. This selects the Master's usual filing system")
 	deploying.add_argument("--first", action="append", default=[], metavar="COMMAND", help="run this first, such as '*ADFS' or '*DIR WORK'. It can be given more than once")
 	deploying.add_argument("--run", metavar="COMMAND", help="then type this, such as '*RUN MAIN', and leave it running")
@@ -444,8 +526,8 @@ def main() -> int:
 				said = connection.run(line, 30).decode("ascii", "replace").strip().rstrip(">").strip()
 				if said:
 					print(said)
-			Files(connection).deploy(build, args.replace)
-			if args.run:
+			Files(connection).deploy(build, args.replace, dry_run=args.dry_run)
+			if args.run and not args.dry_run:
 				start(args.run)
 				print("Started %s" % args.run)
 		elif args.command == "get":

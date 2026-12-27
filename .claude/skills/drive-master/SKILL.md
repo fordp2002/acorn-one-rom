@@ -57,7 +57,7 @@ tools/onerom_files.py put CODE --load 1900 --exec 1900
 - It uses free memory just below `HIMEM`. If the user has machine code there, ask.
 - `get` works on the ROM Filing System too, but not `ls` (`run '*CAT'`) or `put`.
 
-**To build and run a program:** use BeebASM's `-fo FOLDER` (check `beebasm --help` has it), then send the folder. It works for any filing system, and skips files that haven't changed:
+**To build and run a program:** use BeebASM's `-fo FOLDER` (check `beebasm --help` has it), then send the folder. It works for any filing system, and sends and writes only the 256-byte blocks that have changed. `--dry-run` says what those are:
 
 ```
 beebasm -i game.6502 -fo build -do game.ssd        # -do too, to test in an emulator first

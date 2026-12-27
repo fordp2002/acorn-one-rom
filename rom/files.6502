@@ -103,6 +103,7 @@ SKIPTO BASE + &7F
 	EQUW read - 1
 	EQUW write - 1
 	EQUW list - 1
+	EQUW transfer - 1
 
 \ 0: the number of the filing system
 .which
@@ -271,6 +272,14 @@ SKIPTO BASE + &7F
 .list_end
 	LDA #1
 	RTS
+
+\ 7: OSGBPB with the open file, for writing at a place in it
+.transfer
+	LDY handle
+	STY list_block
+	LDX #LO(list_block)
+	LDY #HI(list_block)
+	JMP OSGBPB
 
 .list_put
 .list_to

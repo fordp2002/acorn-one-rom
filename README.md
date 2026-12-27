@@ -159,12 +159,17 @@ tools/onerom_files.py get PROG             # from the Master to the PC
 tools/onerom_files.py put notes.txt NOTES --text
 ```
 
-`deploy` sends a whole build, and only the files that have changed:
+`deploy` brings the Master up to date with a build, much as rsync does:
 
 ```
 beebasm -i game.6502 -fo build             # -fo is new: not in a released BeebASM yet
 tools/onerom_files.py deploy build --replace --run '*RUN GAME'
 ```
+
+- The Master reads each file, and the PC compares it with the new one in blocks of 256 bytes. A file that is the same isn't written.
+- Only the blocks that are different go over USB. If the file is still the same length, only those are written to the disc. If not, or if it has changed in more than 8 places, the Master saves all of it again.
+- A file whose length has changed and that is too big for the Master's free memory is sent whole.
+- `--dry-run` says what would be sent. Locked files are never changed. Files that are no longer in the build are left there.
 
 They use whatever filing system, drive and directory the Master is using, so choose those first with `run '*ADFS'` or `run '*DIR WORK'`. `put` doesn't write over a file without `--replace`, and reads every file back to check it.
 

@@ -55,7 +55,7 @@ Put a breakpoint on `INC faults` and press F5. On the Master, type `*ROM`, then 
 F5 can also build the program, send it to the disc that the Master is using, and start it, with your breakpoint already waiting. No disc image has to be carried across. This needs remote control on, and the Master at BASIC's prompt with the right filing system chosen.
 
 1. BeebASM's `-fo` option writes each file to a folder with its name and addresses. `-do` can make a disc image for an emulator at the same time. (`-fo` is new, and isn't in a released BeebASM yet.)
-2. `tools/onerom_files.py deploy` sends the files that have changed. DFS, ADFS or a network will do.
+2. `tools/onerom_files.py deploy` sends the parts that have changed, as rsync does. DFS, ADFS or a network will do.
 3. `"run"` in `launch.json` types the command that starts it.
 
 ```

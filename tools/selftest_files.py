@@ -198,10 +198,10 @@ def deploy(bbc):
 		said = []
 		first = {"!Boot": (0, b"*RUN MAIN\r"), "MAIN": (0xFFFF1900, data_of(700)), "D.LEVEL": (0x3000, data_of(300, 2))}
 		files.deploy(build(first), False, said.append)
-		assert len(said) == 3 and all("sent" in line for line in said), said
+		assert said[-1] == "Sent 1010 of 1010 bytes" and all("new" in line for line in said[:-1]), said
 		said.clear()
 		files.deploy(build(first), False, said.append)
-		assert all("the same already" in line for line in said), said
+		assert said[-1] == "Sent 0 of 1010 bytes" and all("the same already" in line for line in said[:-1]), said
 		# A changed byte, and a changed address.
 		second = dict(first, MAIN=(0xFFFF1900, data_of(700, 3)), NEW=(0, b"new"))
 		second["D.LEVEL"] = (0x3100, first["D.LEVEL"][1])
@@ -209,10 +209,79 @@ def deploy(bbc):
 		assert files.get("MAIN")[0] == first["MAIN"][1] and files.details("NEW").kind == 0
 		said.clear()
 		files.deploy(build(second), True, said.append)
-		assert sorted(line.split(":")[0] for line in said if "sent" in line) == ["D.LEVEL", "MAIN", "NEW"], said
+		assert ["the same" in said[0], "in place" in said[1], "addresses" in said[2], "new" in said[3]] == [True] * 4, said
 		assert files.get("MAIN")[0] == second["MAIN"][1] and files.details("D.LEVEL").load == 0x3100
 		os.remove(os.path.join(folder, tool.BUILD_LIST))
 		refused(lambda: tool.read_build(folder), "last build failed")
+
+
+def changes(bbc):
+	"""Only the changed parts of a file are sent, on ADFS"""
+	bbc.run("*ADFS", 20)
+	updates(bbc)
+
+
+def changes_dfs(bbc):
+	"""The same on DFS"""
+	updates(bbc)
+
+
+def updates(bbc):
+	class Built:
+		def __init__(self, data, load=0xFFFF1900, execute=0xFFFF1900):
+			self.name, self.data, self.load, self.execute = "MAIN", data, load, execute
+
+	files = tool.Files(bbc)
+	old = bytearray(data_of(12000))
+	files.put("NEXT", b"next to it")
+	files.put("MAIN", bytes(old), 0xFFFF1900, 0xFFFF1900)
+	files.put("AFTER", b"after it")
+
+	def deploy(built, sent, words, replace=True, dry_run=False):
+		said = []
+		poked = sum(last - first for first, last in bbc.written)
+		files.deploy([built], replace, said.append, dry_run)
+		poked = sum(last - first for first, last in bbc.written) - poked
+		assert words in said[0] and said[-1].split()[-4 if dry_run else 1] == str(sent), said
+		# What went over USB is that and a little to work the helper.
+		assert poked < sent + 700, (poked, sent)
+		if not dry_run:
+			got, details = files.get("MAIN")
+			assert got == built.data and files.same_addresses(built, details), details.row()
+			assert files.get("NEXT")[0] == b"next to it" and files.get("AFTER")[0] == b"after it"
+
+	new = bytearray(old)
+	new[5000] ^= 1
+	deploy(Built(bytes(new)), 256, "in place", dry_run=True)
+	assert files.get("MAIN")[0] == old
+	deploy(Built(bytes(new)), 256, "in place")
+	# The last, short page, two together, and the first.
+	for at in (11999, 6143, 6144, 0):
+		new[at] ^= 1
+	deploy(Built(bytes(new)), 256 * 3 + 12000 % 256, "in place")
+	deploy(Built(bytes(new), 0xFFFF2000), 0, "addresses")
+	# Longer, then shorter.
+	new += b"more"
+	deploy(Built(bytes(new)), 12004 % 256, "all of it saved")
+	new = new[:7000]
+	deploy(Built(bytes(new)), 0, "all of it saved")
+	# Many small changes are saved together.
+	for at in range(0, 7000, 512):
+		new[at] ^= 1
+	deploy(Built(bytes(new)), 14 * 256, "all of it saved")
+	# With little memory: in place in pieces, and all of it when the length changes.
+	files.room = 3
+	for at in range(1024, 3000):
+		new[at] ^= 1
+	deploy(Built(bytes(new)), 2048, "in place")
+	new += b"x" * 600
+	deploy(Built(bytes(new)), 7600, "too big")
+	# A locked one is left as it was.
+	bbc.run("*ACCESS MAIN %s" % ("L" if files.system == tool.DFS else "LWR"), 10)
+	new[0] ^= 1
+	before = files.get("MAIN")[0]
+	refused(lambda: files.deploy([Built(bytes(new))], True, lambda line: None), "is locked")
+	assert files.get("MAIN")[0] == before
 
 
 def deploy_built(bbc):
@@ -261,7 +330,7 @@ def rom(bbc):
 	refused(lambda: tool.Files(bbc), "tape")
 
 
-CASES = [(name, kind, mos) for name, kind in (("dfs", "dfs"), ("adfs", "adfs")) for mos in ("", "mos350")] + [("many", "adfs", ""), ("many_dfs", "dfs", ""), ("deploy", "dfs", ""), ("deploy_built", "adfs", ""), ("memory", "dfs", ""), ("rom", "rom", "")]
+CASES = [(name, kind, mos) for name, kind in (("dfs", "dfs"), ("adfs", "adfs")) for mos in ("", "mos350")] + [("many", "adfs", ""), ("many_dfs", "dfs", ""), ("deploy", "dfs", ""), ("deploy_built", "adfs", ""), ("changes", "adfs", ""), ("changes", "adfs", "mos350"), ("changes_dfs", "dfs", ""), ("changes_dfs", "dfs", "mos350"), ("memory", "dfs", ""), ("rom", "rom", "")]
 
 
 def main() -> int:
