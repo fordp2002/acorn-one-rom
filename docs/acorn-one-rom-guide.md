@@ -35,8 +35,8 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Tell sideways banks, ANDY, HAZEL and shadow RAM apart in a trigger | Proven on a Master | `tools/onerom_trace.py trigger --in 9` |
 | Stop the Nth time, after other things have happened, or by name | Proven on a Master | `tools/onerom_trace.py trigger OSWRCH --count 3 --first 5007` |
 | See the Master's RAM at the moment of a trigger, as far as it has been read or written | Proven on a Master | `tools/onerom_trace.py trigger 5007 --cache 256` |
-| Read and write files in the Master's own filing system | Proven on a Master with DFS 2.45, with small files. ADFS and larger files emulated only | `tools/onerom_files.py`, `rom/files.6502` |
-| Build, send and run on the Master with one key | Proven on a Master with DFS, with a one-sector program. ADFS and larger files emulated only. Needs BeebASM with `-fo` | `tools/onerom_files.py deploy`, `vscode/` |
+| Read and write files in the Master's own filing system | Proven on a Master with DFS 2.45. ADFS emulated only | `tools/onerom_files.py`, `rom/files.6502` |
+| Build, send and run on the Master with one key | Proven on a Master with DFS. ADFS emulated only. Needs BeebASM with `-fo` | `tools/onerom_files.py deploy`, `vscode/` |
 | Debug from VS Code: breakpoints, stepping both ways, registers, call stack | Proven on a Master's MOS and a sideways ROM; own source on a made-up Master only | `vscode/` |
 | Decode a Master's instructions as they run | Proven, 80 million cycles with none lost or wrong | `tools/onerom_trace.py decode` |
 | Test ROM that diagnoses a broken Model B | Tested on made-up captures only | `rom/trace_test_rom.6502` |
@@ -234,6 +234,7 @@ tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDR
 - `break` with `*ROM` in use leaves the Master on tape, not on its discs.
 - **The Master's disc hardware is partly on the 1 MHz bus,** measured on a real one. Any access to the controller, &FE28 to &FE2B, takes 1 or 2 extra cycles, and so does a store to the drive control latch, &FE24 to &FE27. Reading &FE24 to &FE27, &FE2C and &FE2F takes none, nor does &FE20, &FE21, &FE30 or &FE34. A decoder that doesn't know this loses its place in every disc access. The plugin has it from 0.10.1, and `decode6502` needs the same change.
 - **"Disc full" on an empty disc** may be a wrong size in its catalogue: bits 0 and 1 of byte 6 and all of byte 7 of sector 1 are the number of sectors, which should be 400 or 800.
+- *How long files take on a real Master* (DFS, a Gotek): sending a new 12 KB file and a small program 40 seconds, sending them again with one byte changed 27, reading 12 KB back 9. Most of it is the disc, at about 2 seconds for each operation.
 - `files` changes the ROM while the Master is using it. With remote control on it refuses one whose code is different, as that code runs 100 times a second. With it off, nothing runs from the ROM at the prompt, so a ROM with remote control and one without can replace each other. Proven on a Master, taking it out.
 - The two ROMs have "ONEROM R" in the same place, which is what a parked Master waits for. The one without remote control clears the other's byte at &DF0 + bank at each reset, so that putting the other in later finds it off.
 
@@ -349,7 +350,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
-| 27 December 2026 | Memory and files up to 6 times faster, straight over USB. Remote control, triggers, both resets, the debugger with its own source, and files on a disc tried on a real Master |
+| 27 December 2026 | Memory and files up to 6 times faster, straight over USB. Remote control, triggers, both resets, the debugger with its own source, and files up to 12 KB on a disc tried on a real Master |
 | 27 December 2026 | Plugin 0.10.1 keeps its place while the Master uses a disc |
 | 27 December 2026 | Remote control is on from the start, in a ROM that has it |
 | 27 December 2026 | `deploy`: from BeebASM to running on the Master. Emulated only |
