@@ -110,7 +110,9 @@ No further tests are added until these are proven on hardware.
 | `vscode/` | A debugger for VS Code: its own page has the details |
 | `tools/onerom_usb.py` | Reads and writes the ROM being served, straight over USB |
 | `tools/onerom_files.py`, `rom/files.6502` | Files in the Master's own filing system, and the helper it runs there |
-| `.claude/skills/` | Instructions for an AI: driving a Master over USB, and making RFS ROMs |
+| `tools/onerom_gotek.py` | Changes the disc image in a Gotek with FlashFloppy |
+| `tools/selftest_gotek.py` | Tests that against a pretend Gotek |
+| `.claude/skills/` | Instructions for an AI: driving a Master over USB, changing a Gotek's image, and making RFS ROMs |
 | `examples/clear.6502` | A program with a bug, to try the debugger on |
 | `examples/letters.6502` | The same for a sideways ROM |
 | `examples/BUG` | The BASIC program with a bug that the user guide finds |
@@ -162,6 +164,15 @@ tools/onerom_remote.py files NEW.rom       # swap in other files, until the One 
 tools/onerom_remote.py rom MYROM           # or any sideways ROM of your own
 tools/onerom_remote.py program NEW.bin     # program the One ROM, keeping the BBC safe meanwhile
 ```
+
+### Another disc in the Gotek
+
+```
+tools/onerom_gotek.py status               # which image is in
+tools/onerom_gotek.py select 3             # put in image 3
+```
+
+**Only for a Gotek with FlashFloppy.** It steps the drive to track 254, and would drive a real one against its stop. DFS only, for now.
 
 ### Files on the Master's own discs
 

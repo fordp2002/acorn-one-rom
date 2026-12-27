@@ -36,6 +36,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Stop the Nth time, after other things have happened, or by name | Proven on a Master | `tools/onerom_trace.py trigger OSWRCH --count 3 --first 5007` |
 | See the Master's RAM at the moment of a trigger, as far as it has been read or written | Proven on a Master | `tools/onerom_trace.py trigger 5007 --cache 256` |
 | Read and write files in the Master's own filing system | Proven on a Master with DFS 2.45. ADFS emulated only | `tools/onerom_files.py`, `rom/files.6502` |
+| Change the disc image in a Gotek | Proven on a Master with DFS 2.45 and FlashFloppy 2.14 | `tools/onerom_gotek.py` |
 | Build, send and run on the Master with one key | Proven on a Master with DFS. ADFS emulated only. Needs BeebASM with `-fo` | `tools/onerom_files.py deploy`, `vscode/` |
 | Debug from VS Code: breakpoints, stepping both ways, registers, call stack | Proven on a Master's MOS and a sideways ROM; own source on a made-up Master only | `vscode/` |
 | Decode a Master's instructions as they run | Proven, 80 million cycles with none lost or wrong | `tools/onerom_trace.py decode` |
@@ -235,6 +236,12 @@ tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDR
 - `break` with `*ROM` in use leaves the Master on tape, not on its discs.
 - **The Master's disc hardware is partly on the 1 MHz bus,** measured on a real one. Any access to the controller, &FE28 to &FE2B, takes 1 or 2 extra cycles, and so does a store to the drive control latch, &FE24 to &FE27. Reading &FE24 to &FE27, &FE2C and &FE2F takes none, nor does &FE20, &FE21, &FE30 or &FE34. A decoder that doesn't know this loses its place in every disc access. The plugin has it from 0.10.1, and `decode6502` needs the same change.
 - **A program can reach the 1 MHz bus through a pointer,** as in `STA (&78),Y`, not only with a three-byte address, and it takes 1 or 2 extra cycles in the same way. Which of the two depends on the half of the 1 MHz clock that the access itself falls in, so count from that cycle: it is the fourth in `LDA abs` but the fifth in `LDA (zp),Y`. A decoder that knew only three-byte addresses lost its place 1,501 times in one 42 second tune sent to a serial chip at &FC00. The plugin has it from 0.10.2.
+- **A Gotek's image can be changed from the BBC,** as games menus do. FlashFloppy has Direct Access sectors on track 254 (single density: 512 bytes, IDs C=254 H=0 R=0 to 4) and 255 (double density). `OSWORD` &7F with command &53 reads sector 0, which is the status: `HxCFEDA`, the version, and the image's number at offsets 34 and 35. Command &4B writes it: `HxCFEDA`, 0, 4, then the number, low byte first. Going back below track 254 puts the image in.
+  - **Never on a real drive,** which would be driven against its stop.
+  - **Write only sector 0.** The others are the USB stick itself, and FlashFloppy before 3.31 lets anything be written there. In 2.14 the address starts at 0, the stick's first sector.
+  - The sector after the status is that part of the stick, not the image's name.
+  - Close open files first, and use `*DISC` afterwards. Compare `*CAT`'s title and number of changes with the disc's own sectors before writing: a DFS with the old catalogue would damage the new disc.
+  - Each trip to track 254 and back takes the Master about 5 seconds.
 - **"Disc full" on an empty disc** may be a wrong size in its catalogue: bits 0 and 1 of byte 6 and all of byte 7 of sector 1 are the number of sectors, which should be 400 or 800.
 - *How long files take on a real Master* (DFS, a Gotek): sending a new 12 KB file and a small program 40 seconds, sending them again with one byte changed 27, reading 12 KB back 9. Most of it is the disc, at about 2 seconds for each operation.
 - `files` changes the ROM while the Master is using it. With remote control on it refuses one whose code is different, as that code runs 100 times a second. With it off, nothing runs from the ROM at the prompt, so a ROM with remote control and one without can replace each other. Proven on a Master, taking it out.
@@ -351,6 +358,7 @@ Take these, with their tests:
 | Changing ROMs from the Master | `host_control_master/`. Works on a real Master |
 | Tracing | `plugin/`, and `decode6502` from 6502Decoder |
 | Files on the Master's discs | `tools/onerom_files.py`, `rom/files.6502`, `rom/files_1.bin`, `rom/files_2.bin`, `tools/onerom_remote.py`, `tools/onerom_usb.py`, `tools/onerom_trace.py`, `tools/vdu_text.py` |
+| Changing a Gotek's image | `tools/onerom_gotek.py`, `tools/selftest_gotek.py`, and what the files need |
 | Debugging from VS Code | `vscode/`, `tools/onerom_trace.py`, `tools/onerom_remote.py`, `tools/onerom_usb.py`, `tools/bbc_names.py`, `tools/vdu_text.py` |
 | Building | `build.sh` |
 

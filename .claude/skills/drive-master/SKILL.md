@@ -52,6 +52,7 @@ tools/onerom_files.py put notes.txt NOTES --text   # --text for line endings
 tools/onerom_files.py put CODE --load 1900 --exec 1900
 ```
 
+- A different disc image in a Gotek: see the gotek-image skill.
 - **The discs are the user's, and may be the only copy.** Ask before the first write to one. Use `--replace` only on files you made or were told to change. Never format, compact, or delete without asking.
 - `put` reads the file back and compares it, so its success can be relied on.
 - Names: DFS has 7 characters and a one-letter directory (`W.NAME`). ADFS has 10, and paths (`$.DIR.NAME`).

@@ -380,6 +380,20 @@ It holds Shift down for you, so long lists don't stop part way. The others you'l
 | `escape`, `shift`, `break` | Press that key |
 | `program NEW.bin` | Programs the One ROM in place, in about 13 seconds. The Master is reset, so save your work first |
 
+### Another disc in the Gotek
+
+`tools/onerom_gotek.py` changes the disc image without the Gotek's buttons:
+
+```
+tools/onerom_gotek.py status                 which image is in
+tools/onerom_gotek.py select 3               put in image 3
+```
+
+- **Never use it on a real disc drive.** It steps to track 254, where a Gotek with FlashFloppy listens for commands. A real drive has about 80 tracks, and would be driven against its stop.
+- It takes about 16 seconds, and checks that DFS sees the new disc. Open files are closed, and the directory goes back to `$`.
+- The number is the one on the Gotek's display. If there is no such image, the old one stays in.
+- It needs DFS. FF.CFG's `max-cyl` must be 255, as it is unless you changed it.
+
 ### Files on the Master's discs
 
 `tools/onerom_files.py` copies files between the PC and whatever the Master is using: DFS, ADFS or a network.
@@ -459,6 +473,8 @@ tools/onerom_files.py  ls                    the files in the Master's current d
                        shift | escape | break
                        program NEW.bin       program the One ROM in place
 ```
+
+Changing the Gotek's image: `tools/onerom_gotek.py status` and `select N`.
 
 Options for `trigger`:
 
