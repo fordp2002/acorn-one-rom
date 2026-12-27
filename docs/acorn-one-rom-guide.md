@@ -61,7 +61,7 @@ Both boards used here report themselves as **Fire 28 revision A**. The revision 
 
 **USB.**
 
-- A One ROM can stay on USB while it is in a powered machine; it is designed for that.
+- A One ROM can stay on USB while it is in a powered machine; it is designed for that. Unplug its USB before switching the machine off: see "When a One ROM took a USB hub down" in section 10.
 - With two connected, always give the `onerom` tool `--serial`. Work out which is which each time, and don't store the numbers. Our tools take the one with the trace plugin's serial port as the trace One ROM.
 - Plugging in the second lead once made a hub report over-current and drop everything for a few seconds. A port on the PC itself is a better choice.
 
@@ -317,6 +317,26 @@ Each of these was learnt by getting it wrong, or from the machine's owner.
 11. **Don't run two `onerom` commands at once,** even for different One ROMs. Either can fail with "could not be read" while the other starts.
 12. **Before `program_megarom.py`, undo any change made with `poke live`.** The MegaROM that comes back must be the same as the one that went, or the Master waits for ever. The rehearsal refuses if the live one differs from the image. Clear the bank's entry in the table at &2A1 first if its ROM is unplugged.
 
+### When a One ROM took a USB hub down
+
+27 December 2026. The cause isn't proven.
+
+**What happened.** The Master was switched off, to change what was on its 1 MHz bus and connect another card there. The trace One ROM, a Fire 28 A with its PHI2 lead, and the MegaROM's stayed in it, both on USB from one hub, which stayed on. Later every light on the hub was out, and a MIDI interface on it had stopped with notes held.
+
+- The PC's log has the trace One ROM leaving USB at 09:03:30 and returning after 8 seconds. At 09:03:57 the hub reported too much current, then did so on all its ports and restarted again and again.
+- The hub went down whenever the trace One ROM was plugged in. It was fine with the other things.
+- Out of the Master and straight into the PC, the One ROM ran for about 5 seconds, went off for about 3, and came back by itself, over and over. The log has it starting properly four times, for 1 to 11 seconds each.
+- After some minutes unplugged, it stayed on: 19 minutes without a break when last looked at. Its firmware, plugin and ROM were undamaged, so it was not wiped.
+
+**What that suggests.** Going off and on by itself, then recovering after a rest, looks like something overheating or a protection cutting in, not software. One possibility is that a One ROM powered from USB in a machine that is off drives its outputs into chips with no power, or has its inputs pulled where they shouldn't be. One ROM's diodes keep the two 5 V supplies apart, but not the signal pins. Not ruled out: the PHI2 grabber on the wrong pin, the USB lead, the hub, the work on the 1 MHz bus, or a One ROM that is now damaged.
+
+**Until the cause is known:**
+
+- Unplug every One ROM's USB lead before switching the machine off, and plug it in again after switching on.
+- If a hub reports too much current (`journalctl -k | grep over-current`) or its lights go out, unplug the One ROM and feel whether it is hot. Let it cool, then try it by itself.
+- Put it back in steps: alone on USB; in the machine without PHI2 or USB; with USB; with PHI2; on the hub last.
+- Don't wipe it first. Compare what it serves with the image: `onerom inspect peek live`.
+
 ## 11. Starting a new project
 
 Take these, with their tests:
@@ -351,6 +371,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 27 December 2026 | A One ROM took a USB hub down: unplug USB before switching the machine off (section 10) |
 | 27 December 2026 | Memory and files up to 6 times faster, straight over USB. Remote control, triggers, both resets, the debugger with its own source, and files up to 12 KB on a disc tried on a real Master |
 | 27 December 2026 | Plugin 0.10.1 keeps its place while the Master uses a disc |
 | 27 December 2026 | Remote control is on from the start, in a ROM that has it |

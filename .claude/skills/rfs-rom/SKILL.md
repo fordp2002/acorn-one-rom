@@ -58,7 +58,7 @@ onerom inspect peek live --address 0 --length 16384 --output CHECK.bin     # com
 
 - Keep the trace plugin and the reserved pins in the image. Once leads are on the SEL pads, an image without the reservation could choose the wrong ROM at power-up. On revisions C and D reserve `x1` and `x2` instead.
 - Programming replaces everything on the One ROM, and stops it serving for a few seconds. **Ask first:** it may be in a running BBC. `onerom inspect gpio` run twice shows whether the address lines are changing.
-- USB can stay connected while the One ROM is in a powered BBC.
+- USB can stay connected while the One ROM is in a powered BBC. Unplug it before the BBC is switched off.
 
 ## 5. On the BBC
 

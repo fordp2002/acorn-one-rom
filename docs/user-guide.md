@@ -23,7 +23,7 @@ Loading files needs no wiring. The others need one extra wire, and on some One R
 | [One ROM](https://onerom.org) Fire 28 | The 28-pin RP2350 version. Tried with revision A. Revisions C and D should work, with easier wiring, but haven't been tried on a real machine |
 | A free sideways ROM socket | An ordinary one inside the Master, not the system ROM's (the MegaROM) |
 | A PC with Linux | Tried on Ubuntu. The tools don't run on Windows |
-| USB data cable | It can stay connected while the One ROM is in the Master and both are on |
+| USB data cable | It can stay connected while the One ROM is in the Master and both are on. Unplug it before switching the Master off, and plug it in again once the Master is on |
 | For section 6 onwards | A short lead with an SMD grabber. For revisions A and B, also two resistors, two 2-way header sockets and a scrap of stripboard |
 
 You should be happy using a command line, and opening the Master.
