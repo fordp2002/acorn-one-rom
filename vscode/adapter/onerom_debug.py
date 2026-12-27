@@ -29,10 +29,10 @@ for folder in (os.path.join(HERE, "..", "tools"), os.path.join(HERE, "..", "..",
 		sys.path.insert(0, os.path.normpath(folder))
 		break
 
-from bbc_names import MOS_NAMES, Names
+from bbc_names import Names
 from onerom_trace import Link, NoReply, TraceError, decoded, find_port
 from recording import INTERRUPT, Recording, Step
-from source_map import SourceError, SourceMap
+from source_map import SourceError, SourceMap, is_sideways
 from vdu_text import DECODER
 
 THREAD = 1
@@ -59,6 +59,51 @@ def split_reference(number: int):
 	return BANKS[(number >> 16) - 1] if 0 < number >> 16 <= len(BANKS) else "", number & 0xFFFF
 
 
+def bank_name(given) -> str:
+	"""A sideways bank from launch.json, which may be a number there."""
+	bank = str(given if given is not None else "").strip().upper()
+	if bank and (len(bank) != 1 or bank not in BANKS[:16]):
+		raise Refused("bank must be from 0 to F")
+	return bank
+
+
+class Program:
+	"""Some of the user's own code: its listing, and the sideways bank it is in, if any."""
+
+	def __init__(self, given: dict, workspace: str):
+		folders = [os.path.join(workspace, given["assembledIn"])] if given.get("assembledIn") else []
+		self.map = SourceMap(os.path.join(workspace, given["listing"]), folders + [workspace])
+		self.bank = bank_name(given.get("bank"))
+		if not self.bank and any(line.is_code and is_sideways(line.address) for line in self.map.lines):
+			raise Refused("%s has code in a sideways ROM, from &8000 to &BFFF. Set \"bank\" to the bank it is in: *ROMS on the Master lists them" % given["listing"])
+
+	def bank_at(self, address: int) -> str:
+		return self.bank if is_sideways(address) else ""
+
+	def line_at(self, bank: str, pc: int, data: bytes, exact: bool = False):
+		return self.map.at(pc, data, exact) if bank == self.bank_at(pc) else None
+
+
+class NameTable:
+	"""The names that can be at an address while one bank is paged in."""
+
+	def __init__(self, everywhere: Names, own, bank: str):
+		hidden = {"R": range(0x8000, 0x9000), "H": range(0xC000, 0xE000)}.get(bank, ())
+		self.by_address = {address: name for address, name in everywhere.by_address.items() if address not in hidden}
+		self.routines = {address for address, name in self.by_address.items() if name in everywhere.labels}
+		if own:
+			for name, address in own.labels.items():
+				self.by_address[address] = own.by_address[address]
+				self.routines.add(address)
+		self.sorted = sorted(self.by_address)
+
+
+def add_label(names: Names, name: str, address: int):
+	names.labels.setdefault(name, address)
+	if names.by_address.get(address) not in names.labels:
+		names.by_address[address] = name
+
+
 def tidy(text: str) -> str:
 	"""decode6502 leaves out the & of a hex number."""
 	return re.sub(r"(?<=[ (#])([0-9A-F]{2,4})(?![0-9A-Za-z])", r"&\1", text)
@@ -81,8 +126,9 @@ class Session:
 		self.reader, self.writer = reader, writer
 		self.write_lock = threading.Lock()
 		self.sequence = 0
-		self.names = Names(None)
-		self.map = None
+		self.names = {"": Names(None)}		# those of each sideways bank, and those of everywhere else
+		self.tables = {}
+		self.programs = []
 		self.config = {}
 		self.decoder = None
 		self.recording = None
@@ -164,20 +210,24 @@ class Session:
 		self.config = config
 		workspace = config.get("workspace") or os.getcwd()
 		self.decoder = self.find_decoder(config.get("decoder"), workspace)
-		if config.get("listing"):
-			folders = [os.path.join(workspace, folder) for folder in [config.get("assembledIn", "")]] + [workspace]
-			self.map = SourceMap(os.path.join(workspace, config["listing"]), folders)
+		listings = [config] if config.get("listing") else []
+		for given in config.get("roms") or []:
+			if not isinstance(given, dict) or not given.get("listing"):
+				raise Refused("each of \"roms\" needs a \"listing\" and a \"bank\"")
+			listings.append(given)
+		self.programs = [Program(given, workspace) for given in listings]
+		bank = bank_name(config.get("bank"))
+		everywhere = Names(None)
 		if config.get("labels"):
-			self.names = Names(os.path.join(workspace, config["labels"]))
-		if self.map:
-			for name, address in self.map.labels.items():
-				self.names.labels.setdefault(name, address)
-				if self.names.by_address.get(address) not in self.names.labels:
-					self.names.by_address[address] = name
-			for line in self.map.lines:
+			for name, address in Names(os.path.join(workspace, config["labels"])).labels.items():
+				add_label(self.names_of(bank) if bank and is_sideways(address) else everywhere, name, address)
+		self.names[""] = everywhere
+		for program in self.programs:
+			for name, address in program.map.labels.items():
+				add_label(self.names_of(program.bank_at(address)), name, address)
+			for line in program.map.lines:
 				if line.is_code:
-					self.known[reference(self.bank_for(line.address), line.address)] = line
-		self.bank_for(0x8000)
+					self.known.setdefault(reference(program.bank_at(line.address), line.address), line)
 		if not 1 <= int(config.get("cyclesAfter", CYCLES_AFTER)) <= 300000:
 			raise Refused("cyclesAfter must be from 1 to 300000")
 		self.replaying = bool(config.get("recording"))
@@ -190,13 +240,14 @@ class Session:
 			self.about = "One ROM trace plugin %s" % status.get("plugin_version", "of an unknown version")
 
 		def ready():
-			if self.map:
-				if self.map.unknown_files:
-					self.say("The listing names source files that aren't there: %s. Set \"assembledIn\" to the folder BeebASM was run in" % ", ".join(self.map.unknown_files), True)
-				if self.map.newer:
-					self.say("The source has changed since the listing was made, so lines may be wrong: %s" % ", ".join(os.path.basename(path) for path in self.map.newer), True)
-				elif self.map.lost:
-					self.say("%d lines of the listing aren't in the source, so lines may be wrong" % self.map.lost, True)
+			for program in self.programs:
+				found = program.map
+				if found.unknown_files:
+					self.say("%s names source files that aren't there: %s. Set \"assembledIn\" to the folder BeebASM was run in" % (found.name, ", ".join(found.unknown_files)), True)
+				if found.newer:
+					self.say("The source has changed since %s was made, so lines may be wrong: %s" % (found.name, ", ".join(os.path.basename(path) for path in found.newer)), True)
+				elif found.lost:
+					self.say("%d lines of %s aren't in the source, so lines may be wrong" % (found.lost, found.name), True)
 			if not self.replaying:
 				self.say("%s. The Master runs on whatever you do here: VS Code shows a recording of it" % self.about)
 			self.event("initialized")
@@ -226,14 +277,16 @@ class Session:
 
 	def replay(self):
 		name = os.path.join(self.config.get("workspace") or "", self.config["recording"])
-		place = None
+		place, record = None, {}
 		if os.path.exists(os.path.splitext(name)[0] + ".txt"):
 			with open(os.path.splitext(name)[0] + ".txt") as f:
-				found = re.search(r"^trigger_sample = (\d+)$", f.read(), re.MULTILINE)
-			place = int(found.group(1)) if found else None
+				about = dict(re.findall(r"^(trigger_sample|romsel) = (\w+)$", f.read(), re.MULTILINE))
+			if "trigger_sample" in about:
+				place = int(about.pop("trigger_sample"))
+				record = about
 		with open(name, "rb") as f:
 			samples = f.read()
-		self.show(samples, place, None, {})
+		self.show(samples, place, None, record)
 
 	def finish(self):
 		with self.lock:
@@ -252,12 +305,33 @@ class Session:
 
 	# Breakpoints
 
-	def bank_for(self, address: int) -> str:
-		"""The sideways bank the user's own code is in, if it is in one."""
-		bank = str(self.config.get("bank", "")).upper()
-		if bank and (len(bank) != 1 or bank not in BANKS[:16]):
-			raise Refused("bank must be from 0 to F")
-		return bank if 0x8000 <= address < 0xC000 else ""
+	def names_of(self, bank: str) -> Names:
+		return self.names.setdefault(bank, Names(None))
+
+	def table(self, bank: str) -> NameTable:
+		if bank not in self.tables:
+			self.tables[bank] = NameTable(self.names[""], self.names.get(bank) if bank else None, bank)
+		return self.tables[bank]
+
+	def find_address(self, text: str):
+		"""The address and bank of 5007, a label, 7:8010 or 7:label, and anything to say about it."""
+		banked = re.fullmatch(r"([0-9A-Fa-f]):(.+)", text)
+		if banked:
+			bank = banked.group(1).upper()
+			names = self.names.get(bank, self.names[""])
+			try:
+				address = names.address(banked.group(2))
+			except ValueError:
+				address = self.names[""].address(banked.group(2))
+			if not is_sideways(address):
+				raise ValueError("Only addresses from &8000 to &BFFF are in a bank")
+			return address, bank, ""
+		label = re.sub(r"[+-]&?[0-9A-Fa-f]{1,4}$", "", text).lstrip(".")
+		banks = [bank for bank, names in self.names.items() if label in names.labels]
+		if not banks:
+			return self.names[""].address(text), "", ""
+		others = ", ".join("%s:%s" % (bank, label) for bank in banks[1:])
+		return self.names[banks[0]].address(text), banks[0], "This one is in bank %s. There is also %s" % (banks[0], others) if others and banks[0] else ""
 
 	def new_breakpoint(self, keeper: str, key, address, bank: str = "", hits=None, message: str = "", path=None, line=None) -> Breakpoint:
 		count = 1
@@ -314,28 +388,28 @@ class Session:
 		found = []
 		for wanted in arguments.get("breakpoints") or []:
 			line, message, address = wanted["line"], "", None
-			lines = self.map.breakpoint(path, line) if self.map else None
-			if not self.map:
+			# A file may be in more than one program.
+			places = [(program, lines) for program in self.programs for lines in [program.map.breakpoint(path, line)] if lines]
+			bank = ""
+			if not self.programs:
 				message = "Set \"listing\" in launch.json, to say where each line is in memory"
-			elif not lines:
+			elif not places:
 				message = "The listing has no instruction here or after it in this file"
 			else:
+				program, lines = min(places, key=lambda place: place[1][0].number)
 				address, line = lines[0].address, lines[0].number
-				if len({one.address for one in lines}) > 1:
-					message = "This line is in memory more than once. This waits for the first, at &%04X" % address
-			found.append(self.new_breakpoint(path, wanted["line"], address, self.bank_for(address or 0), wanted.get("hitCondition"), message, path, line))
+				bank = program.bank_at(address)
+				if len({(program.bank_at(one.address), one.address) for program, lines in places for one in lines if one.number == line}) > 1:
+					message = "This line is in memory more than once. This waits for the first, at %s&%04X" % (bank + ":" if bank else "", address)
+			found.append(self.new_breakpoint(path, wanted["line"], address, bank, wanted.get("hitCondition"), message, path, line))
 		return self.set_breakpoints(path, found)
 
 	def on_set_function_breakpoints(self, arguments: dict):
 		found = []
 		for wanted in arguments.get("breakpoints") or []:
 			text, message, address, bank = wanted["name"].strip(), "", None, ""
-			banked = re.fullmatch(r"([0-9A-Fa-f]):(.+)", text)
 			try:
-				address = self.names.address(banked.group(2) if banked else text)
-				bank = banked.group(1).upper() if banked else self.bank_for(address) if text in self.names.labels else ""
-				if banked and not 0x8000 <= address < 0xC000:
-					address, message = None, "Only addresses from &8000 to &BFFF are in a bank"
+				address, bank, message = self.find_address(text)
 			except ValueError as e:
 				message = str(e)
 			found.append(self.new_breakpoint("function", text, address, bank, wanted.get("hitCondition"), message))
@@ -463,6 +537,7 @@ class Session:
 		if not recording.steps:
 			raise TraceError("there is nothing to show: %s" % ("the Master's clock isn't arriving, so check the PHI2 lead and that the Master is on" if not samples else "the decoder couldn't follow the recording"))
 		self.recording = recording
+		self.settle_banks(recording, record)
 		for step in recording.steps:
 			if not step.is_interrupt:
 				self.known[reference(step.bank, step.pc)] = step
@@ -484,6 +559,30 @@ class Session:
 		else:
 			self.stopped("entry" if self.replaying else "pause")
 
+	def settle_banks(self, recording: Recording, record: dict):
+		"""decode6502 doesn't know the bank until the program first uses ROMSEL. It was the
+		same one until then, so it may be the one the One ROM knew at the breakpoint, or the
+		one whose listing has the same code."""
+		unsettled = []
+		for n, step in enumerate(recording.steps):
+			if is_sideways(step.pc):
+				if step.bank:
+					break
+				unsettled.append((n, step))
+		if not unsettled:
+			return
+		romsel = record.get("romsel", "unknown")
+		if recording.hit is not None and romsel != "unknown" and recording.hit <= unsettled[-1][0]:
+			value = int(romsel, 16)
+			for _, step in unsettled:
+				step.bank = "R" if value & 0x80 and step.pc < 0x9000 else BANKS[value & 15]
+			return
+		for bank in {program.bank for program in self.programs if program.bank}:
+			if all(step.is_interrupt or any(program.line_at(bank, step.pc, bytes.fromhex(step.data), True) for program in self.programs) for _, step in unsettled):
+				for _, step in unsettled:
+					step.bank = bank
+				return
+
 	# Moving about
 
 	def stopped(self, reason: str, **more):
@@ -496,13 +595,28 @@ class Session:
 
 	def line_at(self, step):
 		"""The line of source an instruction came from."""
-		if not self.map or step.bank != self.bank_for(step.pc):
-			return None
+		data = step.data
 		if step.is_interrupt:
 			# It came instead of an instruction, which may have run at some other time.
 			known = self.known.get(reference(step.bank, step.pc))
-			return self.map.at(step.pc, bytes.fromhex(known.data)) if isinstance(known, Step) else known
-		return self.map.at(step.pc, bytes.fromhex(step.data))
+			if not isinstance(known, Step):
+				return known
+			data = known.data
+		data = bytes.fromhex(data)
+		for exact in (True, False):
+			for program in self.programs:
+				line = program.line_at(step.bank, step.pc, data, exact)
+				if line:
+					return line
+		return None
+
+	def line_of_call(self, bank: str, pc: int):
+		"""The line of a call from before the recording, if there is a JSR where it seems to
+		have been."""
+		known = self.known.get(reference(bank, pc))
+		if isinstance(known, Step):
+			return self.line_at(known) if known.data.startswith("20") else None
+		return known if known and known.data[:1] == b"\x20" else None
 
 	def step(self, move, arguments: dict, forwards: bool = True):
 		recording = self.need_recording()
@@ -567,17 +681,17 @@ class Session:
 
 	# Showing
 
-	def name_of(self, pc: int, entry) -> str:
+	def name_of(self, pc: int, entry, bank: str) -> str:
 		"""What to call the routine an address is in."""
-		if entry is not None and entry in self.names.by_address:
-			return self.names.by_address[entry]
-		if not hasattr(self, "sorted_names"):
-			self.sorted_names = sorted(self.names.by_address)
-		n = bisect.bisect_right(self.sorted_names, pc) - 1
-		# The MOS's names are of single places, not of routines that go on.
-		if n >= 0 and (self.sorted_names[n] == pc or (pc - self.sorted_names[n] < NEARBY and self.names.by_address[self.sorted_names[n]] in self.names.labels)):
-			address = self.sorted_names[n]
-			return self.names.by_address[address] + ("+&%X" % (pc - address) if pc > address else "")
+		names = self.table(bank)
+		if entry is not None and entry in names.by_address:
+			return names.by_address[entry]
+		n = bisect.bisect_right(names.sorted, pc) - 1
+		if n >= 0:
+			address = names.sorted[n]
+			# The MOS's names are of single places, not of routines that go on.
+			if address == pc or (pc - address < NEARBY and address in names.routines and is_sideways(address) == is_sideways(pc)):
+				return names.by_address[address] + ("+&%X" % (pc - address) if pc > address else "")
 		return "&%04X" % (entry if entry is not None else pc)
 
 	def on_stack_trace(self, arguments: dict):
@@ -585,10 +699,10 @@ class Session:
 		found = []
 		frames = recording.frames()
 		for n, (pc, bank, step, entry, _) in enumerate(frames):
-			name = self.name_of(pc, entry)
+			name = self.name_of(pc, entry, bank)
 			if n and frames[n - 1][4] == INTERRUPT:
 				name += " (interrupted)"
-			line = self.line_at(recording.steps[step]) if step is not None else None
+			line = self.line_at(recording.steps[step]) if step is not None else self.line_of_call(bank, pc)
 			frame = {"id": n, "name": "%s   %s&%04X" % (name, bank + ":" if bank else "", pc), "line": line.number if line else 0, "column": 1 if line else 0, "instructionPointerReference": "0x%X" % reference(bank, pc)}
 			if line:
 				frame["source"] = {"name": os.path.basename(line.path), "path": line.path}
@@ -641,11 +755,13 @@ class Session:
 			if name == "PC":
 				return {"result": "&%04X" % recording.steps[recording.position].pc, "variablesReference": 0}
 			return {"result": self.flags(values) if name == "P" else self.number(values[name]), "variablesReference": 0}
-		label = text.lstrip(".")
-		if label in self.names.labels or label.upper() in MOS_NAMES:
-			address = self.names.address(label)
-			return {"result": "&%04X" % address, "variablesReference": 0, "memoryReference": "0x%X" % reference(self.bank_for(address), address)}
-		raise Refused("%s isn't a register or a label" % text)
+		try:
+			if re.fullmatch(r"[0-9A-Fa-f]{1,4}", text) and not any(text in names.labels for names in self.names.values()):
+				raise ValueError
+			address, bank, _ = self.find_address(text)
+		except ValueError:
+			raise Refused("%s isn't a register or a label" % text)
+		return {"result": "%s&%04X" % (bank + ":" if bank else "", address), "variablesReference": 0, "memoryReference": "0x%X" % reference(bank, address)}
 
 	def on_disassemble(self, arguments: dict):
 		"""The instructions that have been recorded, with those of the listing. What is between
@@ -692,7 +808,7 @@ class Session:
 		return {"address": "0x%X" % address, "instruction": "?" if size == 1 else "? (%d bytes)" % size, "instructionBytes": "", "presentationHint": "invalid"}
 
 	def row(self, address: int) -> dict:
-		_, pc = split_reference(address)
+		bank, pc = split_reference(address)
 		known = self.known[address]
 		if isinstance(known, Step):
 			line = self.line_at(known)
@@ -700,8 +816,8 @@ class Session:
 		else:
 			line = known
 			row = {"address": "0x%X" % address, "instruction": known.text, "instructionBytes": known.data.hex(" ").upper()}
-		if pc in self.names.by_address:
-			row["symbol"] = self.names.by_address[pc]
+		if pc in self.table(bank).by_address:
+			row["symbol"] = self.table(bank).by_address[pc]
 		if line:
 			row["location"] = {"name": os.path.basename(line.path), "path": line.path}
 			row["line"] = line.number

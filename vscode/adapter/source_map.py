@@ -16,6 +16,10 @@ MNEMONICS = set("ADC AND ASL BCC BCS BEQ BIT BMI BNE BPL BRA BRK BVC BVS CLC CLD
 LABEL = re.compile(r"^\s*\.[*^]?([A-Za-z_][\w%$]*)\s*:?")
 
 
+def is_sideways(address: int) -> bool:
+	return 0x8000 <= address < 0xC000
+
+
 class SourceError(Exception):
 	pass
 
@@ -72,6 +76,7 @@ def is_instruction(text: str) -> bool:
 class SourceMap:
 	def __init__(self, listing: str, folders=()):
 		"""folders: where beebasm may have been run, which its file names start from."""
+		self.name = os.path.basename(listing)
 		self.lines = []
 		self.labels = {}
 		self.by_address = {}
@@ -128,15 +133,15 @@ class SourceMap:
 				for n in range(len(data)):
 					self.by_address.setdefault(address + n, []).append(line)
 
-	def at(self, address: int, data: bytes):
+	def at(self, address: int, data: bytes, exact: bool = False):
 		"""The line whose code is at this address, if its bytes are these. The operand may
-		have been changed as the program ran, so the first byte is enough."""
+		have been changed as the program ran, so unless exact the first byte is enough."""
 		best = None
 		for line in self.by_address.get(address, []):
 			there = line.data[address - line.address:][:len(data)]
 			if there == data:
 				return line
-			if best is None and there[:1] == data[:1]:
+			if not exact and best is None and there[:1] == data[:1]:
 				best = line
 		return best
 

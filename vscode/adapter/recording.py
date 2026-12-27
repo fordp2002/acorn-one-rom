@@ -106,7 +106,7 @@ class Recording:
 				stack += 2 if op == RTS else 3
 				frame = self.drop_used(frame, stack)
 				if frame is None and stack > highest:
-					self.outer.append((following, CALL if op == RTS else INTERRUPT))
+					self.outer.append((n + 1, CALL if op == RTS else INTERRUPT))
 			elif op == TSX:
 				copied = stack
 			elif op == TXS:
@@ -140,7 +140,7 @@ class Recording:
 		for back, kind in outer:
 			found.append((pc, bank, n, None, kind))
 			# Where the JSR must have been.
-			pc, bank, n = back - 3 if kind == CALL else back, "", None
+			pc, bank, n = self.steps[back].pc - (3 if kind == CALL else 0), self.steps[back].bank, None
 		found.append((pc, bank, n, None, None))
 		return found
 

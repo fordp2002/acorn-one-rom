@@ -33,7 +33,8 @@ IRQ = 0xE000
 class Machine:
 	"""Enough of a 65C12 to run the example, giving the byte on the bus in each cycle."""
 
-	def __init__(self, program: bytes, org: int):
+	def __init__(self, program: bytes, org: int, roms: dict = {}):
+		self.roms = roms
 		self.memory = bytearray(65536)
 		self.memory[org:org + len(program)] = program
 		# PHA:LDA &60:PLA:RTI
@@ -89,6 +90,12 @@ class Machine:
 			at = one + (self.x if op == 0x95 else 0) & 0xFF
 			bus += bytes([one] + ([0x5A] if op == 0x95 else []) + [self.a])
 			m[at] = self.a
+		elif op == 0x8D:
+			bus += bytes([one, two, self.a])
+			m[one + 256 * two] = self.a
+			if one + 256 * two == 0xFE30:
+				m[0x8000:0xC000] = self.roms.get(self.a & 15, b"").ljust(16384, b"\xFF")
+			size = 3
 		elif op == 0xEE:
 			at = one + 256 * two
 			bus += bytes([one, two, m[at], m[at], m[at] + 1 & 0xFF])
@@ -134,9 +141,9 @@ class Machine:
 		self.pc += size
 
 
-def make_bus(program: bytes, org: int, rounds: int) -> bytes:
+def make_bus(program: bytes, org: int, rounds: int, roms: dict = {}) -> bytes:
 	"""The bus from one visit to main to another, so that it can go round for ever."""
-	m = Machine(program, org)
+	m = Machine(program, org, roms)
 	begun = visits = steps = 0
 	while visits < rounds + 2:
 		if m.pc == org:
@@ -206,6 +213,13 @@ class Client:
 		assert body["reason"] == reason, (command, body)
 		return self.where()
 
+	def move_until(self, command: str, reached, most: int = 60):
+		for _ in range(most):
+			if reached(self.frames()[0]):
+				return
+			self.move(command)
+		raise AssertionError("not reached: %s" % self.frames())
+
 	def frames(self) -> list:
 		return self.ask("stackTrace", threadId=1)["stackFrames"]
 
@@ -240,7 +254,9 @@ def main() -> int:
 		with open(bus, "wb") as f:
 			f.write(make_bus(program, 0x2000, 30))
 		line = lines_of(open(source).read())
-		cases = [listing, saved, live, waiting, calls, disassembly, refusals]
+		cases = [listing, saved, live, waiting, calls, disassembly, roms, unknown_bank, refusals]
+		if sys.argv[1:]:
+			cases = [case for case in cases if case.__name__ in sys.argv[1:]]
 		results = {}
 
 		def run(case):
@@ -357,8 +373,7 @@ def live(folder, bus, source, line):
 		client.move("stepBack")
 		assert client.move("stepIn") == ("clear", line["LDA #0"])
 		# Stepping over the wait goes past the interrupts in it.
-		while client.where()[1] != line["JSR wait"]:
-			client.move("next")
+		client.move_until("next", lambda top: top["line"] == line["JSR wait"])
 		assert client.move("next")[1] == line["BIT escape"]
 		# On to the next time, which is a new recording.
 		client.ask("setBreakpoints", source={"path": source}, breakpoints=[{"line": line["LDX #16"]}])
@@ -461,9 +476,163 @@ def disassembly(folder, bus, source, line):
 		client.close()
 
 
+MINE = """ORG &8000
+.start
+	JMP service
+.service
+	JSR count
+	LDX #3
+.again
+	DEX
+	BNE again
+	RTS
+.count
+	JSR tick
+	INC &371
+	RTS
+.tick
+	LDY #4
+.tick_loop
+	DEY
+	BNE tick_loop
+	RTS
+SAVE "MINE", start, P%
+"""
+
+OTHER = """ORG &8000
+.first
+	JMP other_service
+.other_service
+	JSR quiet
+	LDX #2
+	RTS
+.quiet
+	LDA #9
+	RTS
+SAVE "OTHER", first, P%
+"""
+
+# What the MOS does: page in each ROM and call it.
+CALLER = """ORG &2000
+.main
+	LDA #7
+	STA &FE30
+	JSR &8003
+	LDA #12
+	STA &FE30
+	JSR &8003
+	JSR main_wait
+	LDA #0
+	BEQ main
+.main_wait
+	LDX #200
+.main_loop
+	DEX
+	BNE main_loop
+	RTS
+SAVE "CALLER", main, P%
+"""
+
+
+def rom_bus(folder):
+	"""Two ROMs with different code at the same addresses, called in turn."""
+	where = tempfile.mkdtemp(dir=folder)
+	built = {}
+	for name, text in (("mine", MINE), ("other", OTHER), ("caller", CALLER)):
+		with open(os.path.join(where, name + ".6502"), "w") as f:
+			f.write(text)
+		subprocess.run([BEEBASM, "-i", name + ".6502", "-list", name + ".lst"], cwd=where, check=True, capture_output=True)
+		with open(os.path.join(where, name.upper()), "rb") as f:
+			built[name] = f.read()
+	bus = os.path.join(where, "bus.bin")
+	with open(bus, "wb") as f:
+		f.write(make_bus(built["caller"], 0x2000, 40, {7: built["mine"], 12: built["other"]}))
+	return where, bus
+
+
+def roms(folder, bus, source, line):
+	"""Code in a sideways ROM, with another ROM's at the same addresses."""
+	where, bus = rom_bus(folder)
+	mine, other = (os.path.join(where, name + ".6502") for name in ("mine", "other"))
+	at, there = (lines_of(open(path).read()) for path in (mine, other))
+	with Device(bus) as device:
+		client = Client()
+		client.attach(port=device.port, listing="mine.lst", bank=7, workspace=where, cyclesAfter=8000)
+		got = client.ask("setBreakpoints", source={"path": mine}, breakpoints=[{"line": at["LDX #3"]}])["breakpoints"][0]
+		assert got["verified"] and got["instructionReference"] == "0x88006", got
+		client.ask("configurationDone")
+		client.event("stopped", 60)
+		assert client.where() == ("service", at["LDX #3"]) and client.registers()["Memory at PC"] == "bank 7", client.frames()
+		client.move("stepBack")
+		assert client.move("stepIn") == ("count", at["JSR tick"])
+		assert [frame["line"] for frame in client.frames()[:2]] == [at["JSR tick"], at["JSR count"]], client.frames()
+		assert client.ask("evaluate", expression="service")["result"] == "7:&8003"
+		# On into the other ROM. None of my names or lines are for that.
+		client.move_until("stepIn", lambda top: "C:" in top["name"])
+		top = client.frames()[0]
+		assert top["name"].startswith("&8003 ") and not top["line"], top
+		rows = client.ask("disassemble", memoryReference=top["instructionPointerReference"], instructionOffset=0, instructionCount=2)["instructions"]
+		assert rows[0]["instruction"] == "JSR &8009" and "symbol" not in rows[0] and "line" not in rows[0], rows
+		client.close()
+	with Device(bus) as device:
+		# Both listings, and the caller's.
+		client = Client()
+		client.attach(port=device.port, listing="caller.lst", roms=[{"listing": "mine.lst", "bank": "7"}, {"listing": "other.lst", "bank": "c"}], workspace=where, cyclesAfter=8000)
+		got = [client.ask("setFunctionBreakpoints", breakpoints=[{"name": name}])["breakpoints"][0] for name in ("7:service", "service", "C:service", "3:2000", "other_service")]
+		assert [b["verified"] for b in got] == [True, True, False, False, True], got
+		assert got[4]["instructionReference"] == "0xD8003", got
+		client.ask("configurationDone")
+		client.event("stopped", 60)
+		assert client.where() == ("other_service", there["JSR quiet"]), client.frames()
+		assert client.frames()[1]["source"]["name"] == "caller.6502"
+		client.close()
+
+
+def unknown_bank(folder, bus, source, line):
+	"""A recording that starts in a ROM, before the program has used ROMSEL."""
+	where, bus = rom_bus(folder)
+	at = lines_of(open(os.path.join(where, "mine.6502")).read())
+	with open(bus, "rb") as f:
+		samples = f.read()
+	# In tick. Only when that returns does the decoder know where it is.
+	begins = samples.index(b"\xA0\x04\x88")
+	with open(os.path.join(where, "part.bin"), "wb") as f:
+		f.write(samples[begins:begins + 9000])
+
+	def begin(**config):
+		client = Client()
+		client.attach(recording="part.bin", workspace=where, **config)
+		client.ask("configurationDone")
+		client.event("stopped")
+		return client
+	# Its bytes are those of my listing.
+	client = begin(listing="mine.lst", bank="7")
+	client.ask("setFunctionBreakpoints", breakpoints=[])
+	client.move("reverseContinue")
+	client.move_until("next", lambda top: top["line"] == at["INC &371"])
+	assert "7:&800F" in client.frames()[0]["name"], client.frames()
+	# The call was before the recording, but the return shows where it was.
+	assert client.frames()[1]["line"] == at["JSR count"], client.frames()
+	client.close()
+	# Not in some other bank, and with no listing it isn't known.
+	client = begin(listing="other.lst", bank="C")
+	client.move("reverseContinue")
+	assert "   &80" in client.frames()[0]["name"], client.frames()
+	client.close()
+	# The One ROM knew it at the breakpoint.
+	with open(os.path.join(where, "part.txt"), "w") as f:
+		f.write("trigger_sample = %d\nromsel = 07\n" % (samples.index(b"\xEE\x71\x03", begins) - begins))
+	client = begin()
+	assert client.frames()[0]["name"].endswith("   7:&800F"), client.frames()
+	client.close()
+
+
 def refusals(folder, bus, source, line):
 	"""Mistakes in launch.json are explained."""
-	for config, words in (({"listing": "none.lst"}, "none.lst"), ({"listing": "clear.6502"}, "isn't a listing"), ({"port": folder + "-none"}, "-none"), ({"bank": "G"}, "bank must be"), ({"cyclesAfter": 0}, "cyclesAfter"), ({"decoder": "nowhere"}, "no decoder")):
+	with open(os.path.join(folder, "rom.6502"), "w") as f:
+		f.write(MINE)
+	subprocess.run([BEEBASM, "-i", "rom.6502", "-list", "rom.lst"], cwd=folder, check=True, capture_output=True)
+	for config, words in (({"listing": "none.lst"}, "none.lst"), ({"listing": "clear.6502"}, "isn't a listing"), ({"port": folder + "-none"}, "-none"), ({"bank": "G"}, "bank must be"), ({"roms": [{"bank": "7"}]}, "needs a"), ({"listing": "rom.lst"}, "Set \"bank\""), ({"cyclesAfter": 0}, "cyclesAfter"), ({"decoder": "nowhere"}, "no decoder")):
 		client = Client()
 		client.ask("initialize")
 		said = client.ask("attach", False, workspace=folder, **config)

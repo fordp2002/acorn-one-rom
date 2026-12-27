@@ -43,7 +43,29 @@
 							},
 							"bank": {
 								"type": "string",
-								"description": "The sideways bank, 0 to F, that your own code from &8000 to &BFFF is in"
+								"description": "The sideways bank, 0 to F, that your own code from &8000 to &BFFF is in. *ROMS on the Master lists them"
+							},
+							"roms": {
+								"type": "array",
+								"description": "More programs or ROMs to see the source of, each with its own listing and bank",
+								"items": {
+									"type": "object",
+									"required": ["listing"],
+									"properties": {
+										"listing": {
+											"type": "string",
+											"description": "What \"beebasm -list FILE\" wrote for it"
+										},
+										"bank": {
+											"type": "string",
+											"description": "The sideways bank, 0 to F, that it is in"
+										},
+										"assembledIn": {
+											"type": "string",
+											"description": "The folder BeebASM was run in for it, if that is neither the workspace nor the listing's folder"
+										}
+									}
+								}
 							},
 							"labels": {
 								"type": "string",
