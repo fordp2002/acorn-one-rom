@@ -7,6 +7,8 @@ Read and write files on a Master over USB, in whatever filing system it is using
   onerom_files.py ls                  the files in the current directory
   onerom_files.py get NAME [FILE]     copy a file from the Master to the PC
   onerom_files.py put FILE [NAME]     copy a file from the PC to the Master
+  onerom_files.py deploy FOLDER       copy what "beebasm -fo FOLDER" made. Files that
+                                      are the same already are left alone
 
 Choose the filing system, drive and directory first, as you would at the keyboard:
 
@@ -48,9 +50,10 @@ LOCKED = 8
 CYCLES_A_BYTE = 9
 DUMP_PAGES = 100				# in one recording, which can be 356,336 cycles
 FILING_SYSTEMS = {0: "none", 1: "tape", 2: "tape", 3: "ROM Filing System", 4: "DFS", 5: "Econet", 6: "Telesoftware", 7: "IEEE", 8: "ADFS", 9: "Host", 10: "VFS"}
-ROM_FS = 3
+ROM_FS, DFS = 3, 4
 TAPE = (1, 2)
 NO_CATALOGUE = (0, 1, 2, 3)
+BUILD_LIST = "beebasm.files"	# what "beebasm -fo" made, there only if it succeeded
 
 
 class FileError(Exception):
@@ -288,6 +291,38 @@ class Files:
 			raise FileError("%s was written, but what reads back is different" % name)
 		return after
 
+	def same(self, built, there: Details) -> bool:
+		if there.kind != IS_FILE or there.length != len(built.data):
+			return False
+		# DFS keeps 18 bits of an address, and gives them back in its own way.
+		mask = 0x3FFFF if self.system == DFS else 0xFFFFFFFF
+		if (there.load ^ built.load) & mask or (there.execute ^ built.execute) & mask:
+			return False
+		return self.contents(built.name, there.length) == built.data
+
+	def deploy(self, build: list, replace: bool, say=print):
+		"""Send the files of a build that aren't there already."""
+		if self.system == ROM_FS:
+			raise FileError("the ROM Filing System can't be written to. Choose another first, such as with *DISC or *ADFS")
+		wanted = []
+		in_the_way = []
+		for built in build:
+			there = self.details(built.name)
+			if there.kind == IS_DIRECTORY:
+				raise FileError("%s is a directory" % built.name)
+			if self.same(built, there):
+				say("%s: the same already" % built.name)
+				continue
+			wanted.append(built)
+			if there.kind:
+				in_the_way.append(built.name)
+		# Say so before anything is written.
+		if in_the_way and not replace:
+			raise FileError("different files are there already: %s. --replace writes over them" % ", ".join(in_the_way))
+		for built in wanted:
+			self.put(built.name, built.data, built.load, built.execute, replace)
+			say("%s: %d bytes sent, and they read back right" % (built.name, len(built.data)))
+
 	def put_bytes(self, name: str, data: bytes, load: int, execute: int):
 		"""A piece at a time. Make it the right length first, so that there is room for it."""
 		self.file(7, load, execute, 0, len(data))
@@ -302,6 +337,46 @@ class Files:
 				at += len(part)
 		finally:
 			self.call(CLOSE)
+
+
+class Built:
+	"""A file in a folder that BeebASM made."""
+
+	def __init__(self, folder: str, host_name: str):
+		path = os.path.join(folder, host_name)
+		with open(path, "rb") as f:
+			self.data = f.read()
+		try:
+			with open(path + ".inf") as f:
+				self.name, load, execute, length = f.read().split()[:4]
+			self.load, self.execute = int(load, 16), int(execute, 16)
+			good = int(length, 16) == len(self.data)
+		except ValueError:
+			good = False
+		if not good:
+			raise FileError("%s.inf doesn't describe %s" % (path, host_name))
+
+
+def read_build(folder: str) -> list:
+	try:
+		with open(os.path.join(folder, BUILD_LIST)) as f:
+			names = [line.strip() for line in f if line.strip() and not line.startswith("#")]
+	except FileNotFoundError:
+		raise FileError("%s has no %s, so the last build failed or wasn't made with \"beebasm -fo\"" % (folder, BUILD_LIST))
+	return [Built(folder, name) for name in names]
+
+
+def press_break():
+	"""Reset the Master and wait for BASIC."""
+	link = remote.open_trace()
+	remote.send(bytes([remote.BREAK]), 10, link)
+	time.sleep(1)
+	remote.wait_back(15)
+
+
+def start(line: str):
+	"""Type a command, and leave it running."""
+	remote.send(line.encode("ascii") + b"\r", 10)
 
 
 def read_inf(path: str):
@@ -343,6 +418,12 @@ def main() -> int:
 	putting.add_argument("--load", type=hex_address, help="load address, in hex")
 	putting.add_argument("--exec", dest="execute", type=hex_address, help="execution address, in hex")
 	putting.add_argument("--replace", action="store_true", help="write over a file on the Master")
+	deploying = sub.add_parser("deploy", help="copy what \"beebasm -fo FOLDER\" made")
+	deploying.add_argument("folder")
+	deploying.add_argument("--replace", action="store_true", help="write over files on the Master that are different")
+	deploying.add_argument("--break", dest="press_break", action="store_true", help="press Break first, to end a program that is running. This selects the Master's usual filing system")
+	deploying.add_argument("--first", action="append", default=[], metavar="COMMAND", help="run this first, such as '*ADFS' or '*DIR WORK'. It can be given more than once")
+	deploying.add_argument("--run", metavar="COMMAND", help="then type this, such as '*RUN MAIN', and leave it running")
 	args = ap.parse_args()
 	try:
 		if args.command == "ls":
@@ -354,6 +435,19 @@ def main() -> int:
 				print("%s: %d in the current directory" % (files.system_name(), len(found)))
 				for details in found:
 					print(details.row())
+		elif args.command == "deploy":
+			build = read_build(args.folder)
+			if args.press_break:
+				press_break()
+			connection = Connection()
+			for line in args.first:
+				said = connection.run(line, 30).decode("ascii", "replace").strip().rstrip(">").strip()
+				if said:
+					print(said)
+			Files(connection).deploy(build, args.replace)
+			if args.run:
+				start(args.run)
+				print("Started %s" % args.run)
 		elif args.command == "get":
 			path = args.file or args.name.split(".")[-1].split(":")[-1]
 			outputs = [] if path == "-" else [path] + ([path + ".inf"] if args.inf else [])

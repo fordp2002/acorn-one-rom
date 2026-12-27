@@ -13,6 +13,17 @@
 		{
 			"type": "onerom",
 			"request": "attach",
+			"name": "clear.6502, sent to the Master's disc and run",
+			"preLaunchTask": "send clear",
+			"listing": "clear.lst",
+			"run": "*RUN CLEAR",
+			"onerom": "../../working/one-rom/rust/target/release/onerom",
+			"decoder": "../../6502Decoder/decode6502",
+			"workspace": "${workspaceFolder}"
+		},
+		{
+			"type": "onerom",
+			"request": "attach",
 			"name": "letters.6502, a sideways ROM",
 			"preLaunchTask": "assemble letters",
 			"rom": "LETTERS",

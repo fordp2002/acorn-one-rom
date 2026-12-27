@@ -13,6 +13,7 @@ import os
 import random
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -180,6 +181,54 @@ def many_dfs(bbc):
 	refused(lambda: files.put("NOROOM", data * 2), "the Master says", "ull")
 
 
+def deploy(bbc):
+	"""What BeebASM made: only what has changed is sent, and nothing if anything is in the way"""
+	with tempfile.TemporaryDirectory() as folder:
+		def build(files):
+			with open(os.path.join(folder, tool.BUILD_LIST), "w") as f:
+				f.write("# Files from BeebAsm, version 1\n" + "".join("%s\n" % name for name in files))
+			for name, (load, data) in files.items():
+				with open(os.path.join(folder, name), "wb") as f:
+					f.write(data)
+				with open(os.path.join(folder, name + ".inf"), "w") as f:
+					f.write("%s %08X %08X %06X\n" % (name, load, load, len(data)))
+			return tool.read_build(folder)
+
+		files = tool.Files(bbc)
+		said = []
+		first = {"!Boot": (0, b"*RUN MAIN\r"), "MAIN": (0xFFFF1900, data_of(700)), "D.LEVEL": (0x3000, data_of(300, 2))}
+		files.deploy(build(first), False, said.append)
+		assert len(said) == 3 and all("sent" in line for line in said), said
+		said.clear()
+		files.deploy(build(first), False, said.append)
+		assert all("the same already" in line for line in said), said
+		# A changed byte, and a changed address.
+		second = dict(first, MAIN=(0xFFFF1900, data_of(700, 3)), NEW=(0, b"new"))
+		second["D.LEVEL"] = (0x3100, first["D.LEVEL"][1])
+		refused(lambda: files.deploy(build(second), False, said.append), "MAIN, D.LEVEL", "--replace")
+		assert files.get("MAIN")[0] == first["MAIN"][1] and files.details("NEW").kind == 0
+		said.clear()
+		files.deploy(build(second), True, said.append)
+		assert sorted(line.split(":")[0] for line in said if "sent" in line) == ["D.LEVEL", "MAIN", "NEW"], said
+		assert files.get("MAIN")[0] == second["MAIN"][1] and files.details("D.LEVEL").load == 0x3100
+		os.remove(os.path.join(folder, tool.BUILD_LIST))
+		refused(lambda: tool.read_build(folder), "last build failed")
+
+
+def deploy_built(bbc):
+	"""BeebASM to a program running on the Master, by way of ADFS directories"""
+	beebasm = os.environ.get("BEEBASM", "beebasm")
+	with tempfile.TemporaryDirectory() as folder:
+		with open(os.path.join(folder, "p.6502"), "w") as f:
+			f.write('ORG &3000\n.start\n\tLDX #0\n.loop\n\tLDA text, X\n\tJSR &FFE3\n\tINX\n\tCPX #7\n\tBNE loop\n\tRTS\n.text\n\tEQUS "It ran", 13\n.end\nSAVE "PROGS.HELLOWORLD", start, end\nSAVE "TOP", start, end\n')
+		built = subprocess.run([beebasm, "-i", "p.6502", "-fo", "out"], cwd=folder, capture_output=True, text=True)
+		assert built.returncode == 0, built.stderr + ". Set BEEBASM to a version with -fo"
+		bbc.run("*ADFS", 20)
+		bbc.run("*CDIR PROGS", 10)
+		tool.Files(bbc).deploy(tool.read_build(os.path.join(folder, "out")), False, lambda line: None)
+		assert b"It ran" in bbc.run("*RUN PROGS.HELLOWORLD", 10)
+
+
 def memory(bbc):
 	"""Only free memory is written to, in modes with a lot of it and a little"""
 	for mode in (7, 128, 0):
@@ -212,7 +261,7 @@ def rom(bbc):
 	refused(lambda: tool.Files(bbc), "tape")
 
 
-CASES = [(name, kind, mos) for name, kind in (("dfs", "dfs"), ("adfs", "adfs")) for mos in ("", "mos350")] + [("many", "adfs", ""), ("many_dfs", "dfs", ""), ("memory", "dfs", ""), ("rom", "rom", "")]
+CASES = [(name, kind, mos) for name, kind in (("dfs", "dfs"), ("adfs", "adfs")) for mos in ("", "mos350")] + [("many", "adfs", ""), ("many_dfs", "dfs", ""), ("deploy", "dfs", ""), ("deploy_built", "adfs", ""), ("memory", "dfs", ""), ("rom", "rom", "")]
 
 
 def main() -> int:

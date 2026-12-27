@@ -49,9 +49,13 @@
 								"type": "string",
 								"description": "An assembled sideways ROM to put in the trace One ROM when starting, in place of the one there, until it loses power. Then bank is 7 unless you give another"
 							},
+							"run": {
+								"type": "string",
+								"description": "A command to type on the Master once the breakpoint is being waited for, such as *RUN MAIN. This needs remote control on, and the Master at a prompt"
+							},
 							"onerom": {
 								"type": "string",
-								"description": "The onerom command line tool, for \"rom\", if it isn't on the PATH"
+								"description": "The onerom command line tool, for \"rom\" and \"run\", if it isn't on the PATH"
 							},
 							"roms": {
 								"type": "array",

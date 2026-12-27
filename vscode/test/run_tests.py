@@ -656,7 +656,7 @@ def loading(folder, bus, source, line):
 	os.chmod(fake, 0o755)
 	# There is no such USB device to ask for its serial number.
 	with open(adapter, "w") as f:
-		f.write("import sys\nsys.path.insert(0, %r)\nimport onerom_debug\nonerom_debug.onerom_remote.trace_serial = 'TRACE'\nonerom_debug.main()\n" % os.path.dirname(ADAPTER))
+		f.write("import sys\nsys.path.insert(0, %r)\nimport onerom_debug\nr = onerom_debug.onerom_remote\nr.trace_serial = 'TRACE'\nr.need_input = lambda link: None\nonerom_debug.main()\n" % os.path.dirname(ADAPTER))
 	mine = os.path.join(where, "mine.6502")
 	with Device(bus) as device:
 		for words in ("Press Ctrl-Break", "already"):
@@ -670,6 +670,28 @@ def loading(folder, bus, source, line):
 			client.close()
 			with open(served, "rb") as f:
 				assert f.read() == image.ljust(16384, b"\xFF")
+		# A command is typed when the One ROM is waiting, whether or not for a breakpoint.
+		for breakpoints in ([{"line": 6}], []):
+			with open(served, "wb") as f:
+				f.write((bytes(0x180) + b"\7ONEROM REMOTE 7").ljust(16384, b"\xFF"))
+			client = Client(adapter)
+			client.attach(port=device.port, run="*RUN MAIN", onerom=fake, bank="7", listing="mine.lst", workspace=where, cyclesAfter=2000)
+			client.ask("setBreakpoints", source={"path": mine}, breakpoints=breakpoints)
+			client.ask("configurationDone")
+			if breakpoints:
+				client.event("stopped", 60)
+			else:
+				time.sleep(1.5)
+			with open(served, "rb") as f:
+				rom = f.read()
+			assert rom[0x107:0x111] == b"*RUN MAIN\r" and rom[0x180] == 17, rom[0x100:0x190]
+			if breakpoints:
+				# Only the first time.
+				client.move("continue", "breakpoint")
+				client.move("reverseContinue", client_reason(client))
+			client.close()
+			with open(served, "rb") as f:
+				assert f.read() == rom
 		client = Client(adapter)
 		client.ask("initialize")
 		said = client.ask("attach", False, port=device.port, rom="MYROM", onerom="nowhere", listing="mine.lst", workspace=where)

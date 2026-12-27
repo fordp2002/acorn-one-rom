@@ -401,6 +401,7 @@ tools/onerom_files.py put notes.txt NOTES --text
 - `put` won't write over a file unless you add `--replace`. It reads the file back to check it.
 - `--text` changes the line endings, which are different on the Master.
 - `get --inf` also keeps the load and execution addresses, in `PROG.inf`. `put` uses that file if it is there, or give `--load` and `--exec`.
+- `deploy FOLDER` sends everything that `beebasm -fo FOLDER` built, leaving out files that are the same already. Add `--run '*RUN MAIN'` to start it. See [the debugger's page](../vscode/README.md) for doing it all with F5.
 - Your BASIC program is left alone. Free memory just below `HIMEM` is used, so don't have machine code there.
 
 **One command at a time.** The One ROM can't watch the Master for you and type on it at once. So to catch something that you start from the PC, have the program wait first, as `BUG` does, and start the trigger while it waits:
@@ -459,6 +460,7 @@ tools/onerom_remote.py state                 what is the Master doing?
 tools/onerom_files.py  ls                    the files in the Master's current directory
                        get NAME [FILE]       copy one to the PC
                        put FILE [NAME]       copy one to the Master
+                       deploy FOLDER         send what beebasm -fo FOLDER built
                        shift | escape | break
                        program NEW.bin       program the One ROM in place
 ```

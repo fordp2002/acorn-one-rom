@@ -10,6 +10,23 @@
 			"presentation": { "reveal": "silent" }
 		},
 		{
+			"label": "assemble clear for the Master",
+			"type": "process",
+			"command": "beebasm",
+			"args": ["-i", "clear.6502", "-list", "clear.lst", "-fo", "build", "-do", "clear.ssd"],
+			"problemMatcher": [],
+			"presentation": { "reveal": "silent" }
+		},
+		{
+			"label": "send clear",
+			"type": "process",
+			"command": "python3",
+			"args": ["../tools/onerom_files.py", "deploy", "build", "--replace"],
+			"dependsOn": "assemble clear for the Master",
+			"problemMatcher": [],
+			"presentation": { "reveal": "always" }
+		},
+		{
 			"label": "assemble letters",
 			"type": "process",
 			"command": "beebasm",

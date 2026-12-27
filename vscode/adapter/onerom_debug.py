@@ -133,6 +133,7 @@ class Session:
 		self.tables = {}
 		self.programs = []
 		self.rom_message = ""
+		self.to_run = None			# a command to type on the Master once the One ROM is waiting
 		self.config = {}
 		self.decoder = None
 		self.recording = None
@@ -242,10 +243,13 @@ class Session:
 			link = Link(port, 5.0)
 			try:
 				status = link.command("status")
-				if config.get("rom"):
+				if config.get("rom") or config.get("run"):
 					onerom_remote.ONEROM = self.find_onerom(config.get("onerom"), workspace)
 					onerom_remote.find_port = lambda: port
+				if config.get("rom"):
 					self.rom_message = onerom_remote.put_rom(os.path.join(workspace, config["rom"]), link)
+				if config.get("run"):
+					self.to_run = self.command_to_run(config["run"], link)
 			finally:
 				link.close()
 			self.about = "One ROM trace plugin %s" % status.get("plugin_version", "of an unknown version")
@@ -284,6 +288,19 @@ class Session:
 		if not path or not os.path.isfile(path):
 			raise Refused("the onerom tool isn't %s. It puts \"rom\" in the One ROM: give its place as \"onerom\"" % ("at " + path if path else "on the PATH"))
 		return path
+
+	def command_to_run(self, text: str, link) -> bytes:
+		"""This is the only thing here that needs remote control."""
+		if len(text) > 120 or any(not 32 <= ord(c) < 127 for c in text):
+			raise Refused("run must be one line of plain ASCII text, up to 120 characters")
+		onerom_remote.need_input(link)
+		return text.encode("ascii") + b"\r"
+
+	def run_command(self):
+		"""Type the command, the first time."""
+		if self.to_run:
+			keys, self.to_run = self.to_run, None
+			onerom_remote.post(keys, onerom_remote.mailbox_end())
 
 	def on_configuration_done(self, _):
 		def start():
@@ -483,12 +500,13 @@ class Session:
 				if wanted == "end":
 					return
 				b = self.active()
+			try:
 				if wanted != "pause" and b is None:
 					# Nothing to wait for but a pause, or a breakpoint.
+					self.run_command()
 					continue
-			try:
 				self.record(b if wanted != "pause" else None)
-			except (TraceError, NoReply, OSError) as e:
+			except (TraceError, NoReply, onerom_remote.RemoteError, subprocess.TimeoutExpired, OSError) as e:
 				with self.lock:
 					ending = self.wanted == "end"
 					self.running = False
@@ -533,6 +551,10 @@ class Session:
 					self.armed = True
 				else:
 					link.send(b"capture reset=none hold=10 phi2cycles=1 crc=no\n")
+			if b and self.to_run:
+				# Let the One ROM find its place, or it could miss the start of the program.
+				time.sleep(0.1)
+				self.run_command()
 			record = link.reply(None if b else 5.0)
 			with self.lock:
 				self.armed = False

@@ -50,6 +50,23 @@ code examples
 
 Put a breakpoint on `INC faults` and press F5. On the Master, type `*ROM`, then `*RUN CLEAR`. Step back from there to find what cleared `guard`. Escape on the Master ends the program.
 
+## From F5 to running on the Master
+
+F5 can also build the program, send it to the disc that the Master is using, and start it, with your breakpoint already waiting. No disc image has to be carried across. This needs remote control on, and the Master at BASIC's prompt with the right filing system chosen.
+
+1. BeebASM's `-fo` option writes each file to a folder with its name and addresses. `-do` can make a disc image for an emulator at the same time. (`-fo` is new, and isn't in a released BeebASM yet.)
+2. `tools/onerom_files.py deploy` sends the files that have changed. DFS, ADFS or a network will do.
+3. `"run"` in `launch.json` types the command that starts it.
+
+```
+	"preLaunchTask": "send clear",
+	"run": "*RUN CLEAR",
+```
+
+`examples/.vscode` has this as "clear.6502, sent to the Master's disc and run". `deploy --break` in the task presses Break first, for when the last version is still running. It selects the Master's usual filing system, so add `--first '*ADFS'` or `--first '*DIR WORK'` if that isn't the right place.
+
+A program that has crashed, or that has turned interrupts off, needs Break or Ctrl-Break on the Master's own keyboard.
+
 ## A sideways ROM
 
 Say in `launch.json` which bank your ROM is in. `*ROMS` on the Master lists them:

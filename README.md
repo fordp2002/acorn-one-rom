@@ -159,6 +159,13 @@ tools/onerom_files.py get PROG             # from the Master to the PC
 tools/onerom_files.py put notes.txt NOTES --text
 ```
 
+`deploy` sends a whole build, and only the files that have changed:
+
+```
+beebasm -i game.6502 -fo build             # -fo is new: not in a released BeebASM yet
+tools/onerom_files.py deploy build --replace --run '*RUN GAME'
+```
+
 They use whatever filing system, drive and directory the Master is using, so choose those first with `run '*ADFS'` or `run '*DIR WORK'`. `put` doesn't write over a file without `--replace`, and reads every file back to check it.
 
 The PC puts a 610-byte helper (`rom/files.6502`) in free memory and has BASIC `CALL` it. It uses the standard calls, `OSFILE`, `OSFIND`, `OSBGET`, `OSBPUT`, `OSGBPB` and `OSARGS`. Bytes go to the Master as `load` sends them. They come back faster: the helper runs through its buffer in a tight loop, and the PC takes them from a recording of the bus, 256 bytes in 1.2 ms.
