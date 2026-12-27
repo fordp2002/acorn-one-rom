@@ -234,6 +234,7 @@ tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDR
 - **If the Master is busy and you don't know why, record it.** 30 ms of the bus showed the DFS going round &80A0, waiting for a disc that wasn't there and looking at the Escape flag, so Escape was the way out.
 - `break` with `*ROM` in use leaves the Master on tape, not on its discs.
 - **The Master's disc hardware is partly on the 1 MHz bus,** measured on a real one. Any access to the controller, &FE28 to &FE2B, takes 1 or 2 extra cycles, and so does a store to the drive control latch, &FE24 to &FE27. Reading &FE24 to &FE27, &FE2C and &FE2F takes none, nor does &FE20, &FE21, &FE30 or &FE34. A decoder that doesn't know this loses its place in every disc access. The plugin has it from 0.10.1, and `decode6502` needs the same change.
+- **A program can reach the 1 MHz bus through a pointer,** as in `STA (&78),Y`, not only with a three-byte address, and it takes 1 or 2 extra cycles in the same way. Which of the two depends on the half of the 1 MHz clock that the access itself falls in, so count from that cycle: it is the fourth in `LDA abs` but the fifth in `LDA (zp),Y`. A decoder that knew only three-byte addresses lost its place 1,501 times in one 42 second tune sent to a serial chip at &FC00. The plugin has it from 0.10.2.
 - **"Disc full" on an empty disc** may be a wrong size in its catalogue: bits 0 and 1 of byte 6 and all of byte 7 of sector 1 are the number of sectors, which should be 400 or 800.
 - *How long files take on a real Master* (DFS, a Gotek): sending a new 12 KB file and a small program 40 seconds, sending them again with one byte changed 27, reading 12 KB back 9. Most of it is the disc, at about 2 seconds for each operation.
 - `files` changes the ROM while the Master is using it. With remote control on it refuses one whose code is different, as that code runs 100 times a second. With it off, nothing runs from the ROM at the prompt, so a ROM with remote control and one without can replace each other. Proven on a Master, taking it out.
@@ -376,6 +377,7 @@ Take these, with their tests:
 | 27 December 2026 | A One ROM took a USB hub down: unplug USB before switching the machine off (section 10) |
 | 27 December 2026 | Memory and files up to 6 times faster, straight over USB. Remote control, triggers, both resets, the debugger with its own source, and files up to 12 KB on a disc tried on a real Master |
 | 27 December 2026 | Plugin 0.10.1 keeps its place while the Master uses a disc |
+| 27 December 2026 | Plugin 0.10.2 keeps its place when a program uses the 1 MHz bus through a pointer: 5,844 writes counted in a 42 second tune, as many as there should be |
 | 27 December 2026 | Remote control is on from the start, in a ROM that has it |
 | 27 December 2026 | `deploy`: from BeebASM to running on the Master. Emulated only |
 | 27 December 2026 | Files in the Master's own filing system, over USB. Emulated only |

@@ -107,6 +107,13 @@
 	bhs.w	leave
 .endm
 
+// The high byte of a pointer. With an index, page &FB can reach them too.
+.macro	high_pointer	reg, cycle
+	bus		\reg, \cycle
+	cmp		\reg, #0xFB
+	bhs.w	leave
+.endm
+
 // Add 1 to r0 if low byte r3 plus the index goes over a page.
 .macro	cross	index
 	add		r3, \index
@@ -302,6 +309,7 @@
 .macro	read_indx	op
 \op\()_indx:
 	before_\op
+	high_pointer	r3, 4
 	bus		r2, 5
 	do_\op
 	next	2, 6
@@ -311,6 +319,7 @@
 \op\()_indy:
 	before_\op
 	need	r6
+	high_pointer	r3, 3
 	bus		r3, 2
 	cross	r6
 	bus		r2, 4
@@ -321,6 +330,7 @@
 .macro	read_ind	op
 \op\()_ind:
 	before_\op
+	high_pointer	r3, 3
 	bus		r2, 4
 	do_\op
 	next	2, 5
@@ -476,10 +486,13 @@ bit_imm:
 	bge.w	leave
 .endm
 
-.macro	write	name, reg, length, cycles
+.macro	write	name, reg, length, cycles, pointer=0
 \name:
 	.if \length == 3
 	high	r3
+	.endif
+	.if \pointer
+	high_pointer	r3, \pointer
 	.endif
 	bus		r2, \cycles - 1
 	written	\reg, \length, \cycles
@@ -501,9 +514,9 @@ bit_imm:
 	write	sta_abs, r4, 3, 4
 	write	sta_absx, r4, 3, 5
 	write	sta_absy, r4, 3, 5
-	write	sta_indx, r4, 2, 6
-	write	sta_indy, r4, 2, 6
-	write	sta_ind, r4, 2, 5
+	write	sta_indx, r4, 2, 6, 4
+	write	sta_indy, r4, 2, 6, 3
+	write	sta_ind, r4, 2, 5, 3
 	write	stx_zp, r5, 2, 3
 	write	stx_zpx, r5, 2, 4
 	write	stx_abs, r5, 3, 4

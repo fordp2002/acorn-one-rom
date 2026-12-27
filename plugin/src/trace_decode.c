@@ -553,9 +553,8 @@ static INLINE int32_t branch_flag(const Decoder *d, uint32_t op)
 	}
 }
 
-// Extra cycles for the Master's 1 MHz devices. A store holds its byte on the
-// bus for all of them, which shows which half of the 1 MHz clock it was in.
-static INLINE uint32_t slow_cycles(Decoder *d, uint32_t opcode, uint32_t address)
+// Is an address one of the Master's 1 MHz devices?
+static INLINE uint32_t is_slow(uint32_t address, uint32_t store)
 {
 	uint32_t page = address >> 8;
 	uint32_t low = address & 0xE0u;
@@ -569,19 +568,26 @@ static INLINE uint32_t slow_cycles(Decoder *d, uint32_t opcode, uint32_t address
 		// Of these only the disc's are slow, as measured on a Master: the
 		// controller, &FE28 to &FE2B, and stores to the drive control latch, &FE24
 		// to &FE27. Reading the latch isn't.
-		uint32_t store = (opcode == 0x8Cu) || (opcode == 0x8Du) || (opcode == 0x8Eu) || (opcode == 0x9Cu) || (opcode == 0x9Du);
 		uint32_t four = address & 0xFCu;
-		if ((four != 0x28u) && ((four != 0x24u) || !store))
-		{
-			return 0;
-		}
+		return (four == 0x28u) || ((four == 0x24u) && store);
 	}
-	if ((opcode == 0x8Cu) || (opcode == 0x8Du) || (opcode == 0x8Eu))
+	return 1;
+}
+
+// Extra cycles for a 1 MHz device, used in the cycle "last". A store holds its
+// byte on the bus for all of them, which shows which half of the 1 MHz clock it
+// was in. The phase is for a device used in an odd cycle, as absolute addressing
+// does. In an even one it's the opposite.
+static INLINE uint32_t wait_for_slow(Decoder *d, uint32_t shows_phase, uint32_t last)
+{
+	uint32_t even = (last & 1u) ^ 1u;
+
+	if (shows_phase)
 	{
-		uint32_t value = bus(d, 3);
-		if (value == bus(d, 4))
+		uint32_t value = bus(d, last);
+		if (value == bus(d, last + 1u))
 		{
-			d->phase = (value == bus(d, 5));
+			d->phase = (value == bus(d, last + 2u)) ^ even;
 			d->phase_known = 1;
 		}
 	}
@@ -592,7 +598,39 @@ static INLINE uint32_t slow_cycles(Decoder *d, uint32_t opcode, uint32_t address
 		d->evidence = 0;
 		d->in_step = 0;
 	}
-	return ((opcode == 0x9Du) ? 2u : 1u) + d->phase;
+	return 1u + (d->phase ^ even);
+}
+
+// The same for an instruction with a three-byte address.
+static INLINE uint32_t slow_cycles(Decoder *d, uint32_t opcode, uint32_t address)
+{
+	uint32_t shows_phase = (opcode == 0x8Cu) || (opcode == 0x8Du) || (opcode == 0x8Eu);
+	uint32_t indexed = (opcode == 0x9Du);
+
+	if (!is_slow(address, shows_phase || indexed || (opcode == 0x9Cu)))
+	{
+		return 0;
+	}
+	return wait_for_slow(d, shows_phase, 3) + indexed;
+}
+
+// And for one that goes through a pointer. cycles is how long it takes so far.
+static INLINE uint32_t slow_indirect(Decoder *d, uint32_t op, uint32_t mode, uint32_t cycles)
+{
+	uint32_t low = (mode == INDX) ? 3u : 2u;
+	uint32_t address = bus(d, low) | (bus(d, low + 1u) << 8);
+	uint32_t extra = (d->d == 1) && ((op == OP_ADC) || (op == OP_SBC));
+
+	if ((mode == INDY) && (d->y > 0))
+	{
+		address = (address + (uint32_t)d->y) & 0xFFFFu;
+	}
+	if (!is_slow(address, op == OP_STA))
+	{
+		return 0;
+	}
+	// In decimal the last cycle is an extra one.
+	return wait_for_slow(d, op == OP_STA, cycles - 1u - extra);
 }
 
 // The bytes an instruction, or an interrupt, pushes or pulls: how many, and the
@@ -1270,6 +1308,10 @@ static INLINE DecodeResult decode_step(Decoder *d)
 	if (length == 3u)
 	{
 		cycles += slow_cycles(d, opcode, address);
+	}
+	else if ((mode == INDX) || (mode == INDY) || (mode == IND))
+	{
+		cycles += slow_indirect(d, op, mode, cycles);
 	}
 
 	if ((op >= OP_ASL) && (op <= OP_STZ))
