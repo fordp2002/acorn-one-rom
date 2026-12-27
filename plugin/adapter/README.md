@@ -39,6 +39,8 @@ A four-channel BSS138 board (HV, LV, two GND, four pairs of data pins, no OE pin
 
 Leave the other three channels empty. Don't use one for PHI2: it is too slow.
 
+![With a ready-made level shifter](level_shifter.svg)
+
 ### PHI2 only, to start with
 
 Fit just R5, R6, both sockets and the PHI2 lead, and cut strip B. Then use `--no-reset`.

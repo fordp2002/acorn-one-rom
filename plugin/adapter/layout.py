@@ -4,6 +4,7 @@
 """
 Stripboard layout of the revision A adapter: checks it against the circuit and
 draws rev_a_adapter.svg, phi2_only.svg with just the PHI2 parts,
+level_shifter.svg with a ready-made board for RESET in place of Q1, R3 and R4,
 and fit.svg, which shows how it goes on the One ROM. Run it after changing the layout.
 
 Strips are A to H, rows are 1 to 12, seen from the copper side, which is on top
@@ -30,6 +31,9 @@ SOCKETS = [("J1", "B2", "B3"), ("J2", "E2", "F2")]
 # Header pins with no socket. They stand under these holes: keep them clear.
 UNUSED = {"C2": "RUN", "D2": "BOOT", "C3": "SWDIO", "D3": "SWCLK", "E3": "GND", "F3": "GND"}
 PHI2_PARTS = ("R5", "R6")
+# With a ready-made board, wires to it go here. R3, R4 and Q1 are left off.
+SHIFTER_PARTS = ("R1", "R2", "R5", "R6")
+SHIFTER = {"B9": ("GND", "GND"), "E9": ("LV1", "SEL_B"), "H9": ("LV", "V33"), "C11": ("HV1", "RESET"), "B1": ("HV", "5V")}
 LEADS = {"A12": "PHI2", "C12": "RESET"}
 CIRCUIT = {
 	"5V": {"R1.1"},
@@ -69,8 +73,16 @@ def check():
 		if name not in ("V33", "BASE"):
 			assert got.get(name) == pins, "%s: %s" % (name, got.get(name))
 
+	# The ready-made board's wires must be on the right strips, in holes that are free but for R1's leg.
+	strips = {segment(h): n for h, n in list(SOCKET.items()) + list(LEADS.items())}
+	strips[segment("H1")] = "V33"
+	taken = [h for n in SHIFTER_PARTS for h in PARTS[n][1:]] + list(SOCKET) + list(LEADS) + list(UNUSED)
+	for hole, (pin, net) in SHIFTER.items():
+		assert strips[segment(hole)] == net, (hole, pin)
+		assert hole not in taken or hole == "B1", hole
 
-def draw(path, only=None):
+
+def draw(path, only=None, shifter=False):
 	P, X0, Y0 = 60, 90, 110
 	x = lambda s: X0 + STRIPS.index(s) * P
 	y = lambda r: Y0 + (r - 1) * P
@@ -115,15 +127,21 @@ def draw(path, only=None):
 				text(px, py + 5, "CBE"[i], 13, weight="bold")
 		if name == "Q1":
 			text(x("E") + 18, cy + 5, "Q1 (collector, base, emitter)", 13, anchor="start", weight="bold")
-	leads = {k: v for k, v in LEADS.items() if not only or v == "PHI2"}
+	leads = {k: v for k, v in LEADS.items() if not only or shifter or v == "PHI2"}
 	for hole, n in list(SOCKET.items()) + list(leads.items()):
 		px, py = at(hole)
 		joint(px, py, "#c22")
 		text(px, py + (27 if hole in LEADS or hole == "B3" else -15), n, 13, "#a00", weight="bold")
+	for hole, (pin, net) in SHIFTER.items() if shifter else ():
+		px, py = at(hole)
+		joint(px, py, "#17803d")
+		text(px, py - 15, pin, 15, "#17803d", weight="bold")
 	for s, r in CUTS:
 		add('<line x1="%g" y1="%g" x2="%g" y2="%g" stroke="#c00" stroke-width="8"/>' % (x(s) - 23, y(r) + P / 2, x(s) + 23, y(r) + P / 2))
 	lx = x("H") + 52
 	notes = [("Grey blob, blue ring", "solder a part's leg here"), ("Grey blob, red ring", "solder a socket leg or lead here"), ("Red bar", "cut strip B here"), ("Dashed", "behind the board"), ("J1 and J2", "2 x 1 sockets"), ("", ""), ("Row 1 end", "One ROM header end"), ("Row 12 end", "towards the USB socket")]
+	if shifter:
+		notes += [("Green", "wire to that pin of the shifter board"), ("HV", "shares hole B1 with R1's leg,"), ("", "or join it to that leg")]
 	if not only:
 		notes += [("", ""), ("Q1's flat face, behind", "BC547: towards row 1"), ("", "2N3904: towards row 12")]
 	for i, (k, v) in enumerate(notes):
@@ -214,6 +232,7 @@ if __name__ == "__main__":
 	here = os.path.dirname(os.path.abspath(__file__))
 	draw(os.path.join(here, "rev_a_adapter.svg"))
 	draw(os.path.join(here, "phi2_only.svg"), PHI2_PARTS)
+	draw(os.path.join(here, "level_shifter.svg"), SHIFTER_PARTS, True)
 	draw_fit(os.path.join(here, "fit.svg"))
 	print("The layout matches the circuit")
 	sys.exit(0)
