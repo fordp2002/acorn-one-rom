@@ -82,6 +82,28 @@ Then plug it onto the One ROM alone, on USB, with the leads connected to nothing
 | SEL_B (E2) | About the same as H1 |
 | SEL_A (F2) | 0 V |
 
+## Where the RESET half has got to
+
+**Paused on 27 December 2026, not working yet.** It was built with a ready-made level shifter, R1 and R2, on the adapter whose PHI2 half already worked. The One ROM has never driven RESET. What `tools/onerom_trace.py status` and `decode` showed, only reading the pins:
+
+| When | SEL_B (RESET) | SEL_A (PHI2) | The Master |
+| --- | --- | --- | --- |
+| First fitted | Low | High, steady | Did not start properly |
+| Both leads on | Low | High, steady | Running BASIC, leads not swapped |
+| After more work on it | High | Low, no clock | Not known |
+
+- The last row is what the adapter should show with its leads on nothing. So the RESET pull-up and R6 look right, and **the PHI2 signal isn't arriving**. What was wrong before, and what cured it, wasn't recorded.
+- RESET reading high doesn't show that its lead is connected: the shifter holds the pin high by itself.
+- No voltages have been measured yet.
+
+To go on:
+
+1. Get PHI2 back. Check the grabber on CPU pin 39, the lead at A12, and R5: about 1 kΩ from A12 to F2 with the power off. `decode` should then say PASS.
+2. Watch `reset_level` in `status` while somebody holds Break. It should go to 0, and back to 1 afterwards. That proves the lead on pin 40.
+3. Only then let the One ROM pull RESET, with `capture NAME`.
+
+If the PHI2 half is needed sooner, take off the shifter, R1, R2 and the RESET lead.
+
 ## How it works
 
 - **PHI2** is divided by R5 and R6. Calculated delay with a 30 cm lead is about 6 ns, or more with more stray capacitance. The recorder (version 0.4.0) allows about 16 ns.
