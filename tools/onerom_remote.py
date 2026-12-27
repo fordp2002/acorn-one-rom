@@ -51,6 +51,7 @@ import sys
 import tempfile
 import time
 
+import onerom_usb
 from onerom_trace import Link, NoReply, TraceError, find_port, lock
 from vdu_text import VduText
 
@@ -112,7 +113,17 @@ def onerom(*args, timeout=30):
 		raise RemoteError("the onerom tool failed: %s" % (p.stderr or p.stdout).strip().split("\n")[0])
 
 
+def in_rom(address: int, length: int):
+	if address < 0 or length < 0 or address + length > ROM_SIZE:
+		raise RemoteError("that isn't in the ROM")
+
+
 def peek(address: int, length: int) -> bytes:
+	in_rom(address, length)
+	try:
+		return onerom_usb.peek(serial_number(), address, length)
+	except onerom_usb.NotThere:
+		pass			# the onerom tool may know why
 	with tempfile.TemporaryDirectory() as folder:
 		name = os.path.join(folder, "peek")
 		onerom("inspect", "peek", "live", "--address", str(address), "--length", str(length), "--output", name)
@@ -120,6 +131,11 @@ def peek(address: int, length: int) -> bytes:
 
 
 def poke(address: int, data: bytes):
+	in_rom(address, len(data))
+	try:
+		return onerom_usb.poke(serial_number(), address, data)
+	except onerom_usb.NotThere:
+		pass
 	with tempfile.TemporaryDirectory() as folder:
 		name = os.path.join(folder, "poke")
 		with open(name, "wb") as f:

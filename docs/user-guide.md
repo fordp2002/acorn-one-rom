@@ -376,7 +376,7 @@ It holds Shift down for you, so long lists don't stop part way. The others you'l
 | `screen` | Shows the text on a mode 7 screen |
 | `read 5000 10` | Shows memory: address and length in hex |
 | `write 5000 41 42` | Changes memory, up to &7FFF |
-| `load FILE 5000` | Puts a file from the PC in the Master's memory: 16 KB in about 7 seconds |
+| `load FILE 5000` | Puts a file from the PC in the Master's memory: 16 KB in under 3 seconds |
 | `escape`, `shift`, `break` | Press that key |
 | `program NEW.bin` | Programs the One ROM in place, in about 13 seconds. The Master is reset, so save your work first |
 
@@ -395,6 +395,8 @@ tools/onerom_files.py put notes.txt NOTES --text
 - `put` won't write over a file unless you add `--replace`. It reads the file back to check it.
 - `--text` changes the line endings, which are different on the Master.
 - `get --inf` also keeps the load and execution addresses, in `PROG.inf`. `put` uses that file if it is there, or give `--load` and `--exec`.
+- With no disc in the drive the DFS waits for one, and `state` says busy. Press Escape with `tools/onerom_remote.py escape`.
+- After a Break with `*ROM` in use the Master is on tape: type `*DISC`.
 - `deploy FOLDER` brings the disc up to date with what `beebasm -fo FOLDER` built. Only the parts that have changed are sent and written. `--dry-run` shows what they are. Add `--run '*RUN MAIN'` to start it. See [the debugger's page](../vscode/README.md) for doing it all with F5.
 - Your BASIC program is left alone. Free memory just below `HIMEM` is used, so don't have machine code there.
 

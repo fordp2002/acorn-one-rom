@@ -37,6 +37,8 @@ tools/onerom_remote.py run 'CHAIN "TEST"' --timeout 120
 - Use `run`, not `type`: it checks the prompt before and after. `type` is for programs that ask for input.
 - Quote for the shell: `*`, `$`, `&` and `"` all mean something to it.
 - Look at `*ROMS` and `*HELP` before using a command that may not be there. The MOS passes an unknown one to the filing system, which can wait for a disc.
+- Busy after a disc or an unknown command: there may be no disc in the drive. The DFS waits for ever, but `escape` ends it. Then ask the user to put a disc in.
+- `break` with `*ROM` in use leaves the Master on tape, where a file command waits for ever too. Choose with `*DISC` or `*ADFS` after a reset.
 - Leave the Master at the prompt when you finish.
 
 ## 3. Files

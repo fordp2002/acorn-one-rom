@@ -35,7 +35,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Tell sideways banks, ANDY, HAZEL and shadow RAM apart in a trigger | Proven on a Master | `tools/onerom_trace.py trigger --in 9` |
 | Stop the Nth time, after other things have happened, or by name | Proven on a Master | `tools/onerom_trace.py trigger OSWRCH --count 3 --first 5007` |
 | See the Master's RAM at the moment of a trigger, as far as it has been read or written | Proven on a Master | `tools/onerom_trace.py trigger 5007 --cache 256` |
-| Read and write files in the Master's own filing system | Emulated only, on DFS, ADFS and RFS | `tools/onerom_files.py`, `rom/files.6502` |
+| Read and write files in the Master's own filing system | Reading proven on a Master, from RFS. The rest emulated only, on DFS, ADFS and RFS | `tools/onerom_files.py`, `rom/files.6502` |
 | Build, send and run on the Master with one key | Emulated only, on DFS and ADFS. Needs BeebASM with `-fo` | `tools/onerom_files.py deploy`, `vscode/` |
 | Debug from VS Code: breakpoints, stepping both ways, registers, call stack | Proven on a Master's MOS and a sideways ROM; own source on a made-up Master only | `vscode/` |
 | Decode a Master's instructions as they run | Proven, 80 million cycles with none lost or wrong | `tools/onerom_trace.py decode` |
@@ -223,11 +223,15 @@ tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDR
 - *Shift* is a hook on the MOS's KEYV, so that paged output such as `*HELP MOS` doesn't stop.
 - *Reading memory:* the ROM reads the bytes and the PC takes them from the bus, with their addresses to check them by. About 700 bytes a second.
 - *Files, without changing the ROM:* put a small program in the free memory between BASIC's variables (`VARTOP`, &02) and `HIMEM` (&06), have BASIC `CALL` it, and use only the standard filing system calls. An error comes back as BASIC's own message. Assemble it for two addresses: the bytes that differ are the high bytes to change when moving it.
-- *Reading a lot of memory quickly:* a loop of `LDA page,X: INX: BNE` with interrupts off puts a byte on the bus every 9 cycles, with a pattern that can't be mistaken. Record from its first instruction with `trigger pc=`. That should be 25 KB in one recording. Not yet tried on a real Master.
+- *Reading a lot of memory quickly:* a loop of `LDA page,X: INX: BNE` with interrupts off puts a byte on the bus every 9 cycles, with a pattern that can't be mistaken. Record from its first instruction with `trigger pc=`. That should be 25 KB in one recording. Proven on a real Master with small files.
 - **Why send files this way:** the usual route is to make a disc image, copy it to a USB stick, move that to the Gotek and reset. Have the assembler write plain files with `.inf` files instead, and send only the 256-byte blocks that changed. It then works the same on DFS, ADFS and Econet, and the disc image is still there for the emulator.
 - **To change part of a file,** open it with `OSFIND` &C0 and write with `OSGBPB` 1, which has the place in the file. ADFS lets even a locked file be changed this way, so look at the attributes first (bit 3). Set the name before every call that uses it: loading the wrong, longer file writes over whatever is above the buffer.
 - **Never call `OSFIND` with A=0 and Y=0 to tidy up.** It closes every open file, not only yours.
-- *Writing memory:* the PC borrows the part of the ROM that holds the files, 14.75 KB, and the Master copies a page of it at each poll. Then it compares every page, and won't go past one that is different. 16 KB takes 7 seconds, where 255 bytes at a time took nearly 2 minutes. **USB commands are slow to start (0.2 s) and fast once going (15 KB in 0.4 s), so send a lot in each.**
+- *Writing memory:* the PC borrows the part of the ROM that holds the files, 14.75 KB, and the Master copies a page of it at each poll. Then it compares every page, and won't go past one that is different. 16 KB takes under 3 seconds.
+- **Don't run the `onerom` program for every small read or write.** Each run takes 0.2 seconds to find the One ROM, and reading a 50-byte file needed 186 of them: 39 seconds. The live ROM is at &90000000 on the One ROM's PICOBOOT interface, so `tools/onerom_usb.py` reads and writes it there in 1.5 ms, and the same file takes 6.5 seconds. It falls back to `onerom`. 97 random writes to main and shadow memory, each followed by a read, all came back right on a real Master.
+- **To take remote control out and get it back with nobody at the keyboard,** run a BASIC program that does `*REMOTE OFF`, waits, and does `*REMOTE ON`. Another ROM can be put in and used meanwhile. That is how a sideways ROM's own command was debugged on a real Master. Put the first ROM back before the wait ends, and use one with the same type byte.
+- **If the Master is busy and you don't know why, record it.** 30 ms of the bus showed the DFS going round &80A0, waiting for a disc that wasn't there and looking at the Escape flag, so Escape was the way out.
+- `break` with `*ROM` in use leaves the Master on tape, not on its discs.
 - `files` changes the ROM while the Master is using it. With remote control on it refuses one whose code is different, as that code runs 100 times a second. With it off, nothing runs from the ROM at the prompt, so a ROM with remote control and one without can replace each other. Proven on a Master, taking it out.
 - The two ROMs have "ONEROM R" in the same place, which is what a parked Master waits for. The one without remote control clears the other's byte at &DF0 + bank at each reset, so that putting the other in later finds it off.
 
@@ -315,12 +319,12 @@ Take these, with their tests:
 
 | For | Files |
 | --- | --- |
-| Files and remote control | `rom/rfs_header.6502`, `tools/rfs_rom.py`, `tools/onerom_remote.py`, `tools/onerom_trace.py`, `tools/vdu_text.py`, `tools/selftest_rfs.mjs`, `tools/selftest_remote.py` |
+| Files and remote control | `rom/rfs_header.6502`, `tools/rfs_rom.py`, `tools/onerom_remote.py`, `tools/onerom_usb.py`, `tools/onerom_trace.py`, `tools/vdu_text.py`, `tools/selftest_rfs.mjs`, `tools/selftest_remote.py` |
 | The MegaROM | `rom/megarom_reader.6502`, `rom/mega_wait.6502`, `rom/mega_put.6502`, `rom/hello_rom.6502`, `tools/read_megarom.py`, `tools/program_megarom.py`, `tools/change_megarom.py`, `tools/selftest_mega*.mjs`, `tools/selftest_change_megarom.py` |
 | Changing ROMs from the Master | `host_control_master/`. Works on a real Master |
 | Tracing | `plugin/`, and `decode6502` from 6502Decoder |
-| Files on the Master's discs | `tools/onerom_files.py`, `rom/files.6502`, `rom/files_1.bin`, `rom/files_2.bin`, `tools/onerom_remote.py`, `tools/onerom_trace.py`, `tools/vdu_text.py` |
-| Debugging from VS Code | `vscode/`, `tools/onerom_trace.py`, `tools/onerom_remote.py`, `tools/bbc_names.py`, `tools/vdu_text.py` |
+| Files on the Master's discs | `tools/onerom_files.py`, `rom/files.6502`, `rom/files_1.bin`, `rom/files_2.bin`, `tools/onerom_remote.py`, `tools/onerom_usb.py`, `tools/onerom_trace.py`, `tools/vdu_text.py` |
+| Debugging from VS Code | `vscode/`, `tools/onerom_trace.py`, `tools/onerom_remote.py`, `tools/onerom_usb.py`, `tools/bbc_names.py`, `tools/vdu_text.py` |
 | Building | `build.sh` |
 
 - **Licence:** GPL v3, as hoglet67's 6502Decoder. A new project that includes these files must be compatible with that.
@@ -343,6 +347,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 27 December 2026 | Memory and files up to 6 times faster, straight over USB. Remote control, triggers, both resets, the debugger with its own source and reading files tried on a real Master. Its disc drive was empty, so `ls`, `put` and `deploy` were not |
 | 27 December 2026 | Remote control is on from the start, in a ROM that has it |
 | 27 December 2026 | `deploy`: from BeebASM to running on the Master. Emulated only |
 | 27 December 2026 | Files in the Master's own filing system, over USB. Emulated only |

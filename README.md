@@ -14,7 +14,7 @@ Tools for using [One ROM](https://github.com/piersfinlayson/one-rom), Piers Finl
 | Change one ROM in the MegaROM from the Master itself | Works on a real Master with MOS 3.53. 3.20 and 3.50 are tested in an emulator only |
 | Record and decode what a Master's 6502 does | Works on a real Master. Recording from a reset is tested in an emulator only |
 | Read and write files on a Master's own discs, from the PC | Tested on emulated Masters with DFS and ADFS only |
-| Debug a Master's program from VS Code, forwards and backwards | Works on a real Master, stopping in its MOS and in a sideways ROM. With a program's own source, tested on a made-up Master only |
+| Debug a Master's program from VS Code, forwards and backwards | Works on a real Master, in its MOS, in a program in RAM and in a sideways ROM, with their own source |
 | Test ROM to diagnose a broken Model B | Tested on made-up captures only |
 
 **To use it, start with [the user guide](docs/user-guide.md):** setting up, wiring, and finding a bug in a program on a Master.
@@ -97,6 +97,7 @@ No further tests are added until these are proven on hardware.
 | `tools/selftest_rfs.mjs` | Runs the demo ROM on emulated machines |
 | `docs/user-guide.md` | How to set it up and use it on a Master |
 | `vscode/` | A debugger for VS Code: its own page has the details |
+| `tools/onerom_usb.py` | Reads and writes the ROM being served, straight over USB |
 | `tools/onerom_files.py`, `rom/files.6502` | Files in the Master's own filing system, and the helper it runs there |
 | `.claude/skills/` | Instructions for an AI: driving a Master over USB, and making RFS ROMs |
 | `examples/clear.6502` | A program with a bug, to try the debugger on |
@@ -185,11 +186,11 @@ The PC writes to a mailbox in the One ROM's copy of the ROM, and while remote co
 
 `run` and `type` send nothing unless the Master is waiting for input. `state` tells these apart from the bus: waiting for input, waiting for Shift, busy, parked, running with remote control off, or crashed.
 
-`read` works while a program runs, at about 700 bytes a second. The ROM reads the bytes on each poll, and the PC takes them from the bus, with their addresses to check them by. It refuses &FC00 to &FEFF, where reading can change the hardware, and &8000 to &BFFF, where it would only see its own ROM. 7 KB of the MOS read this way from a real Master was right in every byte.
+`read` works while a program runs, at about 3,500 bytes a second. The ROM reads the bytes on each poll, and the PC takes them from the bus, with their addresses to check them by. It refuses &FC00 to &FEFF, where reading can change the hardware, and &8000 to &BFFF, where it would only see its own ROM. 7 KB of the MOS read this way from a real Master was right in every byte.
 
 `screen` shows what is on a mode 7 screen now, whoever put it there, and works while the Master is waiting for Shift. Graphics and the other modes aren't shown yet.
 
-`write` and `load` change &0000 to &7FFF only, and read it back. They refuse the stack and the bytes the MOS and this ROM are using. Each write is done once. 16 KB takes about 7 seconds. Whole pages go by way of the part of the ROM that holds the files, which is put back afterwards, so don't load a file from the ROM at the same time. If the PC is stopped part way, send the files again with `files`. To run a BASIC program put at `PAGE` this way, type `OLD` first.
+`write` and `load` change &0000 to &7FFF only, and read it back. They refuse the stack and the bytes the MOS and this ROM are using. Each write is done once. 16 KB takes under 3 seconds. Whole pages go by way of the part of the ROM that holds the files, which is put back afterwards, so don't load a file from the ROM at the same time. If the PC is stopped part way, send the files again with `files`. To run a BASIC program put at `PAGE` this way, type `OLD` first.
 
 `program` first parks the Master in a loop in its own RAM. Without that, the MOS goes on polling a ROM that isn't there and runs whatever it finds. When the new ROM is back the Master is reset. On a real Master it took 13 seconds, with nobody touching the machine (26 December 2026). The new image must also hold a ROM from `rfs_rom.py`, of either kind, or the Master stays parked until Ctrl-Break.
 
