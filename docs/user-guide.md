@@ -420,6 +420,7 @@ Don't switch the Master off and on as a habit. Ctrl-Break does the same job and 
 ```
 tools/rfs_rom.py OUT.rom FILE ...            pack files in a ROM. --remote adds remote control
 tools/onerom_remote.py files NEW.rom         swap the files in a running Master
+tools/onerom_remote.py rom MYROM             put your own sideways ROM there instead
 
 tools/onerom_trace.py  decode --seconds 2    check that it can follow the Master
                        vdu                   show what the Master prints
@@ -456,6 +457,6 @@ Options for `trigger`:
 | `--seconds N` | Give up after this long |
 | `--show N` | List this many instructions before it |
 
-**In VS Code:** if you write in assembler, [the debugger](../vscode/README.md) does much of section 7 from your own source, with breakpoints and stepping both ways.
+**In VS Code:** if you write in assembler, [the debugger](../vscode/README.md) does much of section 7 from your own source, with breakpoints and stepping both ways. That can be a program in RAM or a sideways ROM.
 
 **More detail:** the [plugin's page](../plugin/README.md) covers every option, how it works and its limits. The [project guide](acorn-one-rom-guide.md) is for building on this, and for the Master's system ROM, the MegaROM.

@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -29,6 +30,7 @@ for folder in (os.path.join(HERE, "..", "tools"), os.path.join(HERE, "..", "..",
 		sys.path.insert(0, os.path.normpath(folder))
 		break
 
+import onerom_remote
 from bbc_names import Names
 from onerom_trace import Link, NoReply, TraceError, decoded, find_port
 from recording import INTERRUPT, Recording, Step
@@ -36,6 +38,7 @@ from source_map import SourceError, SourceMap, is_sideways
 from vdu_text import DECODER
 
 THREAD = 1
+OWN_BANK = "7"					# where the MOS shows the ROM in the trace One ROM
 CYCLES_AFTER = 40000			# to step forwards in: 20 ms
 CYCLES_PER_US = 2
 ONE_AT_A_TIME = "The One ROM waits for only one breakpoint at a time, the newest. Remove or turn off the others to use this one"
@@ -129,6 +132,7 @@ class Session:
 		self.names = {"": Names(None)}		# those of each sideways bank, and those of everywhere else
 		self.tables = {}
 		self.programs = []
+		self.rom_message = ""
 		self.config = {}
 		self.decoder = None
 		self.recording = None
@@ -188,7 +192,7 @@ class Session:
 				result = method(request.get("arguments") or {})
 				# Some have more to say once VS Code has the answer.
 				answer["body"], after = result if isinstance(result, tuple) else (result, None)
-			except (Refused, SourceError, TraceError, NoReply, OSError, ValueError) as e:
+			except (Refused, SourceError, TraceError, NoReply, onerom_remote.RemoteError, subprocess.TimeoutExpired, OSError, ValueError) as e:
 				answer.update(success=False, message=str(e), body={"error": {"id": 1, "format": "{text}", "variables": {"text": str(e)}, "showUser": True}})
 			except Exception:
 				answer.update(success=False, message=traceback.format_exc().strip().split("\n")[-1])
@@ -210,6 +214,8 @@ class Session:
 		self.config = config
 		workspace = config.get("workspace") or os.getcwd()
 		self.decoder = self.find_decoder(config.get("decoder"), workspace)
+		if config.get("rom") and not config.get("bank"):
+			config["bank"] = OWN_BANK
 		listings = [config] if config.get("listing") else []
 		for given in config.get("roms") or []:
 			if not isinstance(given, dict) or not given.get("listing"):
@@ -232,9 +238,15 @@ class Session:
 			raise Refused("cyclesAfter must be from 1 to 300000")
 		self.replaying = bool(config.get("recording"))
 		if not self.replaying:
-			link = Link(config.get("port") or find_port(), 5.0)
+			port = config.get("port") or find_port()
+			link = Link(port, 5.0)
 			try:
 				status = link.command("status")
+				if config.get("rom"):
+					if config.get("onerom"):
+						onerom_remote.ONEROM = os.path.join(workspace, os.path.expanduser(config["onerom"]))
+					onerom_remote.find_port = lambda: port
+					self.rom_message = onerom_remote.put_rom(os.path.join(workspace, config["rom"]), link)
 			finally:
 				link.close()
 			self.about = "One ROM trace plugin %s" % status.get("plugin_version", "of an unknown version")
@@ -250,6 +262,8 @@ class Session:
 					self.say("%d lines of %s aren't in the source, so lines may be wrong" % (found.lost, found.name), True)
 			if not self.replaying:
 				self.say("%s. The Master runs on whatever you do here: VS Code shows a recording of it" % self.about)
+				if self.rom_message:
+					self.say(self.rom_message, "finds it" in self.rom_message)
 			self.event("initialized")
 		return {}, ready
 

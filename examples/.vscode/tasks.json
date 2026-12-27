@@ -2,10 +2,18 @@
 	"version": "2.0.0",
 	"tasks": [
 		{
-			"label": "assemble",
+			"label": "assemble clear",
 			"type": "process",
 			"command": "beebasm",
 			"args": ["-i", "clear.6502", "-list", "clear.lst"],
+			"problemMatcher": [],
+			"presentation": { "reveal": "silent" }
+		},
+		{
+			"label": "assemble letters",
+			"type": "process",
+			"command": "beebasm",
+			"args": ["-i", "letters.6502", "-list", "letters.lst"],
 			"problemMatcher": [],
 			"presentation": { "reveal": "silent" }
 		}

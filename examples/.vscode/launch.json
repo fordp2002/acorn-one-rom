@@ -4,9 +4,19 @@
 		{
 			"type": "onerom",
 			"request": "attach",
-			"name": "BBC Master (One ROM)",
-			"preLaunchTask": "assemble",
+			"name": "clear.6502, a program in RAM",
+			"preLaunchTask": "assemble clear",
 			"listing": "clear.lst",
+			"decoder": "../../6502Decoder/decode6502",
+			"workspace": "${workspaceFolder}"
+		},
+		{
+			"type": "onerom",
+			"request": "attach",
+			"name": "letters.6502, a sideways ROM",
+			"preLaunchTask": "assemble letters",
+			"rom": "LETTERS",
+			"listing": "letters.lst",
 			"decoder": "../../6502Decoder/decode6502",
 			"workspace": "${workspaceFolder}"
 		}

@@ -161,8 +161,8 @@ def make_bus(program: bytes, org: int, rounds: int, roms: dict = {}) -> bytes:
 class Client:
 	"""Plays the part of VS Code."""
 
-	def __init__(self):
-		self.p = subprocess.Popen([sys.executable, ADAPTER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+	def __init__(self, adapter: str = ADAPTER):
+		self.p = subprocess.Popen([sys.executable, adapter], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 		self.sequence = 0
 		self.events = queue.Queue()
 		self.answers = queue.Queue()
@@ -254,7 +254,7 @@ def main() -> int:
 		with open(bus, "wb") as f:
 			f.write(make_bus(program, 0x2000, 30))
 		line = lines_of(open(source).read())
-		cases = [listing, saved, live, waiting, calls, disassembly, roms, unknown_bank, refusals]
+		cases = [listing, saved, live, waiting, calls, disassembly, roms, unknown_bank, loading, refusals]
 		if sys.argv[1:]:
 			cases = [case for case in cases if case.__name__ in sys.argv[1:]]
 		results = {}
@@ -625,6 +625,56 @@ def unknown_bank(folder, bus, source, line):
 	client = begin()
 	assert client.frames()[0]["name"].endswith("   7:&800F"), client.frames()
 	client.close()
+
+
+# As the onerom tool, but the ROM is a file.
+FAKE_ONEROM = """#!%s
+import sys
+a = sys.argv
+assert a[1:3] == ["--serial", "TRACE"] and a[5] == "live", a
+at = int(a[a.index("--address") + 1])
+with open(%r, "r+b") as rom:
+	rom.seek(at)
+	if a[3:5] == ["inspect", "peek"]:
+		open(a[-1], "wb").write(rom.read(int(a[a.index("--length") + 1])))
+	else:
+		assert a[3:5] == ["control", "poke"], a
+		rom.write(open(a[-1], "rb").read())
+"""
+
+
+def loading(folder, bus, source, line):
+	"""A ROM put in the One ROM when starting, and debugged in bank 7."""
+	where, bus = rom_bus(folder)
+	served, fake, adapter = (os.path.join(where, name) for name in ("served.bin", "onerom", "adapter.py"))
+	image = b"\0\0\0\x4C\x03\x80\x82\x0C\1ROM\0(C) me\0"
+	for name, data in ((served, bytes(16384)), (os.path.join(where, "MYROM"), image)):
+		with open(name, "wb") as f:
+			f.write(data)
+	with open(fake, "w") as f:
+		f.write(FAKE_ONEROM % (sys.executable, served))
+	os.chmod(fake, 0o755)
+	# There is no such USB device to ask for its serial number.
+	with open(adapter, "w") as f:
+		f.write("import sys\nsys.path.insert(0, %r)\nimport onerom_debug\nonerom_debug.onerom_remote.trace_serial = 'TRACE'\nonerom_debug.main()\n" % os.path.dirname(ADAPTER))
+	mine = os.path.join(where, "mine.6502")
+	with Device(bus) as device:
+		for words in ("Press Ctrl-Break", "already"):
+			client = Client(adapter)
+			client.attach(port=device.port, rom="MYROM", onerom=fake, listing="mine.lst", workspace=where, cyclesAfter=2000)
+			got = client.ask("setBreakpoints", source={"path": mine}, breakpoints=[{"line": 6}])["breakpoints"][0]
+			assert got["instructionReference"] == "0x88006", got
+			client.ask("configurationDone")
+			client.event("stopped", 60)
+			assert words in client.said, client.said
+			client.close()
+			with open(served, "rb") as f:
+				assert f.read() == image.ljust(16384, b"\xFF")
+		client = Client(adapter)
+		client.ask("initialize")
+		said = client.ask("attach", False, port=device.port, rom="MINE", onerom=fake, listing="mine.lst", workspace=where)
+		assert "isn't a sideways ROM" in said, said
+		client.close()
 
 
 def refusals(folder, bus, source, line):

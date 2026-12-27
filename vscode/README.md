@@ -50,11 +50,46 @@ code examples
 
 Put a breakpoint on `INC faults` and press F5. On the Master, type `*ROM`, then `*RUN CLEAR`. Step back from there to find what cleared `guard`. Escape on the Master ends the program.
 
+## A sideways ROM
+
+Say in `launch.json` which bank your ROM is in. `*ROMS` on the Master lists them:
+
+```
+	"listing": "myrom.lst",
+	"bank": "4",
+```
+
+Breakpoints then wait for that bank only, and your names and source are shown only for code in it, whatever other ROMs have at the same addresses. It can be in sideways RAM, in a ROM socket or in any One ROM.
+
+**Or have F5 put it in the trace One ROM.** Give the assembled ROM as `rom`, and leave `bank` out, as it is 7 there:
+
+```
+	"rom": "MYROM",
+	"listing": "myrom.lst",
+	"onerom": "/path/to/onerom",
+```
+
+- It replaces the ROM that is in that One ROM until it loses power. Then the one you programmed is back. To go back sooner: `tools/onerom_remote.py rom OLD.rom`.
+- The Debug Console says if the Master needs Ctrl-Break to find it. Press Ctrl-Break also if your ROM does something at a reset.
+- If your ROM crashes the Master, correct it, press F5, then Ctrl-Break. Tracing doesn't stop when the Master does.
+- Remote control must be off.
+- `onerom` is One ROM's command line tool. Leave it out if that is on your `PATH`.
+
+**To try it,** use `examples/letters.6502`: `*LETTERS HELLO` says 6, not 5. Open `examples` in VS Code, choose "letters.6502, a sideways ROM", put a breakpoint on `STX total` and press F5. Type `*LETTERS HELLO` on the Master, then step back to see what was counted.
+
+**For more ROMs at once,** add their listings. The MOS can be one, without a bank:
+
+```
+	"roms": [ { "listing": "other.lst", "bank": "C" }, { "listing": "mos.lst" } ]
+```
+
+## What each part does
+
 | In VS Code | What it does |
 | --- | --- |
 | Breakpoint on a line | Waits for that instruction |
 | Hit count | The Nth time, counted from when it starts waiting |
-| Function breakpoint | An address (`5007`), a label, a MOS name (`OSBYTE`), or an address in a sideways bank (`C:9F00`) |
+| Function breakpoint | An address (`5007`), a label, a MOS name (`OSBYTE`), or either in a sideways bank (`C:9F00`, `7:service`) |
 | Continue | Goes to the next hit in the recording, or else waits for a new one |
 | Pause | Shows what the Master is doing now |
 | Step Over, Into, Out | Move forwards in the recording |
@@ -74,10 +109,12 @@ Stepping back over a call skips it, as Step Over does. To look inside, step back
 - S, the stack pointer, is known only if the program sets it while being recorded.
 - Only the innermost call has its registers shown.
 - Code in the listing is matched to memory by its address and first byte. If the program in the Master isn't the one you assembled, you see disassembly in place of your source.
+- **A breakpoint in a bank needs the Master to use ROMSEL first,** which the MOS does many times a second. Code that keeps interrupts off from before the breakpoint was set can be missed.
+- A ROM is known by its bank. If you move it, change `bank`.
 - Other tools can use the One ROM while VS Code is stopped, but not while it waits.
 - For the Master only, and tried only on Linux.
 
-`launch.json` can also have `bank` (where your code is a sideways ROM), `labels`, `assembledIn`, `decoder` and `port`. With `recording` it opens a file saved by `tools/onerom_trace.py` and needs no Master.
+`launch.json` can also have `labels`, `assembledIn`, `decoder` and `port`. With `recording` it opens a file saved by `tools/onerom_trace.py` and needs no Master.
 
 ## Tests
 

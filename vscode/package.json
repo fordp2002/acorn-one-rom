@@ -2,7 +2,7 @@
 	"name": "onerom-debug",
 	"displayName": "One ROM debugger for the BBC Master",
 	"description": "Debug a program on a real BBC Master, forwards and backwards, through a One ROM with the trace plugin",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"publisher": "fordp2002",
 	"license": "GPL-3.0",
 	"repository": {
@@ -44,6 +44,14 @@
 							"bank": {
 								"type": "string",
 								"description": "The sideways bank, 0 to F, that your own code from &8000 to &BFFF is in. *ROMS on the Master lists them"
+							},
+							"rom": {
+								"type": "string",
+								"description": "An assembled sideways ROM to put in the trace One ROM when starting, in place of the one there, until it loses power. Then bank is 7 unless you give another"
+							},
+							"onerom": {
+								"type": "string",
+								"description": "The onerom command line tool, for \"rom\", if it isn't on the PATH"
 							},
 							"roms": {
 								"type": "array",
@@ -114,6 +122,18 @@
 							"request": "attach",
 							"name": "BBC Master (One ROM)",
 							"listing": "${1:program.lst}",
+							"workspace": "^\"\\${workspaceFolder}\""
+						}
+					},
+					{
+						"label": "One ROM: a sideways ROM on a BBC Master",
+						"description": "Put a ROM in the trace One ROM and debug it on a real Master",
+						"body": {
+							"type": "onerom",
+							"request": "attach",
+							"name": "BBC Master ROM (One ROM)",
+							"rom": "${1:MYROM}",
+							"listing": "${2:myrom.lst}",
 							"workspace": "^\"\\${workspaceFolder}\""
 						}
 					},

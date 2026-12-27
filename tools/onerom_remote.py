@@ -22,6 +22,8 @@ Control a Master over USB, through a One ROM serving an RFS ROM.
   onerom_remote.py files FILE.rom     swap in another ROM from rfs_rom.py, with or
                                       without remote control, until the One ROM
                                       next restarts
+  onerom_remote.py rom FILE           put any sideways ROM in the One ROM, such as one
+                                      you are writing, until it next restarts
   onerom_remote.py program FILE.bin   program the One ROM. The BBC waits in RAM
                                       meanwhile, then is reset
 
@@ -30,8 +32,8 @@ Shift down, so that paged output doesn't stop.
 
 The ROM must have remote control in it: make it with "rfs_rom.py --remote". Even then
 it is off when the BBC is switched on. Type *REMOTE ON on its keyboard to
-use it, and *REMOTE OFF to stop. It stays on through resets. "state" and "files" work
-without it, and so does all of onerom_trace.py.
+use it, and *REMOTE OFF to stop. It stays on through resets. "state", "files" and
+"rom" work without it, and so does all of onerom_trace.py.
 
 It works while the MOS's interrupts are running, so not on a crashed machine or
 in a program that turns interrupts off.
@@ -43,6 +45,7 @@ command line tool.
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -52,7 +55,8 @@ from onerom_trace import Link, NoReply, TraceError, find_port, lock
 from vdu_text import VduText
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ONEROM = os.environ.get("ONEROM", os.path.join(HERE, "../../working/one-rom/rust/target/release/onerom"))
+BUILT = os.path.join(HERE, "../../working/one-rom/rust/target/release/onerom")
+ONEROM = os.environ.get("ONEROM") or (BUILT if os.path.exists(BUILT) else shutil.which("onerom") or "onerom")
 ROM_SIZE = 16384
 MAILBOX, MAILBOX_SIZE = 0x100, 128
 END = 0x180
@@ -664,7 +668,7 @@ def files(name: str):
 		raise RemoteError("%s is not a 16 KB ROM from this version of rfs_rom.py" % name)
 	live = peek(0, ROM_SIZE)
 	if not is_ours(live):
-		raise RemoteError("the ROM in the One ROM isn't one from rfs_rom.py, or it is an old one")
+		raise RemoteError("the ROM in the One ROM isn't one from rfs_rom.py, or it is an old one. \"rom\" replaces any ROM")
 	version = version_of(live[END:])
 	if same_code(image, live):
 		if version:
@@ -681,6 +685,41 @@ def files(name: str):
 	if peek(0, ROM_SIZE) != bytes(image):
 		raise RemoteError("the ROM did not read back correctly: send it again")
 	print("The BBC can now use the files in %s. That ROM %s remote control" % (name, "has" if version_of(image[END:]) else "doesn't have"))
+
+
+def sideways_rom(name: str) -> bytes:
+	"""An assembled sideways ROM, filled up to 16 KB."""
+	with open(name, "rb") as f:
+		image = f.read(ROM_SIZE + 1)
+	if len(image) > ROM_SIZE:
+		raise RemoteError("%s is more than 16 KB" % name)
+	image = image.ljust(ROM_SIZE, b"\xFF")
+	# The MOS looks for this before it takes any notice of a ROM.
+	if image[image[7]:image[7] + 4] != b"\0(C)":
+		raise RemoteError("%s isn't a sideways ROM: the byte at &8007 must be the place of a 0 followed by (C)" % name)
+	return image
+
+
+def put_rom(name: str, link) -> str:
+	"""Serve this ROM until the One ROM next restarts, and say what to do on the BBC. A
+	BBC that has crashed in the old one doesn't matter, as it needs a reset anyway."""
+	image = sideways_rom(name)
+	live = peek(0, ROM_SIZE)
+	if live == image:
+		return "%s is in the One ROM already" % os.path.basename(name)
+	if version_of(live[END:]):
+		if link is None:
+			raise RemoteError("without PHI2 there is no way to see if the BBC has remote control on")
+		if find_taken(look(link)) is not None:
+			raise RemoteError("the ROM can't be replaced while remote control is on. Type *REMOTE OFF on the BBC first")
+	poke(0, image)
+	if peek(0, ROM_SIZE) != image:
+		raise RemoteError("the ROM did not read back correctly: send it again")
+	said = "%s is now in the One ROM, until that loses power. " % os.path.basename(name)
+	# At a reset the MOS notes the type byte of each ROM, and it goes by that until the next.
+	if live[6] == image[6]:
+		return said + "The BBC can use it now. Press Ctrl-Break if it does something at a reset"
+	return said + "Press Ctrl-Break on the BBC, so that the MOS finds it"
 
 
 def show_state():
@@ -748,6 +787,7 @@ def main() -> int:
 	loading.add_argument("address", type=hex_number, help="in hex")
 	sub.add_parser("screen", help="show the text on a mode 7 screen")
 	sub.add_parser("files", help="swap in another RFS ROM").add_argument("rom")
+	sub.add_parser("rom", help="put any sideways ROM in the One ROM").add_argument("rom")
 	sub.add_parser("program", help="program the One ROM with the BBC parked").add_argument("firmware")
 	args = ap.parse_args()
 	try:
@@ -787,6 +827,8 @@ def main() -> int:
 			print("+%s+" % ("-" * 40))
 		elif args.command == "files":
 			files(args.rom)
+		elif args.command == "rom":
+			print(put_rom(args.rom, open_trace()))
 		elif args.command == "state":
 			show_state()
 		elif args.command == "prompt":

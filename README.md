@@ -13,7 +13,7 @@ Tools for using [One ROM](https://github.com/piersfinlayson/one-rom), Piers Finl
 | Change one ROM in the MegaROM from the PC, and use it without a Break | Works on a real Master |
 | Change one ROM in the MegaROM from the Master itself | Works on a real Master with MOS 3.53. 3.20 and 3.50 are tested in an emulator only |
 | Record and decode what a Master's 6502 does | Works on a real Master. Recording from a reset is tested in an emulator only |
-| Debug a Master's program from VS Code, forwards and backwards | Works on a real Master, stopping in its MOS. With a program's own source, tested on a made-up Master only |
+| Debug a Master's program from VS Code, forwards and backwards | Works on a real Master, stopping in its MOS and in a sideways ROM. With a program's own source, tested on a made-up Master only |
 | Test ROM to diagnose a broken Model B | Tested on made-up captures only |
 
 **To use it, start with [the user guide](docs/user-guide.md):** setting up, wiring, and finding a bug in a program on a Master.
@@ -97,6 +97,7 @@ No further tests are added until these are proven on hardware.
 | `docs/user-guide.md` | How to set it up and use it on a Master |
 | `vscode/` | A debugger for VS Code: its own page has the details |
 | `examples/clear.6502` | A program with a bug, to try the debugger on |
+| `examples/letters.6502` | The same for a sideways ROM |
 | `examples/BUG` | The BASIC program with a bug that the user guide finds |
 | `docs/acorn-one-rom-guide.md` | What we know about One ROM on Acorn machines, for new projects. Keep it up to date |
 | `build.sh` | Builds the ROMs |
@@ -143,6 +144,7 @@ tools/onerom_remote.py screen              # show the text on the BBC's screen, 
 tools/onerom_remote.py escape
 tools/onerom_remote.py break               # as the Break key; power-on is the harsher kind
 tools/onerom_remote.py files NEW.rom       # swap in other files, until the One ROM restarts
+tools/onerom_remote.py rom MYROM           # or any sideways ROM of your own
 tools/onerom_remote.py program NEW.bin     # program the One ROM, keeping the BBC safe meanwhile
 ```
 

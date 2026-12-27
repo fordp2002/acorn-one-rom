@@ -131,6 +131,8 @@ def main() -> int:
 			return name
 
 		plain, plain_other = file("plain", PLAIN), file("plain_other", PLAIN_OTHER)
+		mine = b"\0\0\0\x4C\x20\x80\x82\x10\1MINE\0".ljust(16, b"1") + b"\0(C) me\0" + bytes(20)
+		mine_file, not_rom, too_big = file("mine", mine), file("not_rom", bytes(100)), file("too_big", mine + bytes(16384))
 		new, other, old = file("new", NEW), file("other", OTHER), file("old", older(NEW))
 		for what, master, args, status, text in (
 			("state when on", Master(), ["state"], 0, "waiting for input"),
@@ -156,6 +158,17 @@ def main() -> int:
 			("files, both without remote control", Master(PLAIN), ["files", plain_other], 0, "doesn't have remote"),
 			("the same with no PHI2", Master(PLAIN, phi2=False), ["files", plain_other], 0, "doesn't have remote"),
 			("files that add remote control", Master(PLAIN), ["files", other], 0, "has remote"),
+			("rom", Master(PLAIN), ["rom", mine_file], 0, "can use it now"),
+			("rom of another type", Master(bytes(16384)), ["rom", mine_file], 0, "so that the MOS finds it"),
+			("rom with no PHI2", Master(PLAIN, phi2=False), ["rom", mine_file], 0, "can use it now"),
+			("rom on a crashed BBC", Master(on=False, crashed=True), ["rom", mine_file], 0, "can use it now"),
+			("rom when remote control is off", Master(on=False), ["rom", mine_file], 0, "can use it now"),
+			("rom when remote control is on", Master(), ["rom", mine_file], 1, "*REMOTE OFF"),
+			("rom when that can't be seen", Master(phi2=False), ["rom", mine_file], 1, "without PHI2"),
+			("rom, the same again", Master(mine.ljust(16384, b"\xFF")), ["rom", mine_file], 0, "already"),
+			("rom, back to the RFS", Master(mine.ljust(16384, b"\xFF")), ["rom", plain], 0, "can use it now"),
+			("rom that isn't one", Master(PLAIN), ["rom", not_rom], 1, "isn't a sideways ROM"),
+			("rom that is too big", Master(PLAIN), ["rom", too_big], 1, "more than 16 KB"),
 			("files on somebody else's ROM", Master(bytes(16384)), ["files", other], 1, "isn't one from"),
 			("state without remote control", Master(PLAIN), ["state"], 0, NONE_TEXT),
 			("state without it when crashed", Master(PLAIN, crashed=True), ["state"], 0, "Ctrl-Break"),
@@ -173,6 +186,13 @@ def main() -> int:
 			check(what, got[0] == status and text in got[1], got)
 			if status and "A" in args:
 				check(what + ": nothing was left to take", master.rom[tool.END] in (0, PLAIN[tool.END]))
+
+		master = Master(PLAIN)
+		attempt(master, "rom", mine_file)
+		check("rom is all there", master.rom == mine.ljust(16384, b"\xFF"))
+		master = Master()
+		attempt(master, "rom", mine_file)
+		check("rom refused leaves the old one", master.rom == NEW)
 
 		for flag in (0, 1):
 			master = Master(new_flag=flag)

@@ -35,7 +35,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Tell sideways banks, ANDY, HAZEL and shadow RAM apart in a trigger | Proven on a Master | `tools/onerom_trace.py trigger --in 9` |
 | Stop the Nth time, after other things have happened, or by name | Proven on a Master | `tools/onerom_trace.py trigger OSWRCH --count 3 --first 5007` |
 | See the Master's RAM at the moment of a trigger, as far as it has been read or written | Proven on a Master | `tools/onerom_trace.py trigger 5007 --cache 256` |
-| Debug from VS Code: breakpoints, stepping both ways, registers, call stack | Proven on a Master's MOS; own source on a made-up Master only | `vscode/` |
+| Debug from VS Code: breakpoints, stepping both ways, registers, call stack | Proven on a Master's MOS and a sideways ROM; own source on a made-up Master only | `vscode/` |
 | Decode a Master's instructions as they run | Proven, 80 million cycles with none lost or wrong | `tools/onerom_trace.py decode` |
 | Test ROM that diagnoses a broken Model B | Tested on made-up captures only | `rom/trace_test_rom.6502` |
 
@@ -192,6 +192,7 @@ On the machine: `*ROM`, then `*CAT`, `CHAIN "NAME"`, `*LOAD`, `*RUN` or `*EXEC`.
 - About 15,600 bytes fit, or 14,800 with `--remote`. Names are 1 to 10 characters. BASIC programs must be tokenised.
 - It loads at about 1.4 KB a second, which suits small files.
 - `tools/onerom_remote.py files OUT.rom` swaps the files in a running Master, until the One ROM restarts. Remote control can be off.
+- `tools/onerom_remote.py rom FILE` does the same with any sideways ROM, in about a second. The MOS notes each ROM's type byte (&8006) at a reset, so Ctrl-Break is needed only if that changes or the ROM does something at a reset. **Even a ROM that crashes the Master can be replaced this way,** as the One ROM doesn't depend on the Master.
 
 ## 7. Remote control
 
@@ -265,6 +266,7 @@ tools/onerom_trace.py trigger 70 NAME --on write --first OSWORD --count 3  # the
   - &FE34 bit 2 (X) puts shadow RAM at &3000 to &7FFF. But an instruction at &C000 to &DFFF in the MOS, as the VDU drivers are, goes by bit 1 (E). If HAZEL is there, it goes by X too.
   - Bit 0 (D) only chooses which of the two the screen shows.
 - **Decode a recording twice, and keep the better.** A 1 MHz access takes a cycle more or less depending on which half of the 1 MHz clock it begins in, and a recording can start in either. With the wrong one `decode6502` loses its place soon after. Dropping the first cycle swaps them. In six recordings of a Master's interrupts, one of the two always had no faults.
+- **An address from &8000 to &BFFF means nothing without its bank.** Keep names, source and breakpoints for each bank apart. A decoder learns the bank only when the program next uses ROMSEL: before that it was the same one throughout, so the bank known at the breakpoint, or code that matches a listing, says what it was.
 - **A debugger's view can be made from a recording** (`vscode/`). Show the state *before* an instruction, which is what the one before left. Work out the calls from how S moves, not from its value, which is seldom known. An `RTS` that rises above where the recording began says where an earlier call came from.
 - **`beebasm -list` leads back to the source.** It names each file and flags macro lines, but has no line numbers, so follow the source along with it. Then compare the opcode as well as the address, or another program's code gets your source.
 - `decode6502 -Y` numbers samples from 1, not 0.
@@ -318,7 +320,7 @@ Take these, with their tests:
 | The MegaROM | `rom/megarom_reader.6502`, `rom/mega_wait.6502`, `rom/mega_put.6502`, `rom/hello_rom.6502`, `tools/read_megarom.py`, `tools/program_megarom.py`, `tools/change_megarom.py`, `tools/selftest_mega*.mjs`, `tools/selftest_change_megarom.py` |
 | Changing ROMs from the Master | `host_control_master/`. Works on a real Master |
 | Tracing | `plugin/`, and `decode6502` from 6502Decoder |
-| Debugging from VS Code | `vscode/`, `tools/onerom_trace.py`, `tools/bbc_names.py`, `tools/vdu_text.py` |
+| Debugging from VS Code | `vscode/`, `tools/onerom_trace.py`, `tools/onerom_remote.py`, `tools/bbc_names.py`, `tools/vdu_text.py` |
 | Building | `build.sh` |
 
 - **Licence:** GPL v3, as hoglet67's 6502Decoder. A new project that includes these files must be compatible with that.
@@ -342,6 +344,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 27 December 2026 | The debugger knows sideways ROMs, and can put yours in the One ROM |
 | 27 December 2026 | A debugger for VS Code, first stage |
 | 27 December 2026 | ROMs with and without remote control. Tracing proven with none of it in the ROM |
 | 26 December 2026 | Remote control is off until `*REMOTE ON`, and the user guide starts with tracing |
