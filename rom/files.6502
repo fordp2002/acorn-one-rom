@@ -21,7 +21,7 @@ OSBGET		= &FFD7
 OSARGS		= &FFDA
 OSFILE		= &FFDD
 
-RECORD		= 32				\ bytes for each file in a list
+RECORD		= 64				\ bytes for each file in a list
 RECORD_NAME	= 17				\ where its name starts in that
 
 ORG BASE

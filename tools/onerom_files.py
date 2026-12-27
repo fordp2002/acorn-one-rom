@@ -45,7 +45,7 @@ STACK_PAGES = 2					# left for BASIC below HIMEM
 OPERATION, STATUS, VALUE, HANDLE, LEFT, BUFFER, PAGES = 3, 4, 5, 6, 7, 9, 10
 FILE_BLOCK, LIST_BLOCK, NAME, DUMP = 0x10, 0x22, 0x80, 0x100
 WHICH, FILE, OPEN, CLOSE, READ, WRITE, LIST, TRANSFER = range(8)
-RECORD, RECORD_NAME = 32, 17
+RECORD, RECORD_NAME = 64, 17
 IS_FILE, IS_DIRECTORY = 1, 2
 LOCKED = 8
 CYCLES_A_BYTE = 9
@@ -53,9 +53,11 @@ MOST_RUNS = 8					# separate changes in a file. For more, saving all of it is qu
 WRITE_AT = 1					# for OSGBPB
 DUMP_PAGES = 100				# in one recording, which can be 356,336 cycles
 FILING_SYSTEMS = {0: "none", 1: "tape", 2: "tape", 3: "ROM Filing System", 4: "DFS", 5: "Econet", 6: "Telesoftware", 7: "IEEE", 8: "ADFS", 9: "Host", 10: "VFS"}
-ROM_FS, DFS = 3, 4
+ROM_FS = 3
 TAPE = (1, 2)
+LISTS = (4, 5, 8)				# known to list files for a program
 NO_CATALOGUE = (0, 1, 2, 3)
+SHORT_ADDRESS = 0x3FFFF		# DFS and others keep 18 bits
 BUILD_LIST = "beebasm.files"	# what "beebasm -fo" made, there only if it succeeded
 
 
@@ -239,7 +241,8 @@ class Files:
 			data = self.fetch(address, count * RECORD) if count else b""
 			for at in range(0, len(data), RECORD):
 				record = data[at:at + RECORD]
-				name = bytes(c & 0x7F for c in record[RECORD_NAME:]).split(b"\r")[0].decode("ascii", "replace")
+				name, end, _ = bytes(c & 0x7F for c in record[RECORD_NAME:]).partition(b"\r")
+				name = name.decode("ascii", "replace") + ("" if end else "...")
 				found.append(Details(record[0], *struct.unpack("<4I", record[1:RECORD_NAME]), name))
 			if finished:
 				return found
@@ -312,9 +315,12 @@ class Files:
 		return self.check(name, data)
 
 	def same_addresses(self, built, there: Details) -> bool:
-		# DFS keeps 18 bits of an address, and gives them back in its own way.
-		mask = 0x3FFFF if self.system == DFS else 0xFFFFFFFF
-		return not ((there.load ^ built.load) & mask or (there.execute ^ built.execute) & mask)
+		"""Whether the filing system keeps all of an address or 18 bits, with the rest 0 or 1. Which
+		one does is best not guessed from its number, as anybody may write one."""
+		def same(wanted: int, kept: int) -> bool:
+			return kept == wanted or (kept & ~SHORT_ADDRESS in (0, 0xFFFFFFFF & ~SHORT_ADDRESS) and (kept ^ wanted) & SHORT_ADDRESS == 0)
+
+		return same(built.load, there.load) and same(built.execute, there.execute)
 
 	def deploy(self, build: list, replace: bool, say=print, dry_run: bool = False):
 		"""Bring the Master's files up to date with a build, sending as little as possible."""
@@ -364,10 +370,16 @@ class Files:
 			say("%s: changed, %s" % (name, what))
 			return sent
 		if in_place:
-			if runs:
-				self.write_runs(name, data, runs)
-			if not self.same_addresses(built, there):
-				self.file(1, name, built.load, built.execute, there.length, there.attributes)
+			if runs and not self.wrote_runs(name, data, runs):
+				# It can't change part of a file, or didn't do it right.
+				self.put(name, data, built.load, built.execute, replace=True)
+				say("%s: all %d bytes, as this filing system couldn't change part of it" % (name, len(data)))
+				return len(data)
+			if self.same_addresses(built, there):
+				# Its contents have been checked.
+				say("%s: %s" % (name, what))
+				return sent
+			self.file(1, name, built.load, built.execute, there.length, there.attributes)
 		elif pages_for(max(len(old), len(data))) <= self.room:
 			# The old one is still in the buffer, so only the changes have to go there.
 			address, _ = self.buffer_for(max(len(old), len(data)))
@@ -381,6 +393,13 @@ class Files:
 		self.check(name, data)
 		say("%s: %s" % (name, what))
 		return sent
+
+	def wrote_runs(self, name: str, data: bytes, runs: list) -> bool:
+		try:
+			self.write_runs(name, data, runs)
+			return self.contents(name, len(data)) == data
+		except FileError:
+			return False
 
 	def write_runs(self, name: str, data: bytes, runs: list):
 		"""Write parts of a file where they belong in it."""
@@ -517,6 +536,8 @@ def main() -> int:
 				print("%s: %d in the current directory" % (files.system_name(), len(found)))
 				for details in found:
 					print(details.row())
+				if not found and files.system not in LISTS:
+					print("Or this filing system can't list files for a program: try onerom_remote.py run '*CAT'")
 		elif args.command == "deploy":
 			build = read_build(args.folder)
 			if args.press_break:

@@ -56,6 +56,7 @@ tools/onerom_files.py put CODE --load 1900 --exec 1900
 - `put` reads the file back and compares it, so its success can be relied on.
 - Names: DFS has 7 characters and a one-letter directory (`W.NAME`). ADFS has 10, and paths (`$.DIR.NAME`).
 - `"the Master says: ..."` is the filing system's own message, such as `Locked` or `Disc full`.
+- It uses only the MOS's file calls, so filing systems that aren't Acorn's should work. Don't add disc sectors or hardware to it.
 - It uses free memory just below `HIMEM`. If the user has machine code there, ask.
 - `get` works on the ROM Filing System too, but not `ls` (`run '*CAT'`) or `put`.
 

@@ -277,11 +277,42 @@ def updates(bbc):
 	new += b"x" * 600
 	deploy(Built(bytes(new)), 7600, "too big")
 	# A locked one is left as it was.
-	bbc.run("*ACCESS MAIN %s" % ("L" if files.system == tool.DFS else "LWR"), 10)
+	bbc.run("*ACCESS MAIN %s" % ("L" if files.system_name() == "DFS" else "LWR"), 10)
 	new[0] ^= 1
 	before = files.get("MAIN")[0]
 	refused(lambda: files.deploy([Built(bytes(new))], True, lambda line: None), "is locked")
 	assert files.get("MAIN")[0] == before
+
+
+def unknown(bbc):
+	"""A filing system it doesn't know, that can't change part of a file"""
+	class Built:
+		def __init__(self, data):
+			self.name, self.data, self.load, self.execute = "MAIN", data, 0xFFFF1900, 0xFFFF8023
+
+	files = tool.Files(bbc)
+	files.system = 99
+	assert files.system_name() == "filing system 99"
+	data = bytearray(data_of(2000))
+	said = []
+	for _ in range(2):
+		files.deploy([Built(bytes(data))], False, said.append)
+	assert "new" in said[0] and "the same already" in said[2], said
+
+	def no_such_call(*args):
+		raise tool.FileError("the Master says: Bad command")
+
+	for write_runs in (no_such_call, lambda *args: None):
+		files.write_runs = write_runs
+		data[1000] ^= 1
+		said.clear()
+		files.deploy([Built(bytes(data))], True, said.append)
+		assert "couldn't change part" in said[0] and files.get("MAIN")[0] == data, said
+	# Names of any length, as it would list them.
+	names = [b"MAIN", b"A" * 46, b"B" * 60]
+	files.call = lambda *args, **more: (1, len(names))
+	files.fetch = lambda address, length: b"".join((b"\1" + bytes(16) + name + b"\r").ljust(tool.RECORD)[:tool.RECORD] for name in names)
+	assert [f.name for f in files.ls()] == ["MAIN", "A" * 46, "B" * 47 + "..."]
 
 
 def deploy_built(bbc):
@@ -330,7 +361,7 @@ def rom(bbc):
 	refused(lambda: tool.Files(bbc), "tape")
 
 
-CASES = [(name, kind, mos) for name, kind in (("dfs", "dfs"), ("adfs", "adfs")) for mos in ("", "mos350")] + [("many", "adfs", ""), ("many_dfs", "dfs", ""), ("deploy", "dfs", ""), ("deploy_built", "adfs", ""), ("changes", "adfs", ""), ("changes", "adfs", "mos350"), ("changes_dfs", "dfs", ""), ("changes_dfs", "dfs", "mos350"), ("memory", "dfs", ""), ("rom", "rom", "")]
+CASES = [(name, kind, mos) for name, kind in (("dfs", "dfs"), ("adfs", "adfs")) for mos in ("", "mos350")] + [("many", "adfs", ""), ("many_dfs", "dfs", ""), ("deploy", "dfs", ""), ("unknown", "dfs", ""), ("deploy_built", "adfs", ""), ("changes", "adfs", ""), ("changes", "adfs", "mos350"), ("changes_dfs", "dfs", ""), ("changes_dfs", "dfs", "mos350"), ("memory", "dfs", ""), ("rom", "rom", "")]
 
 
 def main() -> int:
