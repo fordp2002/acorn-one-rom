@@ -328,6 +328,8 @@ Each of these was learnt by getting it wrong, or from the machine's owner.
 - Out of the Master and straight into the PC, the One ROM ran for about 5 seconds, went off for about 3, and came back by itself, over and over. The log has it starting properly four times, for 1 to 11 seconds each.
 - After some minutes unplugged, it stayed on: 19 minutes without a break when last looked at. Its firmware, plugin and ROM were undamaged, so it was not wiped.
 
+**Afterwards.** It went back in the Master, on the same hub, with the PHI2 lead. The MOS didn't list its ROM until a Ctrl-Break. Then remote control, memory and tracing all worked, with no more trouble on USB when last looked at. The Master's owner judges that it was almost certainly thermal. What made it hot isn't known.
+
 **What that suggests.** Going off and on by itself, then recovering after a rest, looks like something overheating or a protection cutting in, not software. One possibility is that a One ROM powered from USB in a machine that is off drives its outputs into chips with no power, or has its inputs pulled where they shouldn't be. One ROM's diodes keep the two 5 V supplies apart, but not the signal pins. Not ruled out: the PHI2 grabber on the wrong pin, the USB lead, the hub, the work on the 1 MHz bus, or a One ROM that is now damaged.
 
 **Until the cause is known:**
