@@ -13,6 +13,7 @@ Tools for using [One ROM](https://github.com/piersfinlayson/one-rom), Piers Finl
 | Change one ROM in the MegaROM from the PC, and use it without a Break | Works on a real Master |
 | Change one ROM in the MegaROM from the Master itself | Works on a real Master with MOS 3.53. 3.20 and 3.50 are tested in an emulator only |
 | Record and decode what a Master's 6502 does | Works on a real Master. Recording from a reset is tested in an emulator only |
+| Debug a Master's program from VS Code, forwards and backwards | Works on a real Master, stopping in its MOS. With a program's own source, tested on a made-up Master only |
 | Test ROM to diagnose a broken Model B | Tested on made-up captures only |
 
 **To use it, start with [the user guide](docs/user-guide.md):** setting up, wiring, and finding a bug in a program on a Master.
@@ -94,6 +95,8 @@ No further tests are added until these are proven on hardware.
 | `tools/check_loop.py` | Checks a capture of the demo ROM's `LOOP` program |
 | `tools/selftest_rfs.mjs` | Runs the demo ROM on emulated machines |
 | `docs/user-guide.md` | How to set it up and use it on a Master |
+| `vscode/` | A debugger for VS Code: its own page has the details |
+| `examples/clear.6502` | A program with a bug, to try the debugger on |
 | `examples/BUG` | The BASIC program with a bug that the user guide finds |
 | `docs/acorn-one-rom-guide.md` | What we know about One ROM on Acorn machines, for new projects. Keep it up to date |
 | `build.sh` | Builds the ROMs |

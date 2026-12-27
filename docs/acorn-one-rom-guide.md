@@ -35,6 +35,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Tell sideways banks, ANDY, HAZEL and shadow RAM apart in a trigger | Proven on a Master | `tools/onerom_trace.py trigger --in 9` |
 | Stop the Nth time, after other things have happened, or by name | Proven on a Master | `tools/onerom_trace.py trigger OSWRCH --count 3 --first 5007` |
 | See the Master's RAM at the moment of a trigger, as far as it has been read or written | Proven on a Master | `tools/onerom_trace.py trigger 5007 --cache 256` |
+| Debug from VS Code: breakpoints, stepping both ways, registers, call stack | Proven on a Master's MOS; own source on a made-up Master only | `vscode/` |
 | Decode a Master's instructions as they run | Proven, 80 million cycles with none lost or wrong | `tools/onerom_trace.py decode` |
 | Test ROM that diagnoses a broken Model B | Tested on made-up captures only | `rom/trace_test_rom.6502` |
 
@@ -263,6 +264,9 @@ tools/onerom_trace.py trigger 70 NAME --on write --first OSWORD --count 3  # the
   - &FE34 bit 3 (Y) puts HAZEL at &C000 to &DFFF.
   - &FE34 bit 2 (X) puts shadow RAM at &3000 to &7FFF. But an instruction at &C000 to &DFFF in the MOS, as the VDU drivers are, goes by bit 1 (E). If HAZEL is there, it goes by X too.
   - Bit 0 (D) only chooses which of the two the screen shows.
+- **Decode a recording twice, and keep the better.** A 1 MHz access takes a cycle more or less depending on which half of the 1 MHz clock it begins in, and a recording can start in either. With the wrong one `decode6502` loses its place soon after. Dropping the first cycle swaps them. In six recordings of a Master's interrupts, one of the two always had no faults.
+- **A debugger's view can be made from a recording** (`vscode/`). Show the state *before* an instruction, which is what the one before left. Work out the calls from how S moves, not from its value, which is seldom known. An `RTS` that rises above where the recording began says where an earlier call came from.
+- **`beebasm -list` leads back to the source.** It names each file and flags macro lines, but has no line numbers, so follow the source along with it. Then compare the opcode as well as the address, or another program's code gets your source.
 - `decode6502 -Y` numbers samples from 1, not 0.
 - **It has to find its place** when it starts part way through a program. A guess made then can be wrong, so it must forget what it learnt before it was certain.
 - **1 MHz accesses add cycles on a Master.** Use `--machine=master` and allow for them. In byte mode a `decode6502` from before [this fix](https://github.com/hoglet67/6502Decoder/pull/21), merged on 26 December 2026, reports false failures for a Master.
@@ -314,6 +318,7 @@ Take these, with their tests:
 | The MegaROM | `rom/megarom_reader.6502`, `rom/mega_wait.6502`, `rom/mega_put.6502`, `rom/hello_rom.6502`, `tools/read_megarom.py`, `tools/program_megarom.py`, `tools/change_megarom.py`, `tools/selftest_mega*.mjs`, `tools/selftest_change_megarom.py` |
 | Changing ROMs from the Master | `host_control_master/`. Works on a real Master |
 | Tracing | `plugin/`, and `decode6502` from 6502Decoder |
+| Debugging from VS Code | `vscode/`, `tools/onerom_trace.py`, `tools/bbc_names.py`, `tools/vdu_text.py` |
 | Building | `build.sh` |
 
 - **Licence:** GPL v3, as hoglet67's 6502Decoder. A new project that includes these files must be compatible with that.
@@ -330,12 +335,14 @@ Take these, with their tests:
 - Can several operating systems be stored and chosen from the Master, with a way back if one won't start?
 - Can a One ROM serve as sideways RAM that survives the power-on clear?
 - Live decoding for the Model B.
+- Waiting for several breakpoints at once, for the debugger.
 - Does `*REMOTE ON` behave on a real Master as it does in the emulator?
 
 ## 13. Changes
 
 | Date | What |
 | --- | --- |
+| 27 December 2026 | A debugger for VS Code, first stage |
 | 27 December 2026 | ROMs with and without remote control. Tracing proven with none of it in the ROM |
 | 26 December 2026 | Remote control is off until `*REMOTE ON`, and the user guide starts with tracing |
 | 26 December 2026 | [User guide](user-guide.md), with every example run on a Master. `*EXEC` from a ROM proven |

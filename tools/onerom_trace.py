@@ -96,9 +96,15 @@ def lock(port: str):
 	LOCKS[port] = f
 
 
+def unlock(port: str):
+	if port in LOCKS:
+		LOCKS.pop(port).close()
+
+
 class Link:
 	def __init__(self, port: str, timeout: float):
 		lock(port)
+		self.port = port
 		self.timeout = timeout
 		self.fd = os.open(port, os.O_RDWR | os.O_NOCTTY)
 		tty.setraw(self.fd)
@@ -107,6 +113,11 @@ class Link:
 		self.send(b"\n")
 		time.sleep(0.2)
 		termios.tcflush(self.fd, termios.TCIFLUSH)
+
+	def close(self):
+		"""Let other tools use the port."""
+		os.close(self.fd)
+		unlock(self.port)
 
 	def send(self, data: bytes):
 		while data:
@@ -142,6 +153,10 @@ class Link:
 		"""Send a command. Return its record or raise TraceError. Data blocks are added to blocks.
 		If extra is None it waits for ever for each reply."""
 		self.send(line.encode("ascii") + b"\n")
+		return self.reply(extra, on_ready, blocks)
+
+	def reply(self, extra: float = 0.0, on_ready=None, blocks=None):
+		"""Wait for the end of a command that has been sent."""
 		record = {}
 		while True:
 			kind, seq, payload = self.frame(None if extra is None else self.timeout + extra)
@@ -334,17 +349,39 @@ def add_names(line: str, names: Names) -> str:
 	return line.rstrip() + "  ; " + ", ".join(found) if found else line
 
 
+def decoded(samples: bytes, decoder: str) -> list:
+	"""What decode6502 says of a Master's bus: a line for each instruction, starting
+	with the number of its first cycle, from 1 in 8 hex digits, and lines about faults.
+
+	Using the slow 1 MHz hardware takes a cycle more or less depending on which half of
+	its clock that begins in, and nothing in a recording says which half it starts in. A
+	wrong guess makes the decoder lose its place, so try both, and keep the better one."""
+	def is_fault(line: str) -> bool:
+		return re.match(r"[0-9A-F]{8} : ", line) is None
+
+	best = None
+	for dropped in (0, 1):
+		# As 16-bit samples, because older versions of --byte get a Master's 1 MHz
+		# cycles wrong.
+		words = bytearray(2 * len(samples[dropped:]))
+		words[::2] = samples[dropped:]
+		command = [decoder, "--machine=master", "-a", "-h", "-i", "-r", "-s", "-Y", "--phi2=", "--rnw=", "--sync=", "--rdy=", "--rst="]
+		p = subprocess.run(command, input=bytes(words), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
+		lines = p.stdout.decode("ascii", "replace").splitlines()
+		faults = sum(map(is_fault, lines))
+		if best is None or faults < best[0]:
+			best = faults, dropped, lines
+		if not faults:
+			break
+	_, dropped, lines = best
+	return [line if is_fault(line) else "%08X%s" % (int(line[:8], 16) + dropped, line[8:]) for line in lines] if dropped else lines
+
+
 def listing(samples: bytes, place: int, show: int, decoder: str) -> list:
 	"""The instructions before the one at place, that one and a few after it, from decode6502."""
-	# As 16-bit samples, because older versions of --byte get a Master's 1 MHz
-	# cycles wrong.
-	words = bytearray(2 * len(samples))
-	words[::2] = samples
-	command = [decoder, "--machine=master", "-a", "-h", "-i", "-r", "-s", "-Y", "--phi2=", "--rnw=", "--sync=", "--rdy=", "--rst="]
-	p = subprocess.run(command, input=bytes(words), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
 	before = collections.deque(maxlen=show)
 	lines = []
-	for line in p.stdout.decode("ascii", "replace").splitlines():
+	for line in decoded(samples, decoder):
 		number = line.split(" : ")[0]
 		if len(number) != 8:
 			continue

@@ -1,0 +1,114 @@
+{
+	"name": "onerom-debug",
+	"displayName": "One ROM debugger for the BBC Master",
+	"description": "Debug a program on a real BBC Master, forwards and backwards, through a One ROM with the trace plugin",
+	"version": "0.1.0",
+	"publisher": "fordp2002",
+	"license": "GPL-3.0",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/fordp2002/acorn-one-rom.git"
+	},
+	"engines": {
+		"vscode": "^1.80.0"
+	},
+	"categories": [
+		"Debuggers"
+	],
+	"contributes": {
+		"breakpoints": [
+			{ "language": "beebasm" },
+			{ "language": "baron" }
+		],
+		"debuggers": [
+			{
+				"type": "onerom",
+				"label": "BBC Master through a One ROM",
+				"program": "./adapter/onerom_debug.py",
+				"runtime": "python3",
+				"languages": [
+					"beebasm",
+					"baron"
+				],
+				"configurationAttributes": {
+					"attach": {
+						"properties": {
+							"listing": {
+								"type": "string",
+								"description": "What \"beebasm -list FILE\" wrote for your program. Without it there is no source, only disassembly"
+							},
+							"assembledIn": {
+								"type": "string",
+								"description": "The folder BeebASM was run in, if that is neither the workspace nor the listing's folder"
+							},
+							"bank": {
+								"type": "string",
+								"description": "The sideways bank, 0 to F, that your own code from &8000 to &BFFF is in"
+							},
+							"labels": {
+								"type": "string",
+								"description": "More names for addresses: a file of lines like name = &1234"
+							},
+							"cyclesAfter": {
+								"type": "integer",
+								"default": 40000,
+								"description": "How much to record after a breakpoint, to step forwards in. 2,000 are one millisecond"
+							},
+							"recording": {
+								"type": "string",
+								"description": "Look at a recording made by onerom_trace.py, instead of a Master"
+							},
+							"decoder": {
+								"type": "string",
+								"description": "The decode6502 program from 6502Decoder, if it isn't in a checkout beside the workspace"
+							},
+							"port": {
+								"type": "string",
+								"description": "The One ROM's serial port, if it can't be found by itself"
+							},
+							"workspace": {
+								"type": "string",
+								"default": "${workspaceFolder}",
+								"description": "Where the other files are"
+							}
+						}
+					}
+				},
+				"initialConfigurations": [
+					{
+						"type": "onerom",
+						"request": "attach",
+						"name": "BBC Master (One ROM)",
+						"listing": "program.lst",
+						"workspace": "${workspaceFolder}"
+					}
+				],
+				"configurationSnippets": [
+					{
+						"label": "One ROM: a program on a BBC Master",
+						"description": "Debug a program on a real Master through a One ROM",
+						"body": {
+							"type": "onerom",
+							"request": "attach",
+							"name": "BBC Master (One ROM)",
+							"listing": "${1:program.lst}",
+							"workspace": "^\"\\${workspaceFolder}\""
+						}
+					},
+					{
+						"label": "One ROM: a saved recording",
+						"description": "Look at a recording made by onerom_trace.py",
+						"body": {
+							"type": "onerom",
+							"request": "attach",
+							"name": "One ROM recording",
+							"recording": "${1:NAME.bin}",
+							"listing": "${2:program.lst}",
+							"workspace": "^\"\\${workspaceFolder}\""
+						}
+					}
+				]
+			}
+		]
+	}
+}

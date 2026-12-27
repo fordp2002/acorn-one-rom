@@ -8,3 +8,6 @@ captures/
 build/
 __pycache__/
 .env
+# What the example assembles to
+examples/CLEAR
+*.lst

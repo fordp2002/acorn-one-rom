@@ -1,0 +1,13 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "assemble",
+			"type": "process",
+			"command": "beebasm",
+			"args": ["-i", "clear.6502", "-list", "clear.lst"],
+			"problemMatcher": [],
+			"presentation": { "reveal": "silent" }
+		}
+	]
+}
