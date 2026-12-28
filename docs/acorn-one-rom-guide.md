@@ -62,9 +62,9 @@ The full arrangement uses **two One ROMs in one Master, both on USB**. A One ROM
 
 **USB.**
 
-- A One ROM can stay on USB while it is in a powered machine; it is designed for that. Unplug its USB before switching the machine off: see "When a One ROM took a USB hub down" in section 10.
+- A One ROM can stay on USB while it is in a powered machine; it is designed for that. Unplug its USB before switching the machine off: see "When a USB hub went down" in section 10.
 - With two connected, always give the `onerom` tool `--serial`. Work out which is which each time, and don't store the numbers. Our tools take the one with the trace plugin's serial port as the trace One ROM.
-- Plugging in the second lead once made a hub report over-current and drop everything for a few seconds. A port on the PC itself is a better choice.
+- Plugging in the second lead once made a hub report over-current and drop everything for a few seconds. That may have been the faulty cable of section 10 too. A port on the PC itself is a better choice.
 
 ## 3. The MegaROM
 
@@ -253,7 +253,8 @@ tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDR
 - **&FEC0 to &FEDF isn't slow on a Master.** Nothing is there, but OS 1.20 reads &FEC0 at each vertical sync, as a Model B has its analogue converter there. Measured on a real Master at &FEC0: neither reads nor stores take extra cycles. The rest is assumed to be the same. The plugin has it from 0.10.4: with it, a real Master at OS 1.20's prompt was followed without a mistake.
 - **OS 1.20 doesn't tell ROMs about a plain Break** by service calls 1 and 2. Call 3 (boot) comes, unless a ROM with a higher number claims it, and then that ROM usually issues 15 (vectors changed). Its own EVNTV is &FFA6, which has the same high byte as an extended vector.
 - **A Master with no second processor reads &FF at &FEE0,** recorded on a real one. OS 1.20 writes &81 there and takes bit 0 set to mean that there is one. That does no harm until a ROM with second processor code is in, such as DFS 2.26: then the machine goes round `BIT &FEE0`, `LDA &FEE1`, printing &FF. MOS 3.x also writes &01 and checks that the bit clears. `manager/os120.bas` puts the same test in the DFS, where the ROM is asked to take the second processor on (service call &FF), so that OS 1.20 isn't changed. jsbeeb reads &FE there, so it didn't show this: `selftest_os120.mjs` makes it read &FF.
-- **Jumping to the reset address doesn't reset a second processor,** as Break does, and the MOS then waits for ever for its first message. Write &E0 and then &60 to &FEE0 first (hold its reset and clear the Tube, then let go), with ACCCON bit 4 set for one inside a Master and clear for one outside. `os_switch` and the changed DFS do. Remote control's `break` and `power-on` don't yet: in an emulator they hang MOS 3.20 and 3.50 with a second processor in use.
+- **Jumping to the reset address doesn't reset a second processor,** as Break does, and the MOS then waits for ever for its first message. Write &E0 and then &60 to &FEE0 first (hold its reset and clear the Tube, then let go), with ACCCON bit 4 set for one inside a Master and clear for one outside. `os_switch`, the changed DFS and remote control's `break`, `power-on` and parking do. A remote control ROM made before 28 December 2026 doesn't: in an emulator its resets hung MOS 3.20 and 3.50 with a second processor in use.
+- **In jsbeeb, `readbyte` sees what the instruction at PC would:** with ACCCON's X bit set, that is main memory, not shadow memory, whenever the MOS is stopped in &C000 to &DFFF. A test that reads shadow memory should read `ramRomOs` instead.
 - **DFS 2.26 and the Master's DFS 2.45 drive the disc in the same way,** with other addresses and drive select bits (Model B: side 4, density 8, no reset &20. Master: side &10, density &20, no reset 4). One more thing stopped 2.26 on a real Master: at reset it reads the drive select, and switches itself off (&80 in &DF0 + its ROM number) if no drive bit is set. A real Master read &20 there. 2.45 has the same code but never calls it. `manager/os120.bas` changes these things, in memory.
 - **On a Model B &FE34 is the ROM select too,** so code for both must not write to ACCCON there.
 - **In BASIC, `IF a THEN IF b THEN x ELSE y` does y whenever a is false.**
@@ -359,9 +360,11 @@ Each of these was learnt by getting it wrong, or from the machine's owner.
 11. **Don't run two `onerom` commands at once,** even for different One ROMs. Either can fail with "could not be read" while the other starts.
 12. **Before `program_megarom.py`, undo any change made with `poke live`.** The MegaROM that comes back must be the same as the one that went, or the Master waits for ever. The rehearsal refuses if the live one differs from the image. Clear the bank's entry in the table at &2A1 first if its ROM is unplugged.
 
-### When a One ROM took a USB hub down
+### When a USB hub went down
 
 27 December 2026. The cause isn't proven.
+
+**The likely cause was a faulty USB cable.** On 28 December 2026 the Master's owner found that the cable alone, with nothing on its other end, took the hub down. The rest is what was seen the day before, when the trace One ROM was suspected.
 
 **What happened.** The Master was switched off, to change what was on its 1 MHz bus and connect another card there. The trace One ROM, a Fire 28 A with its PHI2 lead, and the MegaROM's stayed in it, both on USB from one hub, which stayed on. Later every light on the hub was out, and a MIDI interface on it had stopped with notes held.
 
@@ -370,14 +373,14 @@ Each of these was learnt by getting it wrong, or from the machine's owner.
 - Out of the Master and straight into the PC, the One ROM ran for about 5 seconds, went off for about 3, and came back by itself, over and over. The log has it starting properly four times, for 1 to 11 seconds each.
 - After some minutes unplugged, it stayed on: 19 minutes without a break when last looked at. Its firmware, plugin and ROM were undamaged, so it was not wiped.
 
-**Afterwards.** It went back in the Master, on the same hub, with the PHI2 lead. The MOS didn't list its ROM until a Ctrl-Break. Then remote control, memory and tracing all worked, with no more trouble on USB when last looked at. The Master's owner judges that it was almost certainly thermal. What made it hot isn't known.
+**Afterwards.** It went back in the Master, on the same hub, with the PHI2 lead. The MOS didn't list its ROM until a Ctrl-Break. Then remote control, memory and tracing all worked, with no more trouble on USB when last looked at. At the time it was put down to heat.
 
-**What that suggests.** Going off and on by itself, then recovering after a rest, looks like something overheating or a protection cutting in, not software. One possibility is that a One ROM powered from USB in a machine that is off drives its outputs into chips with no power, or has its inputs pulled where they shouldn't be. One ROM's diodes keep the two 5 V supplies apart, but not the signal pins. Not ruled out: the PHI2 grabber on the wrong pin, the USB lead, the hub, the work on the 1 MHz bus, or a One ROM that is now damaged.
+**What that suggests.** A cable with a fault that comes and goes would explain all of this, and nothing now points to the One ROM or to the Master being off. One doubt stays, never seen to do harm: a One ROM powered from USB in a machine that is off may drive its outputs into chips with no power. One ROM's diodes keep the two 5 V supplies apart, but not the signal pins. So unplugging USB first is still sensible, as a precaution.
 
-**Until the cause is known:**
+**To be safe, and if it happens again:**
 
 - Unplug every One ROM's USB lead before switching the machine off, and plug it in again after switching on.
-- If a hub reports too much current (`journalctl -k | grep over-current`) or its lights go out, unplug the One ROM and feel whether it is hot. Let it cool, then try it by itself.
+- If a hub reports too much current (`journalctl -k | grep over-current`) or its lights go out, first try the cable by itself, with nothing on the other end, and then another cable. If it isn't the cable, feel whether the One ROM is hot, let it cool, and try it by itself.
 - Put it back in steps: alone on USB; in the machine without PHI2 or USB; with USB; with PHI2; on the hub last.
 - Don't wipe it first. Compare what it serves with the image: `onerom inspect peek live`.
 
@@ -420,7 +423,7 @@ Take these, with their tests:
 | 28 December 2026 | A real Master ran OS 1.20 and BASIC 2, with remote control, and came back with `*MASTER` |
 | 28 December 2026 | DFS 2.26 under OS 1.20 read and wrote discs on a real Master |
 | 28 December 2026 | `mega_put` refuses the bank that the MOS keeps its own code in. Emulated only |
-| 27 December 2026 | A One ROM took a USB hub down: unplug USB before switching the machine off (section 10) |
+| 27 December 2026 | A USB hub went down. The next day a faulty cable was found to be the likely cause (section 10) |
 | 27 December 2026 | Memory and files up to 6 times faster, straight over USB. Remote control, triggers, both resets, the debugger with its own source, and files up to 12 KB on a disc tried on a real Master |
 | 27 December 2026 | Plugin 0.10.1 keeps its place while the Master uses a disc |
 | 28 December 2026 | [Reference guide](reference/README.md) started, in chapters. The details of each command moved there from the README and the plugin's page. `onerom_remote.py program` and `program_megarom.py` no longer say that every board is a Fire 28 A, which would have made `onerom` refuse images for C and D. They compare the image's board with the One ROM's first. Tested with a made-up Master; not yet used to program a real C or D |

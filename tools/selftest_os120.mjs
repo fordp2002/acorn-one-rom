@@ -235,6 +235,21 @@ async function secondProcessor(mos, where) {
 	m.reset(true);
 	await m.runFor(8_000_000);
 	t.check(`${name}: the Master uses it`, banner.test(t.screen()));
+	for (const [reset, byte] of [["Break", 0xfe], ["a power-on reset", 0xff]]) {
+		await t.remote(String.fromCharCode(byte), 5);
+		const after = await t.remote("PRINT 6*7\r");
+		t.check(`${name}: the Master still uses it after ${reset} over USB`, banner.test(t.screen()) && after.includes("42"), after);
+	}
+	// Parked while the PC programs the One ROM: the ROM goes, and comes back
+	const at = cpu.romOffset + TRACE * BANK;
+	await t.remote("\xfd", 1);
+	const parked = cpu.ramRomOs.slice(at, at + BANK);
+	cpu.ramRomOs.fill(0xff, at, at + BANK);
+	await m.runFor(2_000_000);
+	cpu.ramRomOs.set(parked, at);
+	await m.runFor(12_000_000);
+	const unparked = await t.remote("PRINT 6*7\r");
+	t.check(`${name}: and after the One ROM is programmed`, banner.test(t.screen()) && unparked.includes("42"), unparked);
 	const refused = await t.remote('CHAIN "GO120"\r', 4);
 	t.check(`${name}: GO120 won't run in it`, refused.includes("NOTUBE") && refused.trimEnd().endsWith(">"), refused);
 	await t.remote("*CONFIGURE NOTUBE\r");

@@ -108,7 +108,7 @@ tools/onerom_remote.py type Y                      # then wait 35 seconds, and l
 tools/onerom_remote.py type '*MASTER'              # back to the Master's OS. Leave it like that
 ```
 
-With a second processor in use, `*CONFIGURE NOTUBE` and Ctrl-Break come before `GO120`. Don't use `break` or `power-on` on the Master's own MOS with one in use: in an emulator they hang it. The Break key doesn't.
+With a second processor in use, `*CONFIGURE NOTUBE` and Ctrl-Break come before `GO120`. `break` and `power-on` reset it too, but only with a remote control ROM made since 28 December 2026: an older one hangs the Master's own MOS. Second processors are tested in an emulator only.
 
 **True of OS 1.20, so expect it on a Model B too:**
 

@@ -60,6 +60,7 @@ REMOTE_ON	= &80			\ polls wanted. The MOS's own polls may be going on for other 
 SYSTEM_VIA_IER	= &FE4E
 ACCCON		= &FE34
 SHADOW		= &04				\ in ACCCON: &3000-&7FFF is the shadow memory
+TUBE_CONTROL	= &FEE0
 RESET_VECTOR	= &FFFC
 KEYV		= &0228
 KEYV_EXTENDED	= &FF3C			\ where KEYV points when a ROM has it
@@ -267,6 +268,7 @@ IF REMOTE
 	STA SYSTEM_VIA_IER
 
 .jump_reset
+	JSR reset_tube
 	JMP (RESET_VECTOR)
 
 .name
@@ -304,9 +306,19 @@ SKIPTO &8100
 .page_to					\ and the high byte of where it goes
 	EQUB 0
 
+\ Break resets a second processor, but a jump to the MOS's reset doesn't, and then the MOS
+\ waits for ever for its first message. ACCCON still chooses the one in use, inside or outside
+.reset_tube
+	LDA #&E0				\ hold its reset, and clear the Tube
+	STA TUBE_CONTROL
+	LDA #&60				\ let go
+	STA TUBE_CONTROL
+	RTS
+
 \ Nothing comes back from this, so it can have the whole stack.
 .park
 	SEI
+	JSR reset_tube			\ now, as this ROM may not be the same one afterwards
 	LDX #&FF
 	TXS
 	LDX #park_end - park_code - 1

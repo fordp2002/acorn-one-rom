@@ -398,6 +398,8 @@ async function test(name) {
 			}
 		}
 		// Write, to both kinds of memory and across a page, and only once.
+		// Not with m.readbyte: what that sees depends on where the MOS's code is just then
+		const there = (at, shadow) => cpu.ramRomOs[(shadow ? 0x8000 : 0) + at];
 		for (const [shadow, at, count] of kinds([[0, 0x2ff0, 255], [4, 0x5ff0, 100], [0, 0x5ff0, 1]])) {
 			const pointer = word(0xf6);
 			cpu.writeAcccon(acccon | shadow);
@@ -411,16 +413,16 @@ async function test(name) {
 			await m.runFor(100_000 * wait);
 			cpu.writeAcccon(acccon | shadow);
 			for (let i = 0; i < count; i++) {
-				if (m.readbyte(at + i) !== ((i * 13 + at + shadow) & 255)) {
+				if (there(at + i, shadow) !== ((i * 13 + at + shadow) & 255)) {
 					throw new Error(`write at ${(at + i).toString(16)}, shadow ${shadow}`);
 				}
 			}
-			if (m.readbyte(at + count) !== 0x77) {
+			if (there(at + count, shadow) !== 0x77) {
 				throw new Error("write: it went on too far");
 			}
 			m.writebyte(at, 0x99);
 			await m.runFor(100_000 * wait);
-			if (m.readbyte(at) !== 0x99) {
+			if (there(at, shadow) !== 0x99) {
 				throw new Error("write: done more than once");
 			}
 			cpu.writeAcccon(acccon);
