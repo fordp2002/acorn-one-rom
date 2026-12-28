@@ -84,7 +84,7 @@ The protocol sets aside groups &80 to &FE for a device's own commands.
 | Add to the directory | Writes part of an entry, with no erase |
 | Write the directory afresh | The second copy, then the first |
 
-The first three change nothing in flash. They are built: [how to use them](reference/library.md#commands). So are the two that save, `SAVE_BANK` and `WRITE_ENTRY`, but only the emulator has run them.
+The first three change nothing in flash. They are built: [how to use them](reference/library.md#commands). So are the two that save, `SAVE_BANK` and `WRITE_ENTRY`, which have saved a ROM in a real One ROM.
 
 ## How the Master would use it
 
