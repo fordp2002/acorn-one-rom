@@ -107,6 +107,8 @@ onerom firmware build --board BOARD --plugin usb --plugin host-control \
 
 The versions used are firmware 0.8.2, USB plugin 0.3.5 and Host Control 0.1.8. That Host Control needs firmware 0.8.2. USB plugins before 0.3.5 have a fault that can hang USB.
 
+**Room for more:** seven MegaROMs fit in a Fire 28's 2 MB of flash, as One ROM's format takes 256 KB for each. That is the table it serves from RAM, stored ready made. Plain ROMs would take half, with our own code to load them: see [the study](flash-library-study.md).
+
 **Program it with the Master on.** This is proven, and needs no reset or power cycle:
 
 ```
