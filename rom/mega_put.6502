@@ -14,10 +14,12 @@
 \   https://github.com/piersfinlayson/rom-bus-control-protocol
 \
 \   the 16 KB ROM image at &3000
-\   ?&70 = bank, 10 to 14. 9 and 15 hold parts of the MOS on some versions
+\   ?&70 = bank, 10 to 14, and not one that the MOS keeps code of its own in
 \        + 128 to rehearse: do everything but the switch
 \        0 to only ask the One ROM what it is serving. This needs no image
 \   CALL &2000
+\ build.sh also makes mega_put_high.bin for the MegaROM manager, which is CALL &3AC0
+\ with the image at &4000.
 \
 \ It loads the MegaROM from flash into a RAM slot that isn't in use, writes the
 \ ROM there, checks it and the copy of the MOS, and only then switches to it.
@@ -42,65 +44,11 @@ CPU 1						\ 65C12
 
 bank		= &70
 result		= &71
-frame		= &72				\ group, command and up to 9 arguments
-arg			= &74
-length		= &7D
-token		= &7E
-timeout		= &7F
-source		= &80				\ and &81
-offset		= &82				\ and &83, &84: place in the RAM slot
-flash_slot	= &85
-spare		= &86
-old_bank	= &87
-old_acccon	= &88
-complete	= &89
-status_ok	= &8A
-text		= &8B				\ and &8C
 stack		= &8D
-target		= &8E				\ bank without the 128
-talk		= &8F				\ the ROM used to talk to the One ROM
 
-ROMSEL_COPY	= &F4
-ROMSEL		= &FE30
-ACCCON		= &FE34
-ROM_TYPES	= &02A1				\ the MOS's copy of each ROM's type, 0 if it isn't used
-HAZEL		= &08				\ in ACCCON: RAM hides the MOS at &C000-&DFFF
-OSWRCH		= &FFEE
-OSNEWL		= &FFE7
+INCLUDE "rbcp_defs.6502"
 
-IMAGE		= &3000
-MOS			= &C000
-TYPE_231024	= &0E
-
-\ In the ROM used to talk
-COMMANDS	= &8000				\ reading &80xx sends byte xx
-REPLY_SIZE	= 8 + 256
-REPLY		= &C000 - REPLY_SIZE	\ 8 bytes, then the data
-UNUSED		= REPLY - 32
-REPLY_TOKEN	= REPLY + 2
-PROGRESS	= REPLY + 4
-RESPONSE	= REPLY + 5
-DATA		= REPLY + 8
-
-\ Group and command
-ENTER_CMD_RESP			= &0100
-EXIT_CMD_RESP_SILENT	= &0300
-SWITCH_AND_EXIT			= &0400
-GET_RAM_SLOT_INFO_ALL	= &0301
-SLOT_PEEK				= &0701
-GET_BOOT_SLOT_INFO		= &0801
-SLOT_POKE				= &0002
-LOAD_SLOT				= &0202
-RBCP_RESET				= &AAAA
-
-MACRO COMMAND code
-	LDA #LO(code)
-	STA frame
-	LDA #HI(code)
-	STA frame + 1
-ENDMACRO
-
-ORG &2000
+ORG CODE_AT
 
 .start
 	LDA bank
@@ -135,6 +83,7 @@ ORG &2000
 	STA ACCCON
 	TSX
 	STX stack
+	JSR check_shared
 	JSR choose_rom
 	JSR put
 	LDX target
@@ -183,109 +132,13 @@ ORG &2000
 	PLX
 	JMP finish
 
-\ Select a ROM to talk through.
-.choose_rom
-	LDA #11
-	STA talk
-
-.try_rom
-	LDA talk
-	STA ROMSEL_COPY
-	STA ROMSEL
-	LDX #0
-	LDA UNUSED
-
-.is_unused
-	CMP UNUSED, X
-	BNE used
-	INX
-	CPX #REPLY - UNUSED
-	BNE is_unused
-	RTS
-
-.used
-	DEC talk
-	LDA talk
-	CMP #9
-	BCS try_rom
-	LDX #12						\ "no room for replies"
-	JMP finish
-
 .put
-	JSR reset_device
-	JSR enter
-
-	COMMAND GET_RAM_SLOT_INFO_ALL
-	LDA #2
-	JSR issue
-	LDX #6						\ "it isn't serving a MegaROM"
-	LDA DATA + 2
-	CMP #TYPE_231024
-	BNE fail
-	LDX #7						\ "it has no spare RAM slot"
-	LDY #0						\ the first slot that isn't active
-	CPY DATA + 1
-	BNE found_spare
-	INY
-
-.found_spare
-	CPY DATA
-	BCS fail
-	STY spare
+	JSR find_spare
 	LDX #10						\ "it answers"
 	LDA target
-	BEQ fail
-
-	COMMAND GET_BOOT_SLOT_INFO
-	LDA #2
-	JSR issue
-	LDA DATA
-	STA flash_slot
-
-	COMMAND LOAD_SLOT
-	LDA spare
-	STA arg
-	LDA flash_slot
-	STA arg + 1
-	LDA #4
-	JSR issue
-
-	JSR to_bank
-	COMMAND SLOT_POKE
-
-.poke_byte
-	LDA (source)
-	STA arg
-	LDA offset
-	STA arg + 1
-	LDA offset + 1
-	STA arg + 2
-	LDA offset + 2
-	STA arg + 3
-	LDA spare
-	STA arg + 4
-	LDA #7
-	JSR issue
-	INC offset
-	INC source
-	BNE poke_byte
-	INC offset + 1
-	INC source + 1
-	LDA source + 1
-	CMP #HI(IMAGE + &4000)
-	BNE poke_byte
-
-	JSR to_bank
-
-.check_page
-	JSR peek_page
-	LDX #8						\ "it reads back wrong"
-	JSR compare_page
-	INC offset + 1
-	INC source + 1
-	LDA source + 1
-	CMP #HI(IMAGE + &4000)
-	BNE check_page
+	BEQ to_fail
+	JSR load_spare
+	JSR write_image
 
 	\ The MOS is at the start of the slot. This is about to run from it.
 	STZ offset
@@ -314,238 +167,59 @@ ORG &2000
 .all_right
 	LDX #11						\ "rehearsed"
 	BIT bank
-	BPL switch
+	BMI to_fail
+	JMP switch
+
+.to_fail
 	JMP fail
 
-.switch
-	COMMAND SWITCH_AND_EXIT
-	LDA spare
-	STA arg
-	LDA #3
-	JSR send
-	JMP pause
-
-\ source = the image, offset = the bank's place in the MegaROM
-.to_bank
-	STZ source
-	LDA #HI(IMAGE)
-	STA source + 1
-	STZ offset
-	STZ offset + 2
-	SEC
+\ The MOS keeps code of its own in one of these banks: 14 in 3.20, and 9 in 3.50. It
+\ selects it by LDX #&80 + bank, JSR, so look for that in the MOS.
+.check_shared
 	LDA target
-	SBC #8						\ the MOS comes first, then ROM 9
-	LSR A						\ times &4000
-	ROR offset + 1				\ only the top two bits are kept
-	LSR A
-	ROR offset + 1
-	STA offset + 2
-	LDA offset + 1
-	AND #&C0
-	STA offset + 1
-	RTS
-
-.peek_page
-	COMMAND SLOT_PEEK
-	STZ arg						\ 256 bytes
-	LDA offset
-	STA arg + 1
-	LDA offset + 1
-	STA arg + 2
-	LDA offset + 2
-	STA arg + 3
-	LDA spare
-	STA arg + 4
-	LDA #7
-	JMP issue
-
-\ X = the message if it is different
-.compare_page
-	LDY #0
-
-.compare_byte
-	LDA (source), Y
-	CMP DATA, Y
-	BNE different
-	INY
-	BNE compare_byte
-	RTS
-
-.different
-	JMP fail
-
-\ The sequence in the specification: finish any command it is in the middle of,
-\ then reset it, whichever mode it is in.
-.reset_device
-	COMMAND RBCP_RESET
-	LDX #5
-
-.flush
-	PHX
-	LDA #2
-	JSR send
-	PLX
-	DEX
-	BNE flush
-	JSR pause
-	LDA #2
-	JSR send
-	JSR pause
-	JSR knock
-	LDA #2
-	JSR send
-
-\ About 10 ms
-.pause
-	LDX #16
-	LDY #0
-
-.pausing
-	DEY
-	BNE pausing
-	DEX
-	BNE pausing
-	RTS
-
-.knock
-	LDY #0
-
-.knocking
-	LDX knock_text, Y
-	LDA COMMANDS, X
-	INY
-	CPY #6
-	BNE knocking
-	RTS
-
-.enter
-	\ Its values for "complete" and "OK" must not be there already.
-	LDA PROGRESS
-	JSR another_value
-	STA complete
-	LDA RESPONSE
-	JSR another_value
-	STA status_ok
-	COMMAND ENTER_CMD_RESP
-	SEC
-	LDA talk
-	SBC #8
-	PHA
-	LSR A
-	LSR A
-	STA arg + 1					\ the page COMMANDS is, in the MegaROM
-	STA arg + 4					\ and where REPLY is
-	PLA
-	ASL A
-	ASL A
-	ASL A
-	ASL A
-	ASL A
-	ASL A
-	STA arg
-	ORA #HI(REPLY - &8000)
-	STA arg + 3
-	LDA #LO(REPLY)
-	STA arg + 2
-	LDA #LO(REPLY_SIZE)
-	STA arg + 5
-	LDA #HI(REPLY_SIZE)
-	STA arg + 6
-	LDA complete
-	STA arg + 7
-	LDA status_ok
-	STA arg + 8
-	LDA REPLY_TOKEN
+	ORA #&80
 	STA token
-	JSR knock
-	LDA #11
-	JSR send
-	BRA wait
+	STZ source
+	LDA #HI(MOS)
+	STA source + 1
 
-.another_value
-	INC A
-	CMP #&AA
-	BNE another_done
-	INC A
-
-.another_done
-	RTS
-
-\ Send a command, A bytes long, and wait for it to be done.
-.issue
-	LDX REPLY_TOKEN
-	STX token
-	JSR send
-
-.wait
-	LDX #0
-	LDY #0
-
-.wait_token						\ over half a second
-	LDA REPLY_TOKEN
+.look_for_select
+	LDA (source)
+	CMP #&A2					\ LDX #
+	BNE not_select
+	LDY #1
+	LDA (source), Y
 	CMP token
-	BNE received
-	INX
-	BNE wait_token
+	BNE not_select
 	INY
-	BNE wait_token
-	LDX #3						\ "no answer"
-	JMP fail
+	LDA (source), Y
+	CMP #&20					\ JSR
+	BNE not_select
+	LDX #13						\ "the MOS uses that bank"
+	JMP finish
 
-.received
-	LDA #16
-	STA timeout
-
-.wait_progress					\ over 8 seconds
-	LDA PROGRESS
-	CMP complete
-	BEQ done
-	INX
-	BNE wait_progress
-	INY
-	BNE wait_progress
-	DEC timeout
-	BNE wait_progress
-	LDX #4						\ "it didn't finish"
-	JMP fail
-
-.done
-	LDA RESPONSE
-	CMP status_ok
-	BEQ accepted
-	LDX #5						\ "it refused"
-	JMP fail
-
-.accepted
+.not_select
+	INC source
+	BNE look_for_select
+	INC source + 1
+	LDA source + 1
+	CMP #&FC					\ the I/O
+	BNE look_for_select
 	RTS
 
-\ Send A bytes. No other byte may be read from the MegaROM on the way.
-.send
-	STA length
-	LDY #0
-
-.sending
-	LDX frame, Y
-	LDA COMMANDS, X
-	INY
-	CPY length
-	BNE sending
-	RTS
-
-.knock_text
-	EQUS "!RBCP!"
+INCLUDE "rbcp.6502"
 
 .messages_low
-	EQUB LO(m0), LO(m1), LO(m2), LO(m3), LO(m4), LO(m5), LO(m6), LO(m7), LO(m8), LO(m9), LO(m10), LO(m11), LO(m12)
+	EQUB LO(m0), LO(m1), LO(m2), LO(m3), LO(m4), LO(m5), LO(m6), LO(m7), LO(m8), LO(m9), LO(m10), LO(m11), LO(m12), LO(m13)
 
 .messages_high
-	EQUB HI(m0), HI(m1), HI(m2), HI(m3), HI(m4), HI(m5), HI(m6), HI(m7), HI(m8), HI(m9), HI(m10), HI(m11), HI(m12)
+	EQUB HI(m0), HI(m1), HI(m2), HI(m3), HI(m4), HI(m5), HI(m6), HI(m7), HI(m8), HI(m9), HI(m10), HI(m11), HI(m12), HI(m13)
 
 .m0
 	EQUS "The ROM is in", 0
 
 .m1
-	EQUS "Nothing done: no ROM at &3000", 0
+	EQUS "Nothing done: that isn't a ROM", 0
 
 .m2
 	EQUS "Nothing done: the bank must be 10 to 14", 0
@@ -580,8 +254,15 @@ ORG &2000
 .m12
 	EQUS "Nothing done: no room for replies", 0
 
+.m13
+	EQUS "Nothing done: the MOS uses that bank", 0
+
 .end
 
 ASSERT end <= IMAGE
 
-SAVE "mega_put.bin", start, end
+IF CODE_AT = &2000
+	SAVE "mega_put.bin", start, end
+ELSE
+	SAVE "mega_put_high.bin", start, end
+ENDIF

@@ -55,6 +55,7 @@ RESULTS = {
 	8: "the ROM read back wrong from the spare slot",
 	9: "the copy of the MOS in the spare slot is wrong",
 	12: "ROMs 9 to 11 have no unused space for the replies",
+	13: "the MOS keeps code of its own in that bank",
 }
 
 
@@ -152,11 +153,16 @@ def change(image, bank: int, rehearse: bool):
 	if rehearse:
 		print("Rehearsed, and all is well. The Master is still using the ROMs it had")
 		return
-	others = compare(before, live_megarom(serial), image, bank)
+	after = live_megarom(serial)
+	others = compare(before, after, image, bank)
 	if onerom_remote.read_memory(link, ROM_TYPES + bank, 1)[0] != image[6]:
 		raise RemoteError("the ROM is in bank %d, but the MOS isn't using it" % bank)
 	print("The ROM is in bank %d and ready to use" % bank)
 	for other in others:
+		# The MOS still has the type of the ROM that was there, and would call the wrong entry.
+		stored = after[(other - 8) * BANK_SIZE + 6]
+		if onerom_remote.read_memory(link, ROM_TYPES + other, 1)[0] not in (0, stored):
+			onerom_remote.write_memory(link, ROM_TYPES + other, bytes([stored]))
 		print("Bank %d has gone back to the ROM stored in the One ROM" % other)
 
 

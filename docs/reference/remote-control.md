@@ -6,7 +6,7 @@
 
 Type on a Master from the PC, see what it is doing, and reset it. Its commands for memory are in [Memory](memory.md), and those that change the ROM in [ROMs in the One ROM](roms.md).
 
-**It needs** a ROM made with `rfs_rom.py --remote`, and a Master: OS 1.20 on a Model B doesn't poll ROMs in the way that this uses. `state` and `rescue` work with any ROM, but need the trace plugin and PHI2.
+**It needs** a ROM made with `rfs_rom.py --remote`, and a Master, whose MOS polls ROMs 100 times a second. With OS 1.20 it uses the vertical sync event instead, so it is half as fast, and stops if a program takes that event, until the next Break. That is tried on a Master running OS 1.20. On a Model B it is emulated only, and `run` can't work there. `state` and `rescue` work with any ROM, but need the trace plugin and PHI2.
 
 **Contents:** [On and off](#on-and-off) · [Commands](#commands) · [State](#state) · [Typing](#typing) · [Keys](#keys) · [Resets](#resets) · [How it works](#how-it-works) · [Limits](#limits)
 

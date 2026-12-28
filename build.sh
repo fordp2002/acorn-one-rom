@@ -11,8 +11,12 @@ echo "Built rom/rfs_header.bin ($(wc -c < rfs_header.bin) bytes)"
 echo "Built rom/rfs_remote.bin ($(wc -c < rfs_remote.bin) bytes)"
 "${BEEBASM:-beebasm}" -i megarom_reader.6502
 echo "Built rom/megarom_reader.bin ($(wc -c < megarom_reader.bin) bytes)"
-"${BEEBASM:-beebasm}" -i mega_put.6502
-echo "Built rom/mega_put.bin ($(wc -c < mega_put.bin) bytes)"
+"${BEEBASM:-beebasm}" -i mega_put.6502 -D CODE_AT=8192 -D IMAGE=12288
+"${BEEBASM:-beebasm}" -i mega_put.6502 -D CODE_AT=15040 -D IMAGE=16384
+echo "Built rom/mega_put.bin and rom/mega_put_high.bin ($(wc -c < mega_put.bin) bytes)"
+"${BEEBASM:-beebasm}" -i os_switch.6502 -D CODE_AT=8192 -D IMAGE=12288
+"${BEEBASM:-beebasm}" -i os120_back.6502
+echo "Built rom/os_switch.bin ($(wc -c < os_switch.bin) bytes) and rom/os120_back.bin"
 "${BEEBASM:-beebasm}" -i mega_wait.6502
 echo "Built rom/mega_wait.bin ($(wc -c < mega_wait.bin) bytes)"
 for base in 4096 8192
@@ -26,5 +30,10 @@ python3 ../tools/make_rfs_demo.py rfs_demo.rom
 python3 ../tools/make_rfs_demo.py --remote rfs_demo_remote.rom
 cd ../manager
 mkdir -p build
-"${BEEBASM:-beebasm}" -i disc.6502 -do build/megaman.ssd -title MEGAROM
-echo "Built manager/build/megaman.ssd"
+# As written, it is too big to leave memory for a ROM
+python3 ../tools/crunch_basic.py megaman.bas build/megaman.bas
+# The ROM is made from the files on the first disc, and goes on the second with them
+"${BEEBASM:-beebasm}" -i disc.6502 -D RFS=0 -do build/files.ssd
+python3 ../tools/make_manager_rom.py build/files.ssd build/megarfs.rom
+"${BEEBASM:-beebasm}" -i disc.6502 -D RFS=1 -do build/megaman.ssd -title MEGAROM
+echo "Built manager/build/megarfs.rom and manager/build/megaman.ssd"

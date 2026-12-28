@@ -360,6 +360,14 @@ def find_peek(bus: bytes, address: int, count: int):
 	return None
 
 
+def need_still(link):
+	"""The ROM pages shadow memory in to reach it. A disc's bytes arrive by interrupt, and
+	any that came meanwhile would go to the wrong memory."""
+	now = state(link)
+	if now not in (INPUT, SHIFT):
+		raise RemoteError("the BBC is %s. Its shadow memory, which has the screen, can only be used while it waits for a key: otherwise a file being loaded or saved could be spoiled" % STATES[now])
+
+
 def read_memory(link, address: int, length: int, shadow: bool = False) -> bytes:
 	"""Read the BBC's memory, as the ROM sees it, while it carries on. With shadow,
 	&3000 to &7FFF is the shadow memory."""
@@ -371,6 +379,8 @@ def read_memory(link, address: int, length: int, shadow: bool = False) -> bytes:
 	if address < 0xFF00 and end > 0xFC00:
 		raise RemoteError("&FC00 to &FEFF is input and output, where reading can change things")
 	mailbox_end(READS_SHADOW if shadow else READS_MEMORY)
+	if shadow:
+		need_still(link)
 	data = b""
 	try:
 		if shadow:
@@ -455,6 +465,8 @@ def write_memory(link, address: int, data: bytes, shadow: bool = False):
 		if address < last and end > first:
 			raise RemoteError("nothing was written: %s" % why)
 	mailbox_end(WRITES_MEMORY)
+	if shadow:
+		need_still(link)
 	first, last = -(-address // 256) * 256, end // 256 * 256
 	version = version_of(peek(END, 2 + len(SIGNATURE)))
 	if last - first >= FEWEST_PAGES * 256 and version >= WRITES_PAGES:

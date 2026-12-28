@@ -25,7 +25,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Change a MegaROM bank from the Master itself | Proven, 32 s in all, on MOS 3.50. Needs the changed Host Control: the stock one can't see the Master's reads | `tools/change_megarom.py`, section 4 |
 | Use a new ROM without any Break | Proven, on MOS 3.50 | Section 5 |
 | Load files from a ROM, with no disc | Proven on a Master; emulated on a Model B | `tools/rfs_rom.py` |
-| Type, press Shift, Escape or Break, and read the replies, over USB | Proven on a Master; can't work on OS 1.20 | `tools/onerom_remote.py` |
+| Type, press Shift, Escape or Break, and read the replies, over USB | Proven on a Master, with OS 1.20 on it too. Emulated on a Model B | `tools/onerom_remote.py` |
 | Ctrl with a letter, function and cursor keys, and holding Shift or Ctrl for programs that look | Proven on a Master with MOS 3.50 | `tools/onerom_remote.py press`, `hold` and `release` |
 | Read and write the Master's memory, and see its mode 7 screen | Proven | `tools/onerom_remote.py` |
 | Program the trace One ROM while the Master waits in RAM | Proven, 13 s | `tools/onerom_remote.py program` |
@@ -250,6 +250,10 @@ tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDR
 - **If the Master is busy and you don't know why, record it.** 30 ms of the bus showed the DFS going round &80A0, waiting for a disc that wasn't there and looking at the Escape flag, so Escape was the way out.
 - `break` with `*ROM` in use leaves the Master on tape, not on its discs.
 - **The Master's disc hardware is partly on the 1 MHz bus,** measured on a real one. Any access to the controller, &FE28 to &FE2B, takes 1 or 2 extra cycles, and so does a store to the drive control latch, &FE24 to &FE27. Reading &FE24 to &FE27, &FE2C and &FE2F takes none, nor does &FE20, &FE21, &FE30 or &FE34. A decoder that doesn't know this loses its place in every disc access. The plugin has it from 0.10.1, and `decode6502` needs the same change.
+- **&FEC0 to &FEDF isn't slow on a Master.** Nothing is there, but OS 1.20 reads &FEC0 at each vertical sync, as a Model B has its analogue converter there. Measured on a real Master at &FEC0: neither reads nor stores take extra cycles. The rest is assumed to be the same. The plugin has it from 0.10.4: with it, a real Master at OS 1.20's prompt was followed without a mistake.
+- **OS 1.20 doesn't tell ROMs about a plain Break** by service calls 1 and 2. Call 3 (boot) comes, unless a ROM with a higher number claims it, and then that ROM usually issues 15 (vectors changed). Its own EVNTV is &FFA6, which has the same high byte as an extended vector.
+- **On a Model B &FE34 is the ROM select too,** so code for both must not write to ACCCON there.
+- **In BASIC, `IF a THEN IF b THEN x ELSE y` does y whenever a is false.**
 - **With ACCCON's TST bit (bit 6 of &FE34) set, reads of &FC00 to &FEFF come from the MOS ROM at full speed,** and writes still go to the devices at 1 MHz. MOS 3.50 sets it early in a reset. Then the dummy read of `STA &FE4D,X` takes one cycle, not 2 or 3: in a recording it read the ROM's own bytes. The plugin allows for this from 0.10.3.
 - **To stop somewhere in the start-up after a Break, watch for a write, not an address.** While Break is held the bus stays at one byte, which looks like the same instruction again and again, so the decoder's PC runs through all of memory and an address can seem to be reached. For MOS 3.50: `trigger fe6d NAME --on write`. The decoder loses its place once at each reset, which is expected, and finds it again.
 - **A program can reach the 1 MHz bus through a pointer,** as in `STA (&78),Y`, not only with a three-byte address, and it takes 1 or 2 extra cycles in the same way. Which of the two depends on the half of the 1 MHz clock that the access itself falls in, so count from that cycle: it is the fourth in `LDA abs` but the fifth in `LDA (zp),Y`. A decoder that knew only three-byte addresses lost its place 1,501 times in one 42 second tune sent to a serial chip at &FC00. The plugin has it from 0.10.2.
@@ -273,7 +277,7 @@ tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDR
 - Half a second later the live copy is put back as it was, and checked. The stored copy never changes, so if anything goes wrong, taking all power from that One ROM cures it, USB as well.
 - MOS 3.20 has no unused space for it, and is refused.
 
-**Limits.** It needs the MOS's interrupts, so only `rescue`, which uses the RESET lead instead, works on a crashed machine, and OS 1.20 has no such polling. `screen` shows mode 7 only.
+**Limits.** It needs the MOS's interrupts, so only `rescue`, which uses the RESET lead instead, works on a crashed machine, and OS 1.20 has no such polling, so there the ROM takes EVNTV and uses the vertical sync event. `screen` shows mode 7 only.
 
 ## 8. Tracing
 
@@ -299,6 +303,8 @@ tools/onerom_trace.py trigger 70 NAME --on write --first OSWORD --count 3  # the
 - **Only one tool can use the One ROM at a time.** To catch something you start yourself, give the Master a command that waits a few seconds first, such as `T%=TIME:REPEAT UNTIL TIME>T%+300:` and then the thing, and start the trigger while it waits.
 - **A copy of RAM can be kept from the bus alone** (`trigger --cache`), but only of what the program touches, and it is wrong for ever after one missed write. So forget it all if the decoder loses its place or falls behind, forget a page after a write with an unknown index, and leave out the stack's page until S is known. Keep a "seen" bit with each byte, so that nothing is guessed.
 - **A Master may have its screen in shadow RAM,** even in mode 7, with ACCCON's E bit set. Then text that is printed doesn't appear in a copy of main RAM at &7C00.
+- **Don't page shadow RAM in while a disc is being used.** Its bytes arrive by NMI, and go to whichever memory is there. Reading the screen from the PC during a save spoiled 556 bytes of 16 KB on a real Master. So `onerom_remote.py` uses shadow memory only while the Master waits for a key.
+- **BASIC 2 loses memory each time a string grows,** as it leaves the old space unused. Give strings their full length once, at the start.
 - **Several memories share addresses on a Master,** and the data bus doesn't say which is in use. Follow the writes and reads of &FE30 and &FE34 (`trigger --in` does):
   - &FE30 bits 0 to 3 are the sideways bank, and bit 7 puts ANDY over &8000 to &8FFF.
   - &FE34 bit 3 (Y) puts HAZEL at &C000 to &DFFF.
@@ -406,7 +412,9 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
-| 28 December 2026 | `manager/megaman.bas` shows a Master what is in its MegaROM. Tried on a real Master with MegaROM 3.53; MOS 3.20 in an emulator only |
+| 28 December 2026 | `manager/megaman.bas` shows what is in a Master's MegaROM, saves ROMs and changes them, from the Master itself. Tried on a real Master with MegaROM 3.53; MOS 3.20 in an emulator only |
+| 28 December 2026 | A real Master ran OS 1.20 and BASIC 2, with remote control, and came back with `*MASTER` |
+| 28 December 2026 | `mega_put` refuses the bank that the MOS keeps its own code in. Emulated only |
 | 27 December 2026 | A One ROM took a USB hub down: unplug USB before switching the machine off (section 10) |
 | 27 December 2026 | Memory and files up to 6 times faster, straight over USB. Remote control, triggers, both resets, the debugger with its own source, and files up to 12 KB on a disc tried on a real Master |
 | 27 December 2026 | Plugin 0.10.1 keeps its place while the Master uses a disc |

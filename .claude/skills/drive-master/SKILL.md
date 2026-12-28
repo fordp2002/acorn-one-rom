@@ -85,6 +85,8 @@ tools/onerom_remote.py load FILE 3000
 tools/onerom_remote.py screen                      # mode 7 only
 ```
 
+If a program has its screen in shadow memory, `screen` works only while it waits for a key. Wait with `state`.
+
 ## 5. What the 6502 does
 
 ```

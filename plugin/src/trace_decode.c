@@ -563,6 +563,12 @@ static INLINE uint32_t is_slow(uint32_t address, uint32_t store)
 	{
 		return 0;
 	}
+	if ((page == 0xFEu) && (low == 0xC0u))
+	{
+		// Nothing is there on a Master. OS 1.20 uses it, as a Model B has its
+		// analogue converter there, and neither reads nor stores were slow.
+		return 0;
+	}
 	if ((page == 0xFEu) && ((low == 0x20u) || (low == 0xA0u) || (low == 0xE0u)))
 	{
 		// Of these only the disc's are slow, as measured on a Master: the

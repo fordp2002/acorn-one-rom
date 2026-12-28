@@ -32,6 +32,7 @@ class Master:
 		self.live = bytearray(self.stored)
 		if earlier:
 			self.live[(earlier - 8) * BANK] ^= 1
+			self.memory[tool.ROM_TYPES + earlier] = 0x82
 		self.result, self.spoil, self.busy, self.stuck, self.no_type = result, spoil, busy, stuck, no_type
 		self.ran = self.written = self.looks = 0
 		self.typed = b""
@@ -110,7 +111,7 @@ def main() -> int:
 		tests = [
 			("puts it in", {}, (rom, 13), 0, "in bank 13 and ready", 1, 2),
 			("a short ROM", {}, (short, 13), 0, "ready", 1, 2),
-			("undoes another change", {"earlier": 10}, (rom, 13), 0, "Bank 10 has gone back", 1, 2),
+			("undoes another change", {"earlier": 10}, (rom, 13), 0, "Bank 10 has gone back", 1, 3),
 			("changes the same bank again", {"earlier": 13}, (rom, 13), 0, "ready", 1, 2),
 			("rehearses", {}, (rom, 13, "--rehearse"), 0, "Rehearsed", 1, 2),
 			("asks", {}, ("--ask",), 0, "answers", 1, 1),

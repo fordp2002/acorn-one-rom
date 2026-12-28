@@ -4,7 +4,7 @@
 // Runs the RFS demo ROMs, with and without remote control, on emulated machines:
 // types the commands and checks what the machine prints and loads.
 //
-//   node tools/selftest_rfs.mjs [b|mos320|mos350|b-remote|mos320-remote|mos350-remote|mos320-keys|mos350-keys] ...
+//   node tools/selftest_rfs.mjs [b|os120|mos320|mos350|b-remote|os120-remote|mos320-remote|mos350-remote|mos320-keys|mos350-keys] ...
 //
 // The last two are Shift, Ctrl and other keys. With no names it does all of them.
 //
@@ -29,6 +29,8 @@ const FILES = 0x600;
 const PAGES = 58;
 const machines = {
 	b: { model: "B-DFS1.2", bank: 3 },
+	// OS 1.20 and BASIC 2 in a Master, with nothing else in the MegaROM
+	os120: { model: "Master", bank: 8, old: true },
 	mos320: { model: "Master", bank: 8 },		// bank 8 is IC27
 	mos350: { model: "Master", bank: 8, os: mos350 },
 };
@@ -47,7 +49,7 @@ async function test(name) {
 	const keysOnly = name.endsWith("-keys");
 	const withRemote = keysOnly || name.endsWith("-remote");
 	const rom = withRemote ? remoteRom : plainRom;
-	const { model, bank, os } = machines[name.replace(/-(remote|keys)$/, "")];
+	const { model, bank, os, old } = machines[name.replace(/-(remote|keys)$/, "")];
 	const m = new TestMachine(model);
 	await m.initialise();
 	const cpu = m.processor;
@@ -58,6 +60,14 @@ async function test(name) {
 			cpu.ramRomOs.set(image.subarray(i * BANK, (i + 1) * BANK), cpu.romOffset + (8 + i) * BANK);
 		}
 	}
+	if (old) {
+		cpu.ramRomOs.set(fs.readFileSync(path.join(jsbeeb, "public/roms/os.rom")).subarray(0, BANK), cpu.osOffset);
+		cpu.ramRomOs.fill(255, cpu.romOffset + 9 * BANK, cpu.romOffset + 16 * BANK);
+		cpu.ramRomOs.set(fs.readFileSync(path.join(jsbeeb, "public/roms/BASIC.ROM")), cpu.romOffset + 12 * BANK);
+	}
+	// OS 1.20 polls through its vertical sync event, 50 times a second
+	const early = old || model !== "Master";
+	const polls = early ? 12 : 25;
 	cpu.ramRomOs.set(rom, cpu.romOffset + bank * BANK);
 	m.reset(true);
 	m.startCapture();
@@ -93,7 +103,7 @@ async function test(name) {
 		await command("*EXEC KEYS", 15, ["Typed by *EXEC", "42"]);
 	}
 	// Remote control, through the mailbox tools/onerom_remote.py writes to.
-	if (model === "Master" && withRemote) {
+	if (withRemote) {
 		const base = cpu.romOffset + bank * BANK;
 		const post = (bytes) => {
 			for (const byte of bytes) {
@@ -130,7 +140,7 @@ async function test(name) {
 		};
 		const expect = async (on, when) => {
 			const count = await runs();
-			if (on ? count < 20 || count > 30 : count) {
+			if (on ? count < polls - 5 || count > polls + 5 : !early && count) {
 				throw new Error(`remote control should be ${on ? "on" : "off"} ${when}, but the ROM ran ${count} times`);
 			}
 			if (!on) {
@@ -335,6 +345,8 @@ async function test(name) {
 			throw new Error("Shift: KEYV was not put back after pressing it twice");
 		}
 
+		const wait = early ? 2 : 1;
+		const kinds = (list) => list.filter(([shadow]) => model === "Master" || !shadow);
 		// Read memory. What the ROM loads must be what is there, and the RFS's
 		// pointer in &F6 must be left alone.
 		const loop = peekLoop(cpu.ramRomOs, base);
@@ -354,9 +366,9 @@ async function test(name) {
 			cpu.ramRomOs[base + 0x191] = at & 255;
 			cpu.ramRomOs[base + 0x192] = at >> 8;
 			cpu.ramRomOs[base + 0x190] = count;
-			await m.runFor(50_000);
+			await m.runFor(50_000 * wait);
 			cpu.ramRomOs[base + 0x190] = 0;
-			await m.runFor(50_000);
+			await m.runFor(50_000 * wait);
 			const want = [...Array(count)].map((_, i) => m.readbyte(at + i));
 			if (loaded.length < 2 * count || loaded.length % count || loaded.some((value, i) => value !== want[i % count])) {
 				throw new Error(`peek at ${at.toString(16)}: ${loaded.slice(0, count)} not ${want}`);
@@ -367,26 +379,26 @@ async function test(name) {
 		}
 		// The same of shadow memory, which must be out of sight again afterwards.
 		const acccon = cpu.acccon;
-		for (const shadow of [4, 0]) {
+		for (const [shadow] of kinds([[4], [0]])) {
 			cpu.writeAcccon(acccon | shadow);
 			m.writebyte(0x7c00, shadow ? 0x5a : 0xa5);
 		}
 		cpu.writeAcccon(acccon);
-		for (const [shadow, value] of [[4, 0x5a], [0, 0xa5]]) {
+		for (const [shadow, value] of kinds([[4, 0x5a], [0, 0xa5]])) {
 			loaded.length = 0;
 			cpu.ramRomOs[base + 0x193] = shadow;
 			cpu.ramRomOs[base + 0x191] = 0;
 			cpu.ramRomOs[base + 0x192] = 0x7c;
 			cpu.ramRomOs[base + 0x190] = 1;
-			await m.runFor(50_000);
+			await m.runFor(50_000 * wait);
 			cpu.ramRomOs[base + 0x190] = 0;
-			await m.runFor(50_000);
+			await m.runFor(50_000 * wait);
 			if (!loaded.length || loaded.some((got) => got !== value) || cpu.acccon !== acccon) {
 				throw new Error(`peek with shadow ${shadow}: ${loaded}, ACCCON ${cpu.acccon} was ${acccon}`);
 			}
 		}
 		// Write, to both kinds of memory and across a page, and only once.
-		for (const [shadow, at, count] of [[0, 0x2ff0, 255], [4, 0x5ff0, 100], [0, 0x5ff0, 1]]) {
+		for (const [shadow, at, count] of kinds([[0, 0x2ff0, 255], [4, 0x5ff0, 100], [0, 0x5ff0, 1]])) {
 			const pointer = word(0xf6);
 			cpu.writeAcccon(acccon | shadow);
 			m.writebyte(at + count, 0x77);
@@ -396,7 +408,7 @@ async function test(name) {
 			}
 			cpu.ramRomOs.set([shadow, count, at & 255, at >> 8], base + 0x193);
 			post([0xfa]);
-			await m.runFor(100_000);
+			await m.runFor(100_000 * wait);
 			cpu.writeAcccon(acccon | shadow);
 			for (let i = 0; i < count; i++) {
 				if (m.readbyte(at + i) !== ((i * 13 + at + shadow) & 255)) {
@@ -407,7 +419,7 @@ async function test(name) {
 				throw new Error("write: it went on too far");
 			}
 			m.writebyte(at, 0x99);
-			await m.runFor(100_000);
+			await m.runFor(100_000 * wait);
 			if (m.readbyte(at) !== 0x99) {
 				throw new Error("write: done more than once");
 			}
@@ -420,20 +432,21 @@ async function test(name) {
 		// last page checked is different until it is put right.
 		const files = cpu.ramRomOs.slice(base + FILES, base + BANK);
 		const pageAt = (n) => (n * 7 + 1) & 255;
-		for (const [shadow, to, count] of [[0, 0x30, PAGES], [4, 0x30, PAGES], [0, 0x20, 1]]) {
+		for (const [shadow, to, count] of kinds([[0, 0x30, PAGES], [4, 0x30, PAGES], [0, 0x20, 1]])) {
 			const pointers = [word(0xf6), word(0xf8)];
 			for (let i = 0; i < count * 256; i++) {
 				cpu.ramRomOs[base + FILES + i] = (i + pageAt(i >> 8) + shadow) & 255;
 			}
 			cpu.ramRomOs[base + 0x193] = shadow;
 			cpu.ramRomOs[base + 0x198] = to;
+			// jsbeeb keeps shadow memory &8000 further on. To read it as the processor does
+			// would depend on whether the MOS ran last.
 			const memory = (at, value) => {
-				cpu.writeAcccon(acccon | shadow);
-				const was = m.readbyte(at);
+				const place = at + (shadow ? 0x8000 : 0);
+				const was = cpu.ramRomOs[place];
 				if (value !== undefined) {
-					m.writebyte(at, value);
+					cpu.ramRomOs[place] = value;
 				}
-				cpu.writeAcccon(acccon);
 				return was;
 			};
 			memory((to + count) * 256, 0x77);
@@ -446,16 +459,16 @@ async function test(name) {
 					memory(spoilt, right ^ 1);
 				}
 				post(Array(count).fill(what));
-				await m.runFor((count + 3) * 20_000);
+				await m.runFor((count + 3) * 20_000 * wait);
 				if (what === 0xf8) {
 					if (left() !== 1) {
 						throw new Error(`pages: ${left()} left to check, not 1`);
 					}
 					memory(spoilt, right);
-					await m.runFor(60_000);
+					await m.runFor(60_000 * wait);
 				}
 				if (left()) {
-					throw new Error(`pages: ${left()} of ${count} not taken`);
+					throw new Error(`pages: ${left()} of ${count} not taken, by ${what.toString(16)} at ${to.toString(16)}, shadow ${shadow}: ${memory(spoilt)} should be ${cpu.ramRomOs[base + FILES + count * 256 - 1]}`);
 				}
 			}
 			for (let i = 0; i < count * 256; i++) {
@@ -518,11 +531,12 @@ async function test(name) {
 		if (!m.drainText().includes("BASIC")) {
 			throw new Error("park: no reset with the ROM without remote control");
 		}
-		await command("*REMOTE ON", 1, ["Bad command"]);
+		// First, as the disc filing system would look for it on a disc
 		await command('*ROM', 1, [">"]);
+		await command("*REMOTE ON", 1, ["Bad command"]);
 		await command('CHAIN "HELLO"', 5, ["Hello from a One ROM"]);
 	}
-	else if (model === "Master") {
+	else if (!early) {
 		// Nothing of it runs at the prompt, or changes polls meant for others.
 		const base = cpu.romOffset + bank * BANK;
 		let runs = 0;

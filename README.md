@@ -106,8 +106,15 @@ No further tests are added until these are proven on hardware.
 | `rom/mega_put.6502` | Puts a ROM in a bank of a One ROM's MegaROM, from the Master, using its Host Control plugin |
 | `rom/hello_rom.6502` | A small sideways ROM to try that with: `*MEGA` |
 | `tools/selftest_mega_put.mjs` | Tests both on an emulated Master |
-| `manager/megaman.bas` | A program for the Master that shows what is in the MegaROM. It is to change and save ROMs too, but so far it only looks. `./build.sh` puts it on `manager/build/megaman.ssd` |
+| `manager/megaman.bas` | A program for the Master that shows what is in the MegaROM, saves its ROMs as files, and changes them until the power goes off: see the [reference](docs/reference/megarom.md#the-manager). `./build.sh` puts it on `manager/build/megaman.ssd` |
+| `manager/os120.bas` | Starts OS 1.20 on a Master: see the [reference](docs/reference/megarom.md#os-120-on-a-master) |
+| `rom/os_switch.6502`, `rom/os120_back.6502` | Its machine code, and the ROM with `*MASTER` to come back |
+| `rom/rbcp.6502`, `rom/rbcp_defs.6502` | How those and `mega_put` talk to the One ROM |
+| `tools/selftest_os120.mjs` | Tests going to OS 1.20 and back on an emulated Master |
+| `manager/megacode.6502` | Its machine code, with `mega_put` after it |
+| `tools/crunch_basic.py`, `tools/make_manager_rom.py` | Used by `build.sh`: they make the manager small enough, and put it in a ROM |
 | `tools/selftest_manager.mjs` | Tests that on emulated Masters |
+| `tools/host_control_standin.mjs` | A stand-in for the MegaROM's One ROM, for the tests |
 | `host_control_master/` | One ROM's Host Control changed for the MegaROM socket. A real Master has changed a ROM with it |
 | `tools/make_rfs_demo.py` | Makes the demo ROM |
 | `tools/check_loop.py` | Checks a capture of the demo ROM's `LOOP` program |

@@ -44,7 +44,7 @@ All the numbers are in hex. `read` shows one byte if you give no length.
 tools/onerom_remote.py screen
 ```
 
-Shows the text that is on a mode 7 screen now, whoever put it there, in main or shadow RAM. It works while the Master is waiting for Shift. Graphics and other modes aren't shown.
+Shows the text that is on a mode 7 screen now, whoever put it there, in main or shadow RAM. It works while the Master is waiting for Shift. A screen in shadow RAM is shown only while the Master waits for a key or Shift: reading it at other times could spoil a file being loaded or saved. Graphics and other modes aren't shown.
 
 To see text as it is printed, in any mode, use [`vdu`](trace.md#live-text).
 

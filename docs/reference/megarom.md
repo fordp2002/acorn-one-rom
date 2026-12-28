@@ -10,9 +10,10 @@ The MegaROM is a Master's 128 KB system ROM: the MOS, then ROMs 9 to 15. The ima
 | --- | --- | --- |
 | Read it | `read_megarom.py` | The trace One ROM |
 | Change one ROM until the power goes off | `change_megarom.py` | A second One ROM serving the MegaROM, with the changed Host Control |
+| Look at it, save a ROM as a file, or change one, from the Master | `MEGAMAN`, below | To change one, the same second One ROM |
 | Change it for good | `program_megarom.py` | A second One ROM serving the MegaROM |
 
-All need the Master at BASIC's prompt with [remote control](remote-control.md) on, and every One ROM on USB.
+The tools need the Master at BASIC's prompt with [remote control](remote-control.md) on, and every One ROM on USB.
 
 ## Reading it
 
@@ -44,9 +45,9 @@ tools/change_megarom.py NEW.rom 13               put it in bank 13
 
 It takes about 30 seconds, needs no Break, and lasts until that One ROM loses power.
 
-- **The bank** is 10 to 14. 9 and 15 hold parts of the MOS in some versions. On MOS 3.20 don't change bank 14 either, though the tool allows it: the MOS's code for ellipses and for moving rectangles is there, from &BA00 to &BFF4.
+- **The bank** is 10 to 14. 9 and 15 hold parts of the MOS in some versions. 14 is refused on MOS 3.20, which keeps its code for ellipses and for moving rectangles there.
 - **The MegaROM's One ROM needs** the Host Control plugin in [`host_control_master/`](../../host_control_master/README.md). One ROM's stock plugin can't do this: it counts chip select pulses, and the Master wires the MegaROM's select to 0 V.
-- **Each run starts from the MegaROM stored in the One ROM,** so it undoes a change made earlier to another bank.
+- **Each run starts from the MegaROM stored in the One ROM,** so it undoes a change made earlier to another bank, and puts that bank's type right in the MOS's table of ROMs.
 - It uses &2000 to &6FFF. It refuses to overwrite a BASIC program, or to replace the language that is running.
 - The ROM's commands work at once. One that sets itself up at a reset, such as a filing system, may still need a Break.
 - If the bank is unplugged, `*INSERT 13` keeps the ROM after Ctrl-Break.
@@ -77,6 +78,54 @@ It talks to the One ROM through ROM 11, or ROM 9 on MOS 3.20. The replies replac
 It then puts the ROM's type byte in the MOS's table of ROMs, at &2A1 + bank, as the `I` option of `*SRLOAD` does in MOS 3.50. The MOS makes that table again at Ctrl-Break.
 
 **Tried on** a real Master with MOS 3.50. MOS 3.20 is tested in an emulator only, with `node tools/selftest_mega_put.mjs IMAGE.rom`. To do it by hand from the PC, see [section 4 of the project guide](../acorn-one-rom-guide.md#4-changing-a-megarom-bank).
+
+## The manager
+
+`MEGAMAN` runs on the Master, needs no PC, and works in BASIC 2 or 4. `./build.sh` makes `manager/build/megaman.ssd`, with:
+
+| File | What |
+| --- | --- |
+| `MEGAMAN` | The program: `CHAIN "MEGAMAN"` |
+| `MEGAPUT` | Its machine code, which it loads. Keep the two together |
+| `MEGARFS` | A ROM with both in it. Load it in slot A, and then `*ROM` and `CHAIN "MEGAMAN"` need no disc |
+
+| Key | Does |
+| --- | --- |
+| Cursor keys, RETURN | Choose a slot, and show more about it |
+| f3 | Save the slot as a 16 KB file, then read it back and compare it |
+| f2 | Load a file into the slot. It says what goes out and what goes in. Then `R` rehearses, `Y` does it, `N` goes back |
+| f1 | Start OS 1.20, below, from the program on the disc |
+| f0 | Leave |
+
+- `*` commands work where it asks for a file name, such as `*CAT`, `*DISC` or `*DRIVE 1`.
+- **Slots it changes:** A, B and D (ROMs 10, 11 and 13), but not D if ADFS is in use.
+- **Slots it saves:** any with no MOS code in it.
+- The limits above apply: changes last until the power goes off, and one slot can be changed at a time.
+- A ROM that fills slot B leaves nowhere for the replies on MOS 3.50, so nothing more can be changed until the power goes off. It warns you first.
+- It uses all of main memory from `PAGE` to &7FFF, and has its screen in shadow memory.
+
+**Tried on** a real Master with MegaROM 3.53: ViewSheet was saved, replaced by `MEGARFS`, and put back from its file by the manager running from that ROM. Over USB, the MegaROM was then the same as before in every byte. MOS 3.20, slots B and D, and the refusals are tested in an emulator only: `node tools/selftest_manager.mjs`.
+
+## OS 1.20 on a Master
+
+A Model B's operating system and BASIC 2 can run on the Master until the power goes off. It takes about 16 seconds to start.
+
+1. Put your own copies of OS 1.20 and BASIC 2, 16 KB each, on the manager's disc as `OS120` and `BASIC2`. They are Acorn's, so they aren't here.
+2. `CHAIN "GO120"`, or press f1 in the manager. What is in memory is lost.
+3. To come back, type `*MASTER`. Or turn off all power, USB to the One ROMs too.
+
+| Works | Doesn't |
+| --- | --- |
+| BASIC, graphics modes, Break, sideways ROMs that suit a Model B, `*ROM` and its files | Discs: the Master's DFS needs the Master's MOS, so it is left out |
+| [Remote control](remote-control.md) | Joysticks: a Master's analogue converter is at another address |
+
+Remote control needs a ROM made with this version of `rfs_rom.py --remote`, and `run` needs trace plugin 0.10.4. With an older one, `run` says that it lost track of the BBC.
+
+**How it works.** `rom/os_switch.6502` copies the stored MegaROM to the One ROM's spare RAM slot, hides ROMs 9, 10, 11, 14 and 15 there, and writes OS 1.20, BASIC 2 as ROM 12, and as ROM 13 a small one with `*MASTER`. It checks each, switches, and resets as at power-on. `*MASTER` copies the stored MegaROM to the spare slot again and switches to that. Nothing is written to flash.
+
+**If it hangs,** `onerom control reboot` on the MegaROM's One ROM should bring back the stored MegaROM, and `onerom_remote.py rescue` then resets the Master. That hasn't been needed or tried.
+
+**Tried on** a real Master with MegaROM 3.53, with UMI and XTRAROM2 in sideways RAM: there and back, and then the MegaROM, ROMs and CMOS settings were as before. From MOS 3.20 in an emulator only: `node tools/selftest_os120.mjs`.
 
 ## Programming its One ROM
 

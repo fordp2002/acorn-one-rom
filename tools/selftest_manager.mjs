@@ -5,7 +5,8 @@
 //
 //   node tools/selftest_manager.mjs [TEST...]
 //
-// Build it first, with ./build.sh. TEST is mos320, mos350, mos353, basic2 or modelb.
+// Build it first, with ./build.sh. TEST is mos320, mos350, mos353, basic2, modelb,
+// change320, change353 or refusals.
 // SCREENS=FOLDER saves each screen there, as the 1000 bytes of mode 7.
 // JSBEEB is a checkout of jsbeeb with its packages installed. The MOS images are in
 // b-em's layout, in OSROMS. Its mos353 is MegaROM 3.53, which has MOS 3.50.
@@ -13,6 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { StandIn } from "./host_control_standin.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const siblings = path.resolve(here, "../..");
@@ -51,11 +53,26 @@ async function start(mos, model = "Master", change = () => {}) {
 	await m.runFor(8_000_000);
 	const text = [];
 	m.onVduChar((c) => text.push(c));
-	const screen = () => [...Array(25)].map((_, y) => String.fromCharCode(...[...Array(40)].map((_, x) => m.readbyte(0x7c00 + 40 * y + x) & 0xff)));
+	// The manager's screen is in shadow RAM, which jsbeeb keeps &8000 further on.
+	const shown = (at) => cpu.ramRomOs[at + (cpu.acccon & 1 ? 0x8000 : 0)];
+	const screen = () => [...Array(25)].map((_, y) => String.fromCharCode(...[...Array(40)].map((_, x) => shown(0x7c00 + 40 * y + x))));
+	// The least room there was between BASIC's variables and its stack while MEGAMAN ran
+	let room = 0x10000;
+	let count = 0;
+	cpu.debugInstruction.add(() => {
+		if (++count % 50 === 0 && cpu.ramRomOs[7] === 0x3a) {
+			const word = (at) => cpu.ramRomOs[at] | (cpu.ramRomOs[at + 1] << 8);
+			if (word(4) <= 0x3a00 && word(2) > 0x3000) {
+				room = Math.min(room, word(4) - word(2));
+			}
+		}
+		return false;
+	});
 	return {
 		m,
 		cpu,
 		text,
+		room: () => room,
 		// Teletext control codes show as spaces
 		rows: () => screen().map((row) => row.replace(/[^ -~]/g, " ").trimEnd()),
 		raw: screen,
@@ -114,16 +131,166 @@ async function master(name, mos, expected, change) {
 	await t.key("Escape");
 	rows = t.rows();
 	check(`${name}: Escape goes back to the list`, rows[8][1] === ">" && rows[24].endsWith("f0 Exit"), rows.join("\n"));
-	await t.key("F2");
+	await t.key("F4");
 	rows = t.rows();
-	check(`${name}: a key for later`, rows[22].includes("Load slot isn't written yet") && rows[0].includes("ONE ROM"), rows.join("\n"));
+	check(`${name}: a key for later`, rows[22].includes("Library isn't written yet") && rows[0].includes("ONE ROM"), rows.join("\n"));
 	await t.key("ArrowDown");
 	check(`${name}: and its message goes`, t.rows()[22] === "", t.rows()[22]);
 	check(`${name}: every ROM is as it was`, roms() === before);
 	return t;
 }
 
+// A Master whose MegaROM is served by a One ROM, with the manager running.
+async function changer(mos, faults) {
+	const stock = fs.readFileSync(path.join(roms, `${mos}.rom`));
+	const t = await start(mos);
+	t.device = new StandIn(t.cpu, stock, faults);
+	t.device.listen();
+	t.stock = stock;
+	t.bank = (n) => Buffer.from(t.cpu.ramRomOs.subarray(t.cpu.romOffset + n * BANK, t.cpu.romOffset + (n + 1) * BANK));
+	t.original = (n) => stock.subarray((n - 8) * BANK, (n - 7) * BANK);
+	t.type = async (line, seconds = 3) => {
+		await t.m.type(line);
+		await t.m.runFor(seconds * 2_000_000);
+	};
+	// Wait for this on the screen.
+	t.until = async (what, seconds = 40) => {
+		for (let i = 0; i < seconds * 4 && !t.rows().join("|").includes(what); i++) {
+			await t.m.runFor(500_000);
+		}
+		await t.m.runFor(1_000_000);
+		return t.rows().join("|").includes(what);
+	};
+	t.select = async (row) => {
+		for (let i = 0; i < 8 && t.rows()[5 + row][1] !== ">"; i++) {
+			await t.key("ArrowDown", 0.5);
+		}
+	};
+	t.expect = (what, good) => check(`${what}`, good && !t.device.errors.length, `${t.rows().join("\n")}\n${t.device.errors.slice(0, 3)}`);
+	await t.type('CHAIN "MEGAMAN"', 12);
+	return t;
+}
+const LINE22 = 22;
+const rfs = fs.readFileSync(path.join(here, "../manager/build/megarfs.rom"));
+const SLOT_B = 5;
+const SLOT_A = 6;
+
+// Save ViewSheet, put the manager itself in its place, run it from there, and go back.
+async function change(mos) {
+	const t = await changer(mos);
+	const own = (n) => mos === "mos320" && n === 9;
+	await t.select(SLOT_A);
+	await t.key("F3");
+	t.save(`${mos}-save`);
+	await t.type("", 1);
+	t.expect(`${mos}: saves ViewSheet under its own name`, await t.until("Saved as VIEWSHE, and checked"));
+	await t.key("F3");
+	await t.type("VIEWSHE", 3);
+	await t.key("KeyN");
+	t.expect(`${mos}: asks before replacing a file`, t.rows()[LINE22].includes("Not saved"));
+	await t.key("F2");
+	await t.type("MEGARFS", 6);
+	t.save(`${mos}-confirm`);
+	t.expect(`${mos}: says what is to go in`, t.rows().join("|").includes("RFS files") && t.rows().join("|").includes("ViewSheet"));
+	await t.key("KeyR");
+	t.expect(`${mos}: rehearses`, (await t.until("Press any key")) && t.rows().join("|").includes("Rehearsed") && t.device.active === 0 && t.bank(10).equals(t.original(10)));
+	await t.key("Space");
+	await t.key("F2");
+	await t.type("MEGARFS", 6);
+	await t.key("KeyY");
+	t.save(`${mos}-changed`);
+	t.expect(`${mos}: changes it`, (await t.until("Press any key")) && t.rows().join("|").includes("The ROM is in") && !t.rows().join("|").includes("wrong") && t.bank(10).equals(rfs));
+	await t.key("Space", 5);
+	t.save(`${mos}-after`);
+	t.expect(`${mos}: and the list shows it`, t.rows()[5 + SLOT_A].includes("U  RFS files"));
+	t.expect(`${mos}: the other ROMs are as they were`, [9, 11, 12, 13, 14, 15].filter((n) => !own(n)).every((n) => t.bank(n).equals(t.original(n))));
+	await t.key("F10", 3);
+	const himem = await t.run("PRINT ~HIMEM", 1);
+	check(`${mos}: f0 gives the memory back`, himem.includes("7C00"), himem);
+	await t.run("*ROM", 1);
+	const cat = await t.run("*CAT", 15);
+	check(`${mos}: *CAT in the ROM`, cat.includes("MEGAROM") && cat.includes("MEGAMAN") && cat.includes("MEGAPUT"), cat);
+	await t.type('CHAIN "MEGAMAN"', 8);
+	t.expect(`${mos}: the manager runs from the MegaROM`, (await t.until("f0 Exit")) && t.rows()[2].includes("ROM"));
+	t.save(`${mos}-from-rom`);
+	await t.select(SLOT_A);
+	await t.key("F2");
+	await t.type("VIEWSHE");
+	t.expect(`${mos}: it asks for a disc`, t.rows()[LINE22].includes("Choose a disc first"));
+	await t.key("F2");
+	await t.type("*DISC", 2);
+	await t.type("VIEWSHE", 6);
+	await t.key("KeyY");
+	t.expect(`${mos}: ViewSheet goes back from its file`, (await t.until("Press any key")) && t.bank(10).equals(t.original(10)));
+	await t.key("Space", 5);
+	t.expect(`${mos}: and is listed`, t.rows()[5 + SLOT_A].includes("ViewSheet"));
+	// The type of a ROM that goes back to the stored one is put right.
+	await t.key("F2");
+	await t.type("MEGARFS", 6);
+	await t.key("KeyY");
+	await t.until("Press any key");
+	await t.key("Space", 5);
+	await t.select(SLOT_B);
+	await t.key("F2");
+	await t.type("MEGARFS", 6);
+	await t.key("KeyY");
+	await t.until("Press any key");
+	await t.key("Space", 5);
+	t.expect(`${mos}: a second slot undoes the first`, t.bank(11).equals(rfs) && t.bank(10).equals(t.original(10)));
+	check(`${mos}: and the MOS's table is right`, t.m.readbyte(0x2ab) === t.original(10)[6] && t.m.readbyte(0x2ac) === rfs[6], `${t.m.readbyte(0x2ab)} ${t.m.readbyte(0x2ac)}`);
+	check(`${mos}: room for BASIC (${t.room()} bytes at least)`, t.room() > 256 && t.room() < 0x1000, t.room());
+}
+
+// What it won't do
+async function refusals() {
+	const t = await changer("mos350", { silent: true });
+	const said = (what, text) => t.expect(`refusals: ${what}`, t.rows()[LINE22].includes(text));
+	for (const [row, text] of [[0, "OS code"], [1, "OS code"], [2, "Slot E can't"], [4, "This program is running"], [7, "OS code"]]) {
+		await t.select(row);
+		await t.key("F2");
+		said(`slot ${SLOTS[row]}`, text);
+	}
+	await t.key("F3");
+	said("saving DFS", "OS code");
+	await t.select(SLOT_A);
+	await t.key("F2");
+	await t.type("NOTHERE");
+	said("no such file", "There is no file NOTHERE");
+	await t.key("F2");
+	await t.type("MEGAPUT");
+	said("not a ROM", "isn't a ROM");
+	await t.key("F2");
+	await t.type("*RUBBISH");
+	said("a bad command", "Bad command");
+	await t.key("F2");
+	await t.type("MEGARFS", 6);
+	await t.key("KeyN");
+	said("changed my mind", "Not changed");
+	await t.key("F2");
+	await t.key("Escape");
+	t.expect("refusals: Escape at the file name", t.rows()[12][1] === " " && t.rows()[24].endsWith("f0 Exit") && t.rows()[11][1] === ">");
+	await t.key("F2");
+	await t.type("MEGARFS", 6);
+	await t.key("KeyY");
+	t.expect("refusals: no Host Control", (await t.until("Press any key")) && t.rows().join("|").includes("no answer") && t.bank(10).equals(t.original(10)));
+	await t.key("Space", 4);
+	await t.key("F1", 6);
+	t.expect("refusals: f1 starts the program for OS 1.20, which asks", t.rows().join("|").includes("Go on? (Y/N)"));
+	await t.key("KeyN", 1);
+	await t.type('CHAIN "MEGAMAN"', 12);
+	await t.select(SLOT_A);
+	t.expect("refusals: and carries on", t.rows()[11].includes("ViewSheet"));
+	await t.key("F3");
+	await t.type("*ACCESS MEGARFS L", 2);
+	await t.type("MEGARFS", 2);
+	await t.key("KeyY", 3);
+	said("a locked file", "Locked");
+}
+
 const tests = {
+	change320: () => change("mos320"),
+	change353: () => change("mos353"),
+	refusals,
 	mos320: () => master("mos320", "mos320", EXPECTED.mos320),
 	mos350: () => master("mos350", "mos350", EXPECTED.mos350),
 	mos353: async () => {

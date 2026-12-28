@@ -43,7 +43,8 @@
 \ program that reads the keyboard's own hardware doesn't see them.
 \ While peek_count isn't 0, each poll also reads that many bytes of memory from
 \ peek_address, so that the PC can see them on the bus.
-\ OS 1.20 has no such polling, so on a Model B only the files work.
+\ OS 1.20 has no such polling. There the ROM takes EVNTV, and does the same at each
+\ vertical sync, 50 times a second, unless a program takes the event for itself.
 \ ============================================================================
 
 CPU 0						\ NMOS 6502 instructions only
@@ -76,6 +77,13 @@ OSASCI	= &FFE3
 OSBYTE	= &FFF4
 OS_MASTER	= 3				\ from OSBYTE 0, and later machines are higher
 
+\ For an earlier MOS than the Master's
+EVNTV		= &0220
+EVNTV_EXTENDED	= &FF30			\ where EVNTV points when a ROM has it
+EVNTV_ROM	= &0DCF				\ address and ROM number for that
+OLD_EVNTV	= &0DEA				\ the same for IND2V, which nothing uses
+EVENT_VSYNC	= 4
+
 MAILBOX_SIZE	= 128			\ a power of 2
 KEYS_FIRST		= &F4			\ this and above aren't typed
 KEYS_KEY_DOWN	= &F4
@@ -93,6 +101,9 @@ KEYS_POWER_ON	= &FF
 
 SERVICE_RESET	= 39			\ Master only, at every reset
 SERVICE_POLL	= 21
+SERVICE_WORKSPACE	= 2		\ OS 1.20 too, but not at a plain Break
+SERVICE_BOOT	= 3			\ at every reset, unless a ROM with a higher number claims it
+SERVICE_VECTORS	= 15		\ and that ROM then says this
 SERVICE_COMMAND	= 4			\ a * command that the MOS doesn't know
 SERVICE_START	= 13
 SERVICE_BYTE	= 14
@@ -175,6 +186,20 @@ IF REMOTE
 .wanted_poll
 	TYA
 	PHA
+	JSR one_poll
+	PLA
+	TAY
+	DEY
+	BEQ last_poll
+	LDA #SERVICE_POLL
+	RTS
+
+.last_poll
+	LDA #0
+	RTS
+
+\ Take a byte from the mailbox, and show the PC any memory it has asked for.
+.one_poll
 	LDX peek_count
 	BEQ no_peek
 	JSR peek
@@ -205,16 +230,6 @@ IF REMOTE
 	STA TAKEN, X
 
 .polled
-	LDX THISROM
-	PLA
-	TAY
-	DEY
-	BEQ last_poll
-	LDA #SERVICE_POLL
-	RTS
-
-.last_poll
-	LDA #0
 	RTS
 
 .special
@@ -289,142 +304,6 @@ SKIPTO &8100
 .page_to					\ and the high byte of where it goes
 	EQUB 0
 
-\ X = how many, read only once: if the PC could change it on the way, this might
-\ go on into the I/O. onerom_remote.py knows what the loop puts on the bus.
-.peek
-	LDA ROMPTR
-	PHA
-	LDA ROMPTR + 1
-	PHA
-	LDA peek_address
-	STA ROMPTR
-	LDA peek_address + 1
-	STA ROMPTR + 1
-	LDA ACCCON
-	PHA
-	ORA peek_shadow
-	STA ACCCON
-	LDY #0
-
-.peek_byte
-	LDA (ROMPTR), Y
-	INY
-	DEX
-	BNE peek_byte
-	PLA
-	STA ACCCON
-	PLA
-	STA ROMPTR + 1
-	PLA
-	STA ROMPTR
-	RTS
-
-\ The count is read only once here too.
-.write
-	LDX write_count
-	BEQ written
-	LDA ROMPTR
-	PHA
-	LDA ROMPTR + 1
-	PHA
-	LDA write_address
-	STA ROMPTR
-	LDA write_address + 1
-	STA ROMPTR + 1
-	LDA ACCCON
-	PHA
-	ORA peek_shadow
-	STA ACCCON
-	LDY #0
-
-.write_byte
-	LDA write_data, Y
-	STA (ROMPTR), Y
-	INY
-	DEX
-	BNE write_byte
-	PLA
-	STA ACCCON
-	PLA
-	STA ROMPTR + 1
-	PLA
-	STA ROMPTR
-
-.written
-	RTS
-
-ASSERT peek_count = &8190
-ASSERT write_count = &8194
-ASSERT page_place = &8197
-ASSERT on_text = texts
-ASSERT HI(peek_byte) = HI(P%)
-
-\ A = KEYS_PAGE or KEYS_CHECK, Y = its place in the mailbox. A page takes 2 ms.
-\ Returns 0 in A only if a check found a difference.
-.page
-	TAX
-	LDA ROMPTR
-	PHA
-	LDA ROMPTR + 1
-	PHA
-	LDA PAGE_TO
-	PHA
-	LDA PAGE_TO + 1
-	PHA
-	LDA ACCCON
-	PHA
-	ORA peek_shadow
-	STA ACCCON
-	TYA
-	SEC
-	SBC page_place
-	AND #MAILBOX_SIZE - 1
-	TAY
-	CLC
-	ADC #HI(files)
-	STA ROMPTR + 1
-	TYA
-	CLC
-	ADC page_to
-	STA PAGE_TO + 1
-	LDY #0
-	STY ROMPTR
-	STY PAGE_TO
-	CPX #KEYS_CHECK
-	BEQ check_byte
-
-.copy_byte
-	LDA (ROMPTR), Y
-	STA (PAGE_TO), Y
-	INY
-	BNE copy_byte
-	BEQ page_done
-
-.check_byte
-	LDA (ROMPTR), Y
-	CMP (PAGE_TO), Y
-	BNE page_different
-	INY
-	BNE check_byte
-	BEQ page_done
-
-.page_different
-	LDX #0
-
-.page_done
-	PLA
-	STA ACCCON
-	PLA
-	STA PAGE_TO + 1
-	PLA
-	STA PAGE_TO
-	PLA
-	STA ROMPTR + 1
-	PLA
-	STA ROMPTR
-	TXA
-	RTS
-
 \ Nothing comes back from this, so it can have the whole stack.
 .park
 	SEI
@@ -479,7 +358,188 @@ PARK = STACK_TOP - (park_end - park_code)
 	ORA #REMOTE_ON
 	STA TAKEN, X
 	LDA #22
-	JMP OSBYTE
+	JSR OSBYTE				\ OS 1.20 doesn't know it, which does no harm
+	JSR which_machine
+	BCS no_event
+	JMP want_event
+
+.which_machine				\ C clear if it is before the Master
+	LDA #0
+	LDX #1
+	JSR OSBYTE
+	CPX #OS_MASTER
+
+.no_event
+	RTS
+
+\ The count is read only once: see .peek
+.write
+	LDX write_count
+	BEQ written
+	LDA ROMPTR
+	PHA
+	LDA ROMPTR + 1
+	PHA
+	LDA write_address
+	STA ROMPTR
+	LDA write_address + 1
+	STA ROMPTR + 1
+	LDA ACCCON
+	PHA
+	LDA peek_shadow
+	PHA
+	BEQ write_paged
+	ORA ACCCON
+	STA ACCCON
+
+.write_paged
+	LDY #0
+
+.write_byte
+	LDA write_data, Y
+	STA (ROMPTR), Y
+	INY
+	DEX
+	BNE write_byte
+	PLA
+	BEQ write_unpage
+	PLA
+	STA ACCCON
+	PHA
+
+.write_unpage
+	PLA
+	PLA
+	STA ROMPTR + 1
+	PLA
+	STA ROMPTR
+
+.written
+	RTS
+
+\ X = how many, read only once: if the PC could change it on the way, this might
+\ go on into the I/O. onerom_remote.py knows what the loop puts on the bus.
+.peek
+	LDA ROMPTR
+	PHA
+	LDA ROMPTR + 1
+	PHA
+	LDA peek_address
+	STA ROMPTR
+	LDA peek_address + 1
+	STA ROMPTR + 1
+	LDA ACCCON
+	PHA
+	LDA peek_shadow
+	PHA
+	BEQ peek_paged
+	ORA ACCCON
+	STA ACCCON
+
+.peek_paged
+	LDY #0
+
+.peek_byte
+	LDA (ROMPTR), Y
+	INY
+	DEX
+	BNE peek_byte
+	PLA
+	BEQ peek_unpage
+	PLA
+	STA ACCCON
+	PHA
+
+.peek_unpage
+	PLA
+	PLA
+	STA ROMPTR + 1
+	PLA
+	STA ROMPTR
+	RTS
+
+ASSERT peek_count = &8190
+ASSERT write_count = &8194
+ASSERT page_place = &8197
+ASSERT on_text = texts
+ASSERT HI(peek_byte) = HI(P%)
+
+\ A = KEYS_PAGE or KEYS_CHECK, Y = its place in the mailbox. A page takes 2 ms.
+\ Returns 0 in A only if a check found a difference.
+.page
+	TAX
+	LDA ROMPTR
+	PHA
+	LDA ROMPTR + 1
+	PHA
+	LDA PAGE_TO
+	PHA
+	LDA PAGE_TO + 1
+	PHA
+	LDA ACCCON
+	PHA
+	LDA peek_shadow
+	PHA
+	BEQ page_paged
+	ORA ACCCON
+	STA ACCCON
+
+.page_paged
+	TYA
+	SEC
+	SBC page_place
+	AND #MAILBOX_SIZE - 1
+	TAY
+	CLC
+	ADC #HI(files)
+	STA ROMPTR + 1
+	TYA
+	CLC
+	ADC page_to
+	STA PAGE_TO + 1
+	LDY #0
+	STY ROMPTR
+	STY PAGE_TO
+	CPX #KEYS_CHECK
+	BEQ check_byte
+
+.copy_byte
+	LDA (ROMPTR), Y
+	STA (PAGE_TO), Y
+	INY
+	BNE copy_byte
+	BEQ page_done
+
+.check_byte
+	LDA (ROMPTR), Y
+	CMP (PAGE_TO), Y
+	BNE page_different
+	INY
+	BNE check_byte
+	BEQ page_done
+
+.page_different
+	LDX #0
+
+.page_done
+	PLA
+	BEQ page_unpage
+	PLA
+	STA ACCCON
+	PHA
+
+.page_unpage
+	PLA
+	PLA
+	STA PAGE_TO + 1
+	PLA
+	STA PAGE_TO
+	PLA
+	STA ROMPTR + 1
+	PLA
+	STA ROMPTR
+	TXA
+	RTS
 
 ASSERT P% <= &8300
 SKIPTO &8300
@@ -593,13 +653,31 @@ SKIPTO &8300
 	BEQ command
 	CMP #SERVICE_RESET
 	BEQ reset
+	CMP #SERVICE_WORKSPACE
+	BEQ early_reset
+	CMP #SERVICE_BOOT
+	BEQ early_reset
+	CMP #SERVICE_VECTORS
+	BEQ early_reset
 	RTS
+
+.early_reset
+	PHA
+	TYA
+	PHA
+	JSR which_machine
+	BCS not_remote			\ there will be a SERVICE_RESET
+	JSR has_event
+	BNE ask
+	BEQ not_remote
 
 \ At every reset the MOS forgets who wanted polls, so ask.
 .reset
 	PHA
 	TYA
 	PHA
+
+.ask
 	JSR want_polls
 
 .not_remote
@@ -662,13 +740,6 @@ SKIPTO &8300
 	CMP #13
 	BNE not_remote
 	TXA
-	PHA
-	LDA #0					\ which machine?
-	LDX #1
-	JSR OSBYTE
-	PLA
-	CPX #OS_MASTER
-	BCC not_remote			\ it has no polls
 	LDX THISROM
 	TAY
 	BNE turn_off
@@ -710,6 +781,69 @@ SKIPTO &8300
 	PLA
 	LDA #0
 	RTS
+
+\ Z set if this ROM has EVNTV. OS 1.20's own is &FFA6.
+.has_event
+	LDA EVNTV
+	CMP #LO(EVNTV_EXTENDED)
+	BNE not_event
+	LDA EVNTV_ROM + 2
+	CMP THISROM
+
+.not_event
+	RTS
+
+\ Have the MOS call .event at each vertical sync.
+.want_event
+	JSR has_event
+	BEQ enable_event
+
+.take_event
+	PHP
+	SEI
+	LDA EVNTV
+	STA OLD_EVNTV
+	LDA EVNTV + 1
+	STA OLD_EVNTV + 1
+	LDA #LO(event)
+	STA EVNTV_ROM
+	LDA #HI(event)
+	STA EVNTV_ROM + 1
+	LDA THISROM
+	STA EVNTV_ROM + 2
+	LDA #LO(EVNTV_EXTENDED)
+	STA EVNTV
+	LDA #HI(EVNTV_EXTENDED)
+	STA EVNTV + 1
+	PLP
+
+.enable_event
+	LDX #EVENT_VSYNC
+	LDA #14
+	JMP OSBYTE
+
+.event
+	CMP #EVENT_VSYNC
+	BNE old_event
+	PHA
+	TXA
+	PHA
+	TYA
+	PHA
+	LDX THISROM
+	LDA TAKEN, X
+	BPL event_done			\ *REMOTE OFF
+	JSR one_poll
+
+.event_done
+	PLA
+	TAY
+	PLA
+	TAX
+	PLA
+
+.old_event
+	JMP (OLD_EVNTV)
 
 .texts
 .on_text
