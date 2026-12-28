@@ -23,6 +23,8 @@ tools/onerom_library.py extract FILE.bin FOLDER   take the ROMs out again
 
 ## On the Master
 
+The [manager as a ROM](manager.md) does all this too, and is to take the place of `MEGALIB`.
+
 Press f4 in [`MEGAMAN`](megarom.md#the-manager), or `CHAIN "MEGALIB"`. It needs `LIBCODE` too, which is on the same disc from `./build.sh`. Like `MEGAMAN`, it needs MOS 3 and won't run in a second processor.
 
 | Key | Does |

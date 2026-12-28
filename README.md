@@ -117,6 +117,8 @@ No further tests are added until these are proven on hardware.
 | `manager/megacode.6502` | Its machine code, with `mega_put` after it |
 | `tools/crunch_basic.py`, `tools/make_manager_rom.py` | Used by `build.sh`: they make the manager small enough, and put it in a ROM |
 | `tools/selftest_manager.mjs` | Tests that on emulated Masters |
+| `manager/manager.6502`, `manager/talk.6502` | The manager with its library screens as one sideways ROM, `*MEGAROM`: see the [reference](docs/reference/manager.md). `./build.sh` makes `manager/build/manager.rom`. Not tried on a real Master |
+| `tools/selftest_manager_rom.mjs` | Tests it on emulated Masters |
 | `manager/megalib.bas`, `rom/library.6502` | The manager's library screens, and their machine code: see the [reference](docs/reference/library.md#on-the-master). Not tried on a real Master |
 | `tools/selftest_megalib.mjs` | Tests them on emulated Masters. `make_test_library.py` makes the library for it |
 | `tools/host_control_standin.mjs` | A stand-in for the MegaROM's One ROM, for the tests |

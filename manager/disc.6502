@@ -7,6 +7,8 @@ INCLUDE "megacode.6502"
 
 \ The same two files in a ROM for the ROM Filing System, to load into a slot
 IF RFS
+	\ The manager as a sideways ROM: *SRLOAD MANAGER 8000 7 I, then *MEGAROM
+	PUTFILE "build/manager.rom", "MANAGER", &8000, &8000
 	PUTFILE "build/megarfs.rom", "MEGARFS", &8000, &8000
 	\ Starts OS 1.20. Add OS120 and BASIC2 yourself: they are Acorn's
 	PUTBASIC "build/os120.bas", "GO120"

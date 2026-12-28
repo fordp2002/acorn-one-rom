@@ -39,5 +39,6 @@ grep -v -e '^REM' -e '^\\' -e '^$' os120.bas > build/os120.bas
 # The ROM is made from the files on the first disc, and goes on the second with them
 "${BEEBASM:-beebasm}" -i disc.6502 -D RFS=0 -do build/files.ssd
 python3 ../tools/make_manager_rom.py build/files.ssd build/megarfs.rom
+"${BEEBASM:-beebasm}" -i manager.6502
 "${BEEBASM:-beebasm}" -i disc.6502 -D RFS=1 -do build/megaman.ssd -title MEGAROM
-echo "Built manager/build/megarfs.rom and manager/build/megaman.ssd"
+echo "Built manager/build/manager.rom, manager/build/megarfs.rom and manager/build/megaman.ssd"
