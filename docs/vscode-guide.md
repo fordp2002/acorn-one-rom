@@ -141,7 +141,7 @@ VS Code runs other programs as **tasks**. Make a folder `.vscode` inside `hello`
 
 | File | What it is |
 | --- | --- |
-| `HELLO` | The program, as the Master will load it |
+| `HELLO` | The program itself: just its machine code, ready for the Master. Section 5 sends this |
 | `hello.lst` | The listing, which the debugger uses |
 
 **If there's a mistake in the source,** it's shown in the **Problems** pane (Ctrl+Shift+M). Click it to go to the line. Try it: change `count` to `cuont` in one place, press Ctrl+Shift+B, then put it back.
@@ -150,7 +150,7 @@ VS Code runs other programs as **tasks**. Make a folder `.vscode` inside `hello`
 
 An emulator is the quickest way to try a program, and nothing can go wrong with a real disc.
 
-1. Choose **Terminal > Run Task > make a disc image**. It makes `hello.ssd`, a disc that runs `HELLO` when it starts.
+1. Choose **Terminal > Run Task > make a disc image**. It makes `hello.ssd` on the PC: a file that an emulator uses as if it were a floppy disc, with `HELLO` on it.
 2. Open <https://bbc.xania.org/?model=Master>, a Master in your browser. Drag `hello.ssd` from your PC's file manager and drop it on the page.
 3. Click on the screen and type `*RUN HELLO`.
 
@@ -170,13 +170,26 @@ It worked the first time only because an emulated Master starts with zeros in it
 
 ## 5. Load it on the Master
 
-**This writes a file called `HELLO` to the disc in the Master,** over any file there with that name. Put in a disc you don't mind changing.
+Now the program goes from the PC to a real disc in the Master's own drive. (A Gotek counts as one.)
 
-1. Get the Master to BASIC's prompt, with the right filing system chosen: `*DISC`, for example.
-2. In VS Code, choose **Terminal > Run Task > send to the Master**. It assembles the program first, then sends it over USB and reads it back to check it.
-3. On the Master, type `*CAT` to see it there, then `*RUN HELLO`.
+**What is sent is `HELLO`,** the small program file that Ctrl+Shift+B made in your `hello` folder on the PC. It isn't a disc image: `hello.ssd` was only for the emulator, and isn't used again.
 
-There is no disc image or USB stick to carry across.
+**How it gets there:**
+
+1. The PC sends `HELLO` along the USB lead to the One ROM, which is plugged in inside the Master.
+2. The Master copies it from the One ROM into its own memory.
+3. The Master saves it to the disc in its drive, as if you had typed `*SAVE`. The disc now has a file called `HELLO`.
+4. The PC has the Master read the file back, and checks that it's right.
+
+So there is nothing to carry across, and other files on the disc stay as they are. VS Code does it all with one task, "send to the Master", which is in the `tasks.json` you made.
+
+**Do it:**
+
+1. Put a disc in the Master that you don't mind changing. **If it already has a file called `HELLO`, that will be replaced.**
+2. On the Master, get to BASIC's prompt, `>`. Type `*DISC` to use the disc drive, or `*ADFS` if that's what your disc is.
+3. In VS Code on the PC, choose **Terminal > Run Task > send to the Master**. It assembles the program again first, so what you send is always up to date. Wait for it to finish.
+4. On the Master, type `*CAT`. `HELLO` is in the list.
+5. On the Master, type `*RUN HELLO`. It loads from the disc and prints its message.
 
 ## 6. Debug it
 
@@ -200,7 +213,7 @@ In the `.vscode` folder, make a second file, `launch.json`:
 ```
 
 1. In `hello.6502`, click to the left of the line number of `INC count`. A red dot appears: that's a breakpoint.
-2. **Press F5.** VS Code assembles the program, sends it, waits for the breakpoint, and types `*RUN HELLO` on the Master.
+2. **Press F5.** VS Code assembles the program, sends it to the Master's disc as in section 5, waits for the breakpoint, and types `*RUN HELLO` on the Master.
 3. It stops with `INC count` highlighted.
 
 **The Master hasn't stopped.** It has already printed its answer. The One ROM recorded what the processor did, and VS Code shows you that recording. So you can go **backwards** as well as forwards:
