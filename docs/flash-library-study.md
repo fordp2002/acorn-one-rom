@@ -58,7 +58,7 @@ For example, OS 1.20 (4 ROMs) and complete MOS 3.20, 3.23 and 3.50 sets (24) lea
 | 32 **collections**, 28 bytes each: a name of up to 16 characters, and the ROM for each of the eight banks | 896 |
 | **Total, of 4,096** | **4,096** |
 
-The Master can already read and write these 4 KB with commands that Host Control has now, but each write erases all 4 KB first. Saving a ROM needs a new command that adds to them without erasing.
+Host Control's own commands for these 4 KB erase all of them for each write. Saving a ROM has a new command that adds to them without erasing.
 
 **What the CRCs are for:**
 
@@ -84,7 +84,7 @@ The protocol sets aside groups &80 to &FE for a device's own commands.
 | Add to the directory | Writes part of an entry, with no erase |
 | Write the directory afresh | The second copy, then the first |
 
-The first three change nothing in flash. They are built: [how to use them](reference/library.md#commands). The saving commands come later.
+The first three change nothing in flash. They are built: [how to use them](reference/library.md#commands). So are the two that save, `SAVE_BANK` and `WRITE_ENTRY`, but only the emulator has run them.
 
 ## How the Master would use it
 

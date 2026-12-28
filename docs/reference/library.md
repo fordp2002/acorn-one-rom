@@ -6,7 +6,7 @@
 
 The flash of the One ROM that serves a Master's MegaROM has room for 99 more ROMs of 16 KB. This tool makes the file that puts them there, and reads them back.
 
-> **Not finished.** One ROM in a real Master has a library, and switching to a collection of ROMs works there, and so does starting MOS 3.20, MOS 3.50 and OS 1.20. The Master can't save to it yet. [The study](../flash-library-study.md) says what is planned.
+> **Not finished.** One ROM in a real Master has a library, and switching to a collection of ROMs works there, and so does starting MOS 3.20, MOS 3.50 and OS 1.20. Saving ROMs to it from the Master works with emulated ones only. [The study](../flash-library-study.md) says what is planned.
 
 ```
 tools/onerom_library.py build LIST.json OUT.bin   make the file to program
@@ -133,14 +133,16 @@ Each ROM has its place, kind, name, size, CRC and title. A small letter for the 
 
 ## Commands
 
-For a program on the Master. Our Host Control (`host_control_master/`) has these in group &81 of the [ROM Bus Control Protocol](https://github.com/piersfinlayson/rom-bus-control-protocol). They work only in command-response mode, and **none of them writes to flash.**
+For a program on the Master. Our Host Control (`host_control_master/`) has these in group &81 of the [ROM Bus Control Protocol](https://github.com/piersfinlayson/rom-bus-control-protocol). They work only in command-response mode. **Only the last two write to flash.**
 
 | Command | Arguments | Does |
 | --- | --- | --- |
-| &00 `GET_LIBRARY_INFO` | None | Replies with 4 bytes: the version of these commands (1), the number of places (99), 1 if there is a library or 0 if not, and 0 |
+| &00 `GET_LIBRARY_INFO` | None | Replies with 4 bytes: the version of these commands (1), the number of places (99), 1 if there is a library or 0 if not, and 1 if the last two commands are there or 0 if not |
 | &01 `GET_PLACE_CRC` | Place | Replies with the CRC-32 of that place's 16 KB, low byte first |
 | &02 `GET_BANK_CRC` | Bank, RAM slot | The same, of a bank in a RAM slot |
 | &03 `COPY_TO_BANK` | Place, bank, RAM slot | Copies the ROM to that bank. Place &FE fills the bank with &FF, for no ROM |
+| &04 `SAVE_BANK` | Place, bank, RAM slot | Erases the place, writes the bank there, and checks it |
+| &05 `WRITE_ENTRY` | Record, bank, RAM slot | Writes the entry or collection at the start of that bank to both copies of the directory, with no erase, and checks it |
 
 - **Don't read the ROM that you talk through during a session,** other than to send a command or see a reply: One ROM takes the reads as commands.
 - **A place** is 0 to 98. **A bank** is 0 to 7, as in a collection: the MOS, then 9 to 15.
@@ -149,7 +151,12 @@ For a program on the Master. Our Host Control (`host_control_master/`) has these
 - **`GET_LIBRARY_INFO` looks only for a finished heading of a version it knows.** It doesn't work out the check.
 - **The CRC of the served bank that holds the replies** is of no use, as the reply is part of it.
 - **They fail** for a place, bank or slot that doesn't exist, or with less than 4 bytes of room for a reply.
+- **A record** is 0 to 98 for the entry of that place, or 99 to 130 for a collection.
+- **`SAVE_BANK` works only on a place whose entry isn't finished, and has the CRC of that ROM.** So write the CRC and name first. It can't touch a finished or deleted ROM.
+- **`WRITE_ENTRY` can only change 1s to 0s,** as flash does. Leave as &FF what is still to come. A finished or deleted record can change no more than its mark, to 0. A ROM's can be finished only when its place has a ROM with that CRC.
+- **Both spoil the bank two away in that RAM slot,** which they use to make up each page of flash: bank 2 for bank 0, and 3 for 1. They refuse the slot being served. Fill the slot again with `LOAD_SLOT` before switching to it.
+- **To save a ROM:** put it in bank 0 of the spare slot and its entry in bank 1. Write the CRC and name, `SAVE_BANK`, then the rest of the entry, then its mark. If the place has the right CRC already, start with the rest of the entry.
 - **To read the directory,** use the protocol's own `NV_PEEK`. The second copy can't be read from the Master, only from the PC.
 - **To see if the commands are there,** send `GET_LIBRARY_INFO`. The stock Host Control answers that it failed.
 
-**Tried:** the commands passed 11 tests that run the plugin and One ROM's real firmware in its emulator (`make -C host_control_master test`). In a real One ROM, on 28 December 2026, the manager read the directory, identified what was running, and copied, checked and switched ROMs with them. `MEGALIB` passed `node tools/selftest_megalib.mjs` on emulated Masters, with a stand-in for the One ROM and a library made by the PC tool. That starts MOS 3.20 and OS 1.20, and comes back to MOS 3.53. OS 1.20 with the changed DFS passed `node tools/selftest_manager_rom.mjs discs discsinside discsoutside`, with a second processor fitted and not. On a real Master with an FPGA second processor inside, it started from the library without using it, read 16 KB and wrote 4 KB on a Gotek, was the same after Break, and `*MASTER` came back. Every byte was right. `tools/selftest_library.py` uses made-up ROMs. A file made from real MegaROMs was read by One ROM's own tool, and everything before the library matched what is in a real One ROM, except for the directory. A library of 25 ROMs was programmed into a real One ROM with [`program_megarom.py`](megarom.md#programming-its-one-rom), with the Master on, in 33 seconds. It read back right in every byte.
+**Tried:** the commands passed 19 tests that run the plugin and One ROM's real firmware in its emulator (`make -C host_control_master test`). **The two that write have been used only in that emulator,** where 12 of the points at which the power could fail were tried. In a real One ROM, on 28 December 2026, the manager read the directory, identified what was running, and copied, checked and switched ROMs with them. `MEGALIB` passed `node tools/selftest_megalib.mjs` on emulated Masters, with a stand-in for the One ROM and a library made by the PC tool. That starts MOS 3.20 and OS 1.20, and comes back to MOS 3.53. OS 1.20 with the changed DFS passed `node tools/selftest_manager_rom.mjs discs discsinside discsoutside`, with a second processor fitted and not. On a real Master with an FPGA second processor inside, it started from the library without using it, read 16 KB and wrote 4 KB on a Gotek, was the same after Break, and `*MASTER` came back. Every byte was right. `tools/selftest_library.py` uses made-up ROMs. A file made from real MegaROMs was read by One ROM's own tool, and everything before the library matched what is in a real One ROM, except for the directory. A library of 25 ROMs was programmed into a real One ROM with [`program_megarom.py`](megarom.md#programming-its-one-rom), with the Master on, in 33 seconds. It read back right in every byte.

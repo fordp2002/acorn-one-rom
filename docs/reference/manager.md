@@ -4,9 +4,9 @@
 
 [Reference guide](README.md) · **On the Master:** `*MEGAROM`
 
-**Tried on a real Master** with MegaROM 3.53 and DFS, on 28 December 2026: the slots and details, saving ViewSheet, a rehearsal, putting another ROM in its place and putting it back. The library's lists too, and switching to a collection with two ROMs changed and back. Then MOS 3.20, MOS 3.50 and OS 1.20 from the library, and with MOS 3.20 running, a ROM in slot A. Every byte of the ROMs compared was right: all of 9 to 15 for MOS 3.20, 3.50 and 3.53. **Tried on emulated Masters only:** loading files with MOS 3.20, and a second change that puts back a stored ROM.
+**Tried on a real Master** with MegaROM 3.53 and DFS, on 28 December 2026: the slots and details, saving ViewSheet, a rehearsal, putting another ROM in its place and putting it back. The library's lists too, and switching to a collection with two ROMs changed and back. Then MOS 3.20, MOS 3.50 and OS 1.20 from the library, and with MOS 3.20 running, a ROM in slot A. Every byte of the ROMs compared was right: all of 9 to 15 for MOS 3.20, 3.50 and 3.53. **Tried on emulated Masters only:** adding ROMs to the library and deleting them, loading files with MOS 3.20, and a second change that puts back a stored ROM.
 
-It shows what is in the MegaROM, saves its ROMs as files, and puts other ROMs in: from files, or from the [library](library.md) in the One ROM's flash. Everything it changes lasts until the power goes off, and it never writes to flash.
+It shows what is in the MegaROM, saves its ROMs as files, and puts other ROMs in: from files, or from the [library](library.md) in the One ROM's flash. Those changes last until the power goes off. It can also [add a ROM to the library](#adding-a-rom-to-the-library), which stays.
 
 One 16 KB sideways ROM does what [`MEGAMAN`](megarom.md#the-manager) and [`MEGALIB`](library.md#on-the-master) do in BASIC. This is to take their place.
 
@@ -22,17 +22,17 @@ With MOS 3.5, `*SRLOAD MANAGER 8000 4 I` needs no Ctrl-Break. Any bank that `*RO
 
 **MOS 3.5 clears sideways RAM when the manager restarts the Master,** so load it again after that. MOS 3.20 doesn't.
 
-It needs a Master 128 with its second processor off. Changing a ROM needs a One ROM in the MegaROM's socket with [our Host Control](../../host_control_master/README.md). The library needs the version with the library commands.
+It needs a Master 128 with its second processor off. Changing a ROM needs a One ROM in the MegaROM's socket with [our Host Control](../../host_control_master/README.md). The library needs the version with the library commands, and adding to it needs the version that can save.
 
 ## Keys
 
 | Key | On the slots | In the library |
 | --- | --- | --- |
 | Up, down | Choose a slot | Choose one. Left and right go by the page |
-| RETURN | Details of the ROM | On a ROM: asks which slot to put it in. On a collection: switches to it |
+| RETURN | Details of the ROM | On a ROM: asks which slot to put it in. On a collection: switches to it. On an unfinished ROM: completes it |
 | f1 | OS 1.20: goes to BASIC and runs [`GO120`](megarom.md#os-120-on-a-master) from the disc | Changes between ROMs and collections |
-| f2 | Load a file into the slot | |
-| f3 | Save the ROM as a file, and check the file | |
+| f2 | Load a file into the slot | On the ROMs: add a file to the library |
+| f3 | Save the ROM as a file, and check the file | Delete the ROM or the collection |
 | f4 | The library's ROMs | |
 | f5 | Its collections | |
 | f0 | To BASIC | Back to the slots |
@@ -57,11 +57,26 @@ It lists every slot that will change, then asks:
 - **A file must be a ROM,** of 16 KB or less.
 - **It checks first:** the CRC of each ROM from the library, the copy of the MOS if there is no restart, and that the One ROM could still reply.
 
+## Adding a ROM to the library
+
+Press f4, then f2, and type the file's name. It says which place the ROM will have, and asks. **Leave the power on until it says that the ROM is in the library.** Then RETURN puts it in a slot, like any other.
+
+- **A file must be a ROM,** of 16 KB or less. A MOS goes in from the PC.
+- **Its name in the library is the file's,** without the drive or directory. It refuses a name or a ROM that is there already.
+- **What is running doesn't change,** and nor does any other ROM in the library.
+- **It is checked:** the One ROM reads it back from flash before its entry is finished.
+
+**If the power fails,** the ROM is shown as `Unfinished`, and `*MEGAROM` says so when you next open the library. Press RETURN on it. It asks for the file, with the name already there, and completes it if it is the same ROM. If you no longer have the file, delete the entry with f3.
+
+**Deleting** can't be undone. A ROM that a collection uses can't go until the collection does. The place stays used until the library is [written again from the PC](library.md#keeping-what-is-there).
+
+Collections can only be made on the PC so far.
+
 ## What it uses
 
 | | |
 | --- | --- |
-| Size | 9.7 KB of its 16 KB |
+| Size | 11.2 KB of its 16 KB |
 | Memory | &0400 to &07FF, and &1A00 to &7BFF |
 | Screen | Mode 7 |
 
@@ -81,10 +96,17 @@ A short BASIC program below &1A00 is still there afterwards, with `OLD`. A longe
 | `No answer from the One ROM` | There is no One ROM, or it has no Host Control |
 | `The One ROM can't use a library` | Its Host Control has no library commands |
 | `There is no library in the One ROM` | Make one with [`onerom_library.py`](library.md) |
-| `That ROM isn't whole` | It is damaged, or was never finished |
+| `That ROM isn't whole` | It is damaged. Delete it, and add it again |
+| `... isn't finished` | The power failed while it was being saved. RETURN on it completes it |
+| `It isn't the ROM that is unfinished` | The file has a different ROM. Choose the right disc or directory, or delete the entry |
+| `It is there: ...` | The library has that ROM already, with this name |
+| `There is no free place` | All 99 are used, or were. Write the library again from the PC |
+| `The One ROM can't save to its library` | Its Host Control has only the commands that read |
+| `It was saved wrong. Try it again` | It read back different from flash. RETURN on it tries again |
+| `It is in collection ...` | Delete that collection first |
 | `No room for replies` | No ROM would have the space that the One ROM needs to reply. Nothing changed |
 | `Not in the library: slot ...`, `This MOS isn't in the library` | Another MOS is running, and it couldn't put back what is there now |
 
 ## Tests
 
-`node tools/selftest_manager_rom.mjs` runs 177 checks on emulated Masters with MOS 3.20, 3.50 and 3.53, a stand-in for the One ROM, and a library. It takes about 20 seconds.
+`node tools/selftest_manager_rom.mjs` runs 265 checks on emulated Masters with MOS 3.20, 3.50 and 3.53, a stand-in for the One ROM, and a library. Nine groups of them cut the power at different points of a save, then complete it. It takes about 30 seconds.

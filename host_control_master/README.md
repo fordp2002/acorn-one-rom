@@ -6,7 +6,7 @@ One ROM's stock Host Control plugin lets a computer change the ROMs in the One R
 
 This is Host Control 0.1.8 with two changes. It has [commands for a library of ROMs](../docs/reference/library.md#commands) in the flash, and its address monitor watches an **address line** instead of the chip select. On the Master that is A16 (pin 22). For a program running from RAM, A16 looks to be high except when it reads the MOS or ROMs 9 to 11. Serving the ROM is unchanged, and so is One ROM's firmware.
 
-**Status: it hears a real Master.** With it in a Master 128's MegaROM One ROM (Fire 28 A, 150 ns setting), each read of ROMs 9 to 11 and the MOS was captured exactly once. The Master has also changed one of its own ROMs through it. The library commands work there too: a Master has listed a library, and started collections of ROMs and three other operating systems from it.
+**Status: it hears a real Master.** With it in a Master 128's MegaROM One ROM (Fire 28 A, 150 ns setting), each read of ROMs 9 to 11 and the MOS was captured exactly once. The Master has also changed one of its own ROMs through it. The library commands work there too: a Master has listed a library, and started collections of ROMs and three other operating systems from it. The commands that save to it haven't been used on a real one yet.
 
 ## Build and test
 
@@ -37,7 +37,7 @@ onerom firmware build --board BOARD --plugin usb --plugin file=build/host_contro
 
 ## The changes
 
-`library.patch` goes on after the other. It adds group &81 to the plugin, and 11 tests of it to One ROM's tester. The commands only read flash.
+`library.patch` goes on after the other. It adds group &81 to the plugin, and 19 tests of it to One ROM's tester. Two of the commands write to flash: only to the library's 99 places and the two copies of its directory. They use no more stack than the plugin's own settings do, as it has almost none to spare.
 
 `always-selected.patch` has two parts:
 
@@ -55,7 +55,7 @@ These run the real plugin and firmware code against an emulated chip.
 | Ordinary bus | 228 passed | Not for use there |
 | Always selected | 5 passed, 233 failed | 226 passed, 2 failed |
 
-That was before the library commands. With them it is 236 passed and the same 2 failed, on the always-selected bus with some skew and noise.
+That was before the library commands. With them it is 244 passed and the same 2 failed, on the always-selected bus with some skew and noise.
 
 Those 2, and the 2 in `make test`, can't pass: they put commands where A16 is high, or drive the chip select in a way of their own.
 

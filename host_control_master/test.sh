@@ -55,11 +55,11 @@ else
 fi
 
 library=$(grep "extensions\.library\." ../suite.log | grep -c "^PASS" || true)
-if [ "$library" = 11 ]
+if [ "$library" = 19 ]
 then
 	report "ok   " "library commands: all $library tests passed"
 else
-	report "FAIL " "library commands: $library of 11 tests passed"
+	report "FAIL " "library commands: $library of 19 tests passed"
 fi
 
 flow() {

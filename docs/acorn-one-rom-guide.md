@@ -109,7 +109,11 @@ The versions used are firmware 0.8.2, USB plugin 0.3.5 and Host Control 0.1.8. T
 
 **Room for more:** seven MegaROMs fit in a Fire 28's 2 MB of flash, as One ROM's format takes 256 KB for each. That is the table it serves from RAM, stored ready made. Plain ROMs would take half, with our own code to load them: see [the study](flash-library-study.md).
 
-**Host Control can copy a plain ROM from flash to one bank of a RAM slot:** the firmware's reprogram call takes the ROM's address in flash and all 16 KB at once. Our commands for it are in the [reference](reference/library.md#commands). Emulator only so far.
+**Host Control can copy a plain ROM from flash to one bank of a RAM slot:** the firmware's reprogram call takes the ROM's address in flash and all 16 KB at once. Our commands for it are in the [reference](reference/library.md#commands). They work in a real One ROM.
+
+**Saving a plain ROM to flash needs 256 bytes in a row to write from.** A RAM slot's bytes are in the order of the board's address pins, so a bank is scattered through it. On a Fire 28 A, A15 is bit 8 of a byte's place, so there are pages of the slot with nothing of a given bank in them: ours uses one of those. Emulator only so far.
+
+**Host Control's stack is nearly full.** A flash write is its deepest call, so ours is made from as shallow a place as its own: `-fstack-usage` in its build shows each function's part.
 
 **During a session, the Master must not read the ROM it talks through** for any other reason. A program that read all of it, to work out a CRC, sent 256 command bytes. Do that before the session.
 
@@ -440,6 +444,7 @@ Take these, with their tests:
 | 28 December 2026 | Host Control has commands that read the library. Tested with One ROM's real firmware in its emulator, and then used in a real One ROM |
 | 28 December 2026 | `MEGALIB` puts ROMs, collections and operating systems from the library in the MegaROM. Emulated Masters only |
 | 28 December 2026 | OS 1.20 from the library can have discs, with a DFS 2.26 that takes no second processor on. Tried on a real Master |
+| 28 December 2026 | The Master can save ROMs in the library, complete a save that the power interrupted, and delete. Emulated only |
 | 28 December 2026 | `manager/manager.6502` does what `MEGAMAN` and `MEGALIB` do, in one ROM of 9.7 KB. On a real Master with MegaROM 3.53 it loads and saves ROMs, switches collections of ROMs, and starts MOS 3.20, MOS 3.50 and OS 1.20 |
 | 28 December 2026 | `onerom_files.py` works with a second processor on: `ls`, `put`, `get` and `deploy` on a real Master with DFS. ADFS in an emulator only |
 | 28 December 2026 | `manager/megaman.bas` shows what is in a Master's MegaROM, saves ROMs and changes them, from the Master itself. Tried on a real Master with MegaROM 3.53; MOS 3.20 in an emulator only |

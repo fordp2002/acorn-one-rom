@@ -461,11 +461,16 @@ async function screens() {
 		entry(n).set(source);
 	}
 	entry(20).fill(0xff, 25);
+	entry(20).write("LAST", 4, "latin1");
 	entry(21)[5] ^= 1;
 	entry(22)[31] = 0;
 	const t = await start("screens", { lib });
 	await t.open("F4");
 	t.check("f4 shows the library", t.has("LIBRARY") && t.has("MOS 3.53"));
+	t.check("it says that a ROM isn't finished, and chooses it", / isn't finished/.test(t.rows()[22]) && /20 \? .*Unfinished/.test(t.chosen()), t.chosen());
+	t.save("unfinished");
+	await t.key("ArrowLeft", 0.6);
+	await t.key("ArrowLeft", 0.6);
 	t.save("roms");
 	let rows = t.rows();
 	t.check("a ROM's place, kind, name and size", / > ?0 U TOOL +16K/.test(rows[4]) && / 2 . MEGARFS +16K/.test(rows[6]), rows[4]);
@@ -488,7 +493,11 @@ async function screens() {
 	rows = t.rows();
 	t.check("an unfinished and a damaged entry, and not a deleted one", rows.some((row) => /20.*Unfinished/.test(row)) && rows.some((row) => /21.*Damaged/.test(row)) && !rows.some((row) => /^ {2}22/.test(row)));
 	await t.key("Enter", 0.5);
-	t.check("an unfinished one can't be used", await t.until("That ROM isn't whole", 3));
+	t.check("an unfinished one asks for its file", (await t.until("Which file?", 3)) && t.has("isn't finished"));
+	await t.key("Escape");
+	await t.key("ArrowDown", 0.4);
+	await t.key("Enter", 0.5);
+	t.check("a damaged one can't be used", await t.until("That ROM isn't whole", 3));
 	await t.key("F1");
 	rows = t.rows();
 	t.save("collections");
@@ -698,6 +707,204 @@ async function missing() {
 	}
 }
 
+const entryOf = (directory, n) => directory.subarray(32 + 32 * n, 64 + 32 * n);
+const romOf = (lib, n) => lib.places.subarray(n * BANK, (n + 1) * BANK);
+
+// What the PC tool says of the library
+function onPc(lib, base = flash) {
+	const all = Buffer.from(base);
+	lib.directory.copy(all, DIRECTORY);
+	lib.second.copy(all, 0x70000);
+	lib.places.copy(all, PLACES_AT);
+	const name = `pc${Math.random()}.bin`;
+	file(name, all);
+	return execFileSync("python3", [path.join(here, "onerom_library.py"), "show", path.join(folder, name)]).toString();
+}
+
+// Are all but this entry and place as they were?
+function others(lib, n) {
+	const was = library();
+	const is = { directory: Buffer.from(lib.directory), places: Buffer.from(lib.places) };
+	entryOf(was.directory, n).copy(entryOf(is.directory, n));
+	romOf(was, n).copy(romOf(is, n));
+	return is.directory.equals(was.directory) && is.places.equals(was.places);
+}
+
+const USED = [...Array(99).keys()].filter((n) => entryOf(library().directory, n)[31] !== 0xff).length;
+
+async function addFile(t, name) {
+	await t.key("F2");
+	await t.until("Which file?", 3);
+	await t.type(name, 6);
+}
+
+async function saving() {
+	const lib = library();
+	const t = await start("saving", { lib });
+	await t.open("F4");
+	t.check("it says how many places are free", t.has(`${99 - USED} places free`));
+	await addFile(t, "MANAGER");
+	t.check("it asks first", (await t.until("Go on?")) && t.has(`Save MANAGER in place ${USED}`));
+	t.save("confirm");
+	await t.key("KeyN");
+	t.check("N saves nothing", (await t.until("Not changed", 3)) && lib.directory.equals(library().directory));
+	await addFile(t, ":0.$.manager");
+	await t.until("Go on?");
+	await t.key("KeyY");
+	t.check("Y saves it", await t.until("manager is in the library"));
+	t.save("saved");
+	t.check("and chooses it", /> ?\d+ P manager +16K/.test(t.chosen()) && t.has(`${98 - USED} places free`), t.chosen());
+	t.check("the ROM is right in flash, and nothing else has changed", romOf(lib, USED).equals(manager) && others(lib, USED));
+	t.check("both directories are the same", lib.directory.equals(lib.second));
+	const pc = onPc(lib);
+	t.check("the PC finds it, and nothing wrong", /P {2}manager +16384 .*MegaROM manager/.test(pc) && !/DAMAGED|NOT FIN/.test(pc), pc);
+	t.check("what is running is as it was", t.device.active === 0 && !t.wrong(stock).length);
+	await addFile(t, "MANAGER");
+	t.check("it isn't saved twice", await t.until("It is there: manager"));
+	await t.choose("manager");
+	await t.pick("manager", "in which slot");
+	await t.key("KeyA");
+	await t.until("Go on?");
+	await t.key("KeyY");
+	t.check("it can be put in a slot", (await t.until("is in slot A")) && !t.wrong(stock, { 10: manager }).length, t.wrong(stock, { 10: manager }));
+}
+
+// A short ROM, names, a full library, and faults
+async function savingfaults() {
+	const lib = library();
+	const t = await start("saving faults", { lib });
+	const { cpu } = t;
+	const short = madeUp("Short").subarray(0, 0x1234);
+	cpu.ramRomOs.set(short, 0x3000);
+	await t.type("*SAVE TOOL 3000 +1234", 3);
+	await t.type("*SAVE SHORT 3000 +1234", 3);
+	await t.open("F4");
+	await addFile(t, "TOOL");
+	t.check("another ROM with a name that is used", await t.until("There is already a TOOL"));
+	await addFile(t, "MEGARFS");
+	t.check("a ROM that is there", await t.until("It is there: MEGARFS"));
+	await addFile(t, "MEGAMAN");
+	t.check("not a ROM", await t.until("isn't a ROM"));
+	t.device.faults.wrongFlash = 77;
+	await addFile(t, "SHORT");
+	await t.until("Go on?");
+	await t.key("KeyY");
+	t.check("a ROM that is wrong in flash is unfinished", (await t.until("Unfinished")) && t.has("saved wrong") && others(lib, USED));
+	t.save("wrong");
+	await addFile(t, "SHORT");
+	await t.until("Go on?");
+	t.check("saving it again uses the same place", t.has(`in place ${USED}`));
+	await t.key("KeyY");
+	await t.until("SHORT is in the library");
+	const full16 = Buffer.concat([short, Buffer.alloc(BANK, 0xff)]).subarray(0, BANK);
+	t.check("and it is right, filled out with &FF", romOf(lib, USED).equals(full16) && entryOf(lib.directory, USED).readUInt16LE(26) === 0x1234 && others(lib, USED));
+	t.check("the PC agrees", /SHORT +4660/.test(onPc(lib)) && !/DAMAGED|NOT FIN/.test(onPc(lib)));
+	const older = await start("saving, older Host Control", { lib: library(), faults: { cantSave: true } });
+	await older.open("F4");
+	await addFile(older, "MANAGER");
+	await older.until("Go on?");
+	await older.key("KeyY");
+	older.check("it says that it can't", (await older.until("can't save to its library")) && older.device.library.directory.equals(library().directory));
+	const packed = library();
+	for (let n = USED; n < 99; n++) {
+		entryOf(packed.directory, n).fill(0x11).fill(0, 31);
+	}
+	const crowded = await start("saving, full", { lib: packed });
+	await crowded.open("F4");
+	crowded.check("deleted entries aren't free", crowded.has(" 0 places free"));
+	await addFile(crowded, "MANAGER");
+	crowded.check("there is no room", await crowded.until("There is no free place"));
+}
+
+// The power fails after this many changes to flash. Then a new start completes it.
+async function powercut(changes) {
+	const lib = library();
+	const t = await start(`power cut after ${changes}`, { lib, faults: { power: changes, part: changes ? undefined : 7 } });
+	await t.open("F4");
+	await addFile(t, "MANAGER");
+	await t.until("Go on?");
+	await t.key("KeyY", 2);
+	for (let i = 0; i < 30 && !t.device.dead; i++) {
+		await t.m.runFor(2_000_000);
+	}
+	t.check("the power failed", t.device.dead);
+	const mark = entryOf(lib.directory, USED)[31];
+	const whole = romOf(lib, USED).equals(manager);
+	t.check("no other ROM or entry has changed", others(lib, USED));
+	t.check("it isn't finished unless the ROM is whole", mark !== 0x5a || whole, `mark ${mark}`);
+	const again = await start(`after power cut ${changes}`, { lib });
+	await again.open("F4");
+	if (mark === 0x5a) {
+		// Only the second directory's mark is missing, and nothing uses that one
+		again.check("it is finished", !again.has("isn't finished") && !again.has("Unfinished") && whole && !lib.directory.equals(lib.second));
+		await again.choose("MANAGER");
+		await again.key("F3");
+		await again.until("Go on?", 3);
+		await again.key("KeyY");
+		again.check("and deleting it makes both directories the same", (await again.until("MANAGER is deleted")) && lib.directory.equals(lib.second));
+		return;
+	}
+	if (changes === 0) {
+		// Half of the entry, so not all of its name, though the CRC is there
+		again.check("part of an entry is unfinished", again.has("isn't finished") && again.has("Unfinished"));
+	} else {
+		again.check("it names the ROM, and chooses it", again.has("MANAGER isn't finished") && /MANAGER +Unfinished/.test(again.chosen()), again.chosen());
+	}
+	await again.key("Enter");
+	await again.until("Which file?", 3);
+	again.save("complete");
+	await again.type("MEGARFS", 6);
+	again.check("another ROM won't do", await again.until("isn't the ROM that is unfinished"));
+	await again.key("Enter");
+	await again.until("Which file?", 3);
+	await again.type(changes ? "" : "MANAGER", 6);
+	again.check("it goes in the same place", (await again.until("Go on?")) && again.has(`in place ${USED}`));
+	await again.key("KeyY");
+	again.check("and is completed", (await again.until("is in the library")) && romOf(lib, USED).equals(manager) && others(lib, USED) && lib.directory.equals(lib.second) && !/DAMAGED|NOT FIN/.test(onPc(lib)));
+}
+
+async function deleting() {
+	const lib = library();
+	const t = await start("deleting", { lib });
+	await t.open("F4");
+	await t.choose("TOOL");
+	await t.key("F3");
+	t.check("not a ROM that a collection uses", (await t.until("It is in collection Tools", 3)) && lib.directory.equals(library().directory));
+	await t.choose("FULL");
+	await t.key("F3");
+	t.check("it asks", (await t.until("Go on?", 3)) && t.has("Delete FULL?"));
+	t.save("confirm");
+	await t.key("KeyN");
+	t.check("N deletes nothing", (await t.until("Not changed", 3)) && lib.directory.equals(library().directory));
+	await t.key("F3");
+	await t.until("Go on?", 3);
+	await t.key("KeyY");
+	const gone = () => !t.rows().some((row) => /^ .\s*\d+ . FULL/.test(row));
+	t.check("Y deletes it", (await t.until("FULL is deleted")) && gone() && lib.directory.equals(lib.second));
+	const expected = library().directory;
+	entryOf(expected, 1)[31] = 0;
+	t.check("only its mark has changed", lib.directory.equals(expected) && lib.places.equals(library().places));
+	t.check("its place isn't free", t.has(`${99 - USED} places free`));
+	await t.key("F1");
+	await t.key("F3");
+	t.check("not the stored MegaROM", await t.until("can't be deleted", 3));
+	await t.choose("Tools");
+	await t.key("F3");
+	await t.until("Go on?", 3);
+	await t.key("KeyY");
+	t.check("a collection", (await t.until("Tools is deleted")) && t.has("5 of 32 used") && lib.directory.equals(lib.second));
+	expected[3200 + 28 + 27] = 0;
+	t.check("only its mark has changed", lib.directory.equals(expected));
+	await t.key("F1");
+	await t.choose("TOOL");
+	await t.key("F3");
+	t.check("then its ROM can go too", await t.until("Delete TOOL?", 3));
+	await t.key("KeyY");
+	await t.until("TOOL is deleted");
+	const pc = onPc(lib);
+	t.check("the PC agrees", !/ (FULL|TOOL) /.test(pc) && !/Tools/.test(pc) && !/DAMAGED|NOT FIN/.test(pc), pc);
+}
+
 const tests = {
 	mos320: () => slots("mos320"),
 	mos350: () => slots("mos350"),
@@ -717,6 +924,17 @@ const tests = {
 	discsoutside: () => os120discs("outside"),
 	damage,
 	missing,
+	saving,
+	savingfaults,
+	power0: () => powercut(0),
+	power2: () => powercut(2),
+	power40: () => powercut(40),
+	power69: () => powercut(69),
+	power70: () => powercut(70),
+	power71: () => powercut(71),
+	power72: () => powercut(72),
+	power73: () => powercut(73),
+	deleting,
 };
 await Promise.all((process.argv.length > 2 ? process.argv.slice(2) : Object.keys(tests)).map((name) => tests[name]()));
 say(failed ? `${failed} failed` : "All passed");

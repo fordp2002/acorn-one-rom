@@ -7,7 +7,8 @@
 \ For a Master 128 with a One ROM in its MegaROM socket, and the Host Control in
 \ host_control_master/. It shows what is in the MegaROM, saves its ROMs as files, and puts
 \ others in until the power goes off: from files, or from the library in the One ROM's
-\ flash. docs/reference/manager.md says how to use it. Nothing is written to flash.
+\ flash. It saves ROMs in the library too, and nowhere else in flash.
+\ docs/reference/manager.md says how to use it.
 \
 \ manager.md says what was tried on a real Master. It does what megaman.bas and megalib.bas did.
 \
@@ -57,6 +58,8 @@ is_file			= &20
 position		= &21
 most			= &22
 old_row			= &23
+completing		= &24				\ the place whose save is to be finished, or 255
+free_place		= &25				\ or 255
 size			= &2B				\ of a directory entry
 own_bank		= &2C				\ this ROM's
 
@@ -75,11 +78,11 @@ file_name		= TEXT + &60		\ 40
 file_block		= TEXT + &88		\ 18
 line_block		= TEXT + &9A		\ 5
 thing			= TEXT + &A0		\ 24: what is to go in
-default_name	= TEXT + &B8		\ 8
 version_text	= TEXT + &C0		\ 5
 sizes			= TEXT + &C8		\ 8
 notes			= TEXT + &D0		\ 8
 kinds			= TEXT + &D8		\ 8
+default_name	= TEXT + &E0		\ 22
 list			= BLOCK + &60		\ 99
 
 SLOTS			= 0
@@ -1410,12 +1413,14 @@ GUARD &C000
 	LDA screen
 	CMP #COLLECTIONS
 	BEQ count_collections
-	LDA count
+	JSR count_free
 	JSR print_number
 	JSR print
-	EQUS " of 99 used"
+	EQUS " places free"
 	EQUB 31, 0, 21, CYAN
 	EQUS "Cursor keys choose   RETURN put in slot"
+	EQUB 31, 0, 23, RED, BACKGROUND, WHITE
+	EQUS "f2", YELLOW, "Add a file ", WHITE, "f3", YELLOW, "Delete"
 	EQUB 31, 0, 24, RED, BACKGROUND, WHITE
 	EQUS "f1", YELLOW, "Collections", END
 	BRA library_frame
@@ -1428,6 +1433,8 @@ GUARD &C000
 	EQUS " of 32 used"
 	EQUB 31, 0, 21, CYAN
 	EQUS "Cursor keys choose   RETURN switch to"
+	EQUB 31, 0, 23, RED, BACKGROUND, WHITE
+	EQUS "f3", YELLOW, "Delete"
 	EQUB 31, 0, 24, RED, BACKGROUND, WHITE
 	EQUS "f1", YELLOW, "ROMs       ", END
 
@@ -1923,7 +1930,8 @@ GUARD &C000
 	EQUB 31, 0, 22, YELLOW
 	EQUS "Reading the One ROM's directory", END
 	JSR read_it
-	BEQ key_done
+	BNE failed
+	JMP find_unfinished
 
 \ A = the number of a reason
 .failed
@@ -1938,7 +1946,8 @@ GUARD &C000
 	JSR check_directory
 	LDA result
 	BNE not_read
-	DEC have_directory
+	LDA #255
+	STA have_directory
 	LDA #0
 
 .not_read
@@ -1993,6 +2002,8 @@ GUARD &C000
 	EQUS 11, "There is no library in the One ROM", 0
 	EQUS 12, "A ROM is damaged. Nothing was changed", 0
 	EQUS 13, "No room for replies. Nothing changed", 0
+	EQUS 14, "The One ROM can't save to its library", 0
+	EQUS 15, "It was saved wrong. Try it again", 0
 	EQUS 0, "It didn't work. Nothing was changed", 0
 
 \ ----------------------------------------------------------------------------
@@ -2247,6 +2258,8 @@ GUARD &C000
 	POINT q, title
 	LDX #18
 	JSR print_string
+
+.file_help
 	JSR print
 	EQUB 13, 10, 10
 	EQUS " * commands work here, such as *CAT", 13, 10
@@ -2280,7 +2293,7 @@ GUARD &C000
 	JSR print
 	EQUS " (", END
 	POINT q, default_name
-	LDX #7
+	LDX #21
 	JSR print_string
 	LDA #')'
 	JSR out
@@ -2446,7 +2459,7 @@ GUARD &C000
 .f3
 	LDA screen
 	BEQ save
-	RTS
+	JMP delete
 
 .save
 	LDA chosen
@@ -2583,8 +2596,13 @@ GUARD &C000
 	JMP main
 
 .f2
-	LDA screen
+	LDX screen
 	BEQ load
+	DEX
+	BNE no_file_here
+	JMP add_rom
+
+.no_file_here
 	RTS
 
 .load
@@ -2605,6 +2623,27 @@ GUARD &C000
 	STZ default_name
 	JSR ask_file
 	EQUS "Load which file?", 0
+	JSR fetch_rom
+	LDX #18
+
+.copy_title_to_thing
+	LDA title, X
+	STA thing, X
+	DEX
+	BPL copy_title_to_thing
+	JSR print
+	EQUB 13, 10
+	EQUS " Looking at what is running", END
+	JSR running
+	LDX bank
+	LDA #FROM_FILE
+	STA is_file
+	STA PLACES, X
+	JMP change_slot
+
+\ Load the ROM in file_name to IMAGE, and get its title. If it isn't one, say so and go
+\ back to the list.
+.fetch_rom
 	LDA #5
 	JSR osfile
 	CMP #1
@@ -2641,22 +2680,7 @@ GUARD &C000
 	JMP main
 
 .good_rom
-	LDX #18
-
-.copy_title_to_thing
-	LDA title, X
-	STA thing, X
-	DEX
-	BPL copy_title_to_thing
-	JSR print
-	EQUB 13, 10
-	EQUS " Looking at what is running", END
-	JSR running
-	LDX bank
-	LDA #FROM_FILE
-	STA is_file
-	STA PLACES, X
-	JMP change_slot
+	RTS
 
 \ ----------------------------------------------------------------------------
 \ Changing ROMs
@@ -2890,6 +2914,11 @@ GUARD &C000
 	JSR chosen_entry
 	CMP #FINISHED
 	BEQ whole_rom
+	CMP #UNFINISHED
+	BNE rom_is_bad
+	JMP complete_rom
+
+.rom_is_bad
 	JSR set_message
 	EQUS "That ROM isn't whole", END
 	JMP main
@@ -3388,6 +3417,537 @@ GUARD &C000
 	EQUS "stored MOS", 0
 
 \ ----------------------------------------------------------------------------
+\ Saving in the library
+
+\ Z is set if the entry at (q) has never been used. check_directory gives a deleted one the
+\ same mark, but its place can't be used until the directory is written afresh.
+.is_free
+	LDY #31
+	LDA (q), Y
+	BNE is_free_done
+
+.is_free_byte
+	DEY
+	BMI it_is_free
+	LDA (q), Y
+	CMP #&FF
+	BEQ is_free_byte
+	RTS
+
+.it_is_free
+	LDA #0
+
+.is_free_done
+	RTS
+
+\ A = how many places are free. free_place = the first, or 255.
+.count_free
+	STZ temp2
+	LDA #255
+	STA free_place
+	LDA #98
+
+.next_free
+	STA temp
+	JSR rom_at
+	JSR is_free
+	BNE not_free
+	INC temp2
+	LDA temp
+	STA free_place
+
+.not_free
+	LDA temp
+	DEC A
+	BPL next_free
+	LDA temp2
+	RTS
+
+\ Choose place A in the list of ROMs.
+.choose_place
+	STA temp2
+	STZ temp
+	LDX #0
+
+.next_before
+	LDA temp
+	CMP temp2
+	BEQ place_found
+	PHX
+	JSR rom_at
+	PLX
+	LDY #31
+	LDA (q), Y
+	BEQ not_before
+	INX
+
+.not_before
+	INC temp
+	BRA next_before
+
+.place_found
+	STX chosen + ROMS
+	STZ top + ROMS
+	TXA
+	SEC
+	SBC #LINES - 1
+	BCC top_is_right
+	STA top + ROMS
+
+.top_is_right
+	RTS
+
+\ If the power failed during a save, choose that ROM and say so.
+.find_unfinished
+	STZ place
+
+.is_unfinished
+	LDA place
+	JSR rom_at
+	LDY #31
+	LDA (q), Y
+	CMP #UNFINISHED
+	BEQ an_unfinished
+	INC place
+	LDA place
+	CMP #99
+	BNE is_unfinished
+	RTS
+
+.an_unfinished
+	JSR begin_message
+	JSR to_name
+	LDX #21
+	JSR print_string
+	JSR print
+	EQUS " isn't finished", END
+	STZ to_message
+	LDA place
+	JMP choose_place
+
+\ RETURN on an unfinished ROM. chosen_entry has set q, place and thing.
+.complete_rom
+	LDA place
+	STA completing
+	LDX #21
+
+.suggest_name
+	LDA thing, X
+	STA default_name, X
+	DEX
+	BPL suggest_name
+	JSR file_page
+	JSR print_thing
+	JSR print
+	EQUS " isn't finished.", 13, 10
+	EQUS " Its file is needed to complete it.", END
+	BRA ask_rom_file
+
+.add_rom
+	LDA #255
+	STA completing
+	STZ default_name
+	JSR file_page
+	JSR print
+	EQUS "Add a file to the library", END
+
+.ask_rom_file
+	JSR file_help
+	JSR ask_file
+	EQUS "Which file?", 0
+	JSR fetch_rom
+	JSR name_record
+	\ The rest of its entry
+	LDA #HI(IMAGE)
+	JSR crc_from
+	LDX #3
+
+.invert_crc
+	LDA crc, X
+	EOR #&FF
+	STA RECORD, X
+	DEX
+	BPL invert_crc
+	LDA kind
+	STA RECORD + 25
+	LDA file_block + 10
+	STA RECORD + 26
+	LDA file_block + 11
+	STA RECORD + 27
+	STZ RECORD + 28
+	LDA completing
+	CMP #255
+	BEQ is_it_there
+	JSR rom_at
+	JSR same_crc
+	BNE another_rom
+	LDA completing
+	STA place
+	JMP use_its_entry
+
+.another_rom
+	JSR set_message
+	EQUS "It isn't the ROM that is unfinished", END
+	JMP main
+
+\ Is that ROM or that name there already?
+.is_it_there
+	STZ place
+
+.is_it_this
+	LDA place
+	JSR rom_at
+	LDY #31
+	LDA (q), Y
+	CMP #FINISHED
+	BEQ compare_both
+	CMP #UNFINISHED
+	BNE not_this
+
+.compare_both
+	JSR same_crc
+	BNE is_name_used
+	LDY #31
+	LDA (q), Y
+	CMP #UNFINISHED
+	BNE it_is_there
+	JMP use_its_entry
+
+.it_is_there
+	JSR begin_message
+	JSR print
+	EQUS "It is there: ", END
+	JSR to_name
+	LDX #21
+	JSR print_string
+	JMP main
+
+.is_name_used
+	JSR same_name
+	BNE not_this
+	JSR begin_message
+	JSR print
+	EQUS "There is already a ", END
+	JSR print_thing
+	JMP main
+
+.not_this
+	INC place
+	LDA place
+	CMP #99
+	BNE is_it_this
+	JSR count_free
+	BNE some_free
+	JSR set_message
+	EQUS "There is no free place", END
+	JMP main
+
+.some_free
+	LDA free_place
+	STA place
+	BRA seal_record
+
+\ Complete the one at (q), which is in place, with the name that it has. If the power
+\ failed in the middle of the name, the rest of it is &FF: that comes from the file's.
+.use_its_entry
+	LDY #4
+
+.copy_its_name
+	LDA (q), Y
+	CMP #&FF
+	BEQ from_its_file
+	STA RECORD, Y
+
+.from_its_file
+	LDA RECORD, Y
+	BEQ its_name_done
+	INY
+	CPY #25
+	BNE copy_its_name
+
+.its_name_done
+	CPY #25
+	BCS its_name_copied
+	LDA #0
+	STA RECORD, Y
+	INY
+	BRA its_name_done
+
+.its_name_copied
+	JSR name_to_thing
+
+.seal_record
+	LDA place
+	STA RECORD_NUMBER
+	POINT pointer, RECORD
+	LDA #32
+	STA size
+	JSR sum_entry
+	LDA crc
+	STA RECORD + 29
+	LDA crc + 1
+	STA RECORD + 30
+	LDA #FINISHED
+	STA RECORD + 31
+	JSR print
+	EQUB 26, 12, END
+	JSR file_page
+	JSR print
+	EQUS "Save ", END
+	JSR print_thing
+	JSR print
+	EQUS " in place ", END
+	LDA place
+	JSR print_number
+	JSR print
+	EQUB 13, 10, 10
+	EQUS " It stays there without power.", 13, 10
+	EQUS " Leave the power on until it is done.", 13, 10, 10
+	EQUS " Go on? (Y/N) ", END
+	LDA #0
+	JSR yes_or_no
+	BCC dont_write
+	LDA #SAVE_ROM
+	JSR write_flash
+	JSR print
+	EQUS " is in the library", END
+	LDA RECORD_NUMBER
+	JSR choose_place
+	JMP main
+
+.dont_write
+	JMP not_changed
+
+\ Do action A, which writes to flash, then begin a message with thing. If it fails, say why
+\ and go back to the list.
+.write_flash
+	PHA
+	JSR print
+	EQUB 13, 10, 10
+	EQUS " Working: the keys stop for a while", END
+	BYTE 229, 1, 0
+	STZ have_directory
+	PLA
+	JSR use_one_rom
+	PHA
+	BNE look_again
+	JSR check_directory
+	LDA result
+	BNE cant_look
+	DEC have_directory
+	PLA
+	JSR begin_message
+	JMP print_thing
+
+\ How far did it get? The list is wrong until it is read again.
+.look_again
+	JSR read_it
+	BNE cant_look
+	JSR find_unfinished			\ and choose it
+	BRA write_failed
+
+.cant_look
+	STZ screen
+
+.write_failed
+	PLA
+	BNE write_reason
+	LDA #6						\ "the directory is damaged"
+
+.write_reason
+	JMP failed
+
+\ The name for the library is the file's, without a drive or a directory.
+.name_record
+	LDX #0
+	LDY #0
+
+.find_leaf
+	LDA file_name, X
+	INX
+	CMP #13
+	BEQ leaf_found
+	CMP #'.'
+	BNE find_leaf
+	TXA
+	TAY
+	BRA find_leaf
+
+.leaf_found
+	LDX #0
+
+.leaf_letter
+	LDA file_name, Y
+	INY
+	CMP #13
+	BEQ leaf_done
+	CMP #' ' + 1
+	BCC leaf_letter
+	CMP #34						\ quotes
+	BEQ leaf_letter
+	STA RECORD + 4, X
+	INX
+	CPX #21
+	BNE leaf_letter
+
+.leaf_done
+	CPX #21
+	BCS name_to_thing
+	STZ RECORD + 4, X
+	INX
+	BRA leaf_done
+
+.name_to_thing
+	STZ thing + 21
+	LDX #20
+
+.to_thing
+	LDA RECORD + 4, X
+	STA thing, X
+	DEX
+	BPL to_thing
+	RTS
+
+\ Z is set if the entry at (q) has the same CRC as RECORD.
+.same_crc
+	LDY #3
+
+.same_crc_byte
+	LDA (q), Y
+	CMP RECORD, Y
+	BNE not_the_same
+	DEY
+	BPL same_crc_byte
+	LDA #0
+
+.not_the_same
+	RTS
+
+\ The same for its name. Capitals make no difference.
+.same_name
+	LDY #4
+
+.same_letter
+	LDA (q), Y
+	JSR to_capital
+	STA temp
+	LDA RECORD, Y
+	JSR to_capital
+	CMP temp
+	BNE not_the_same
+	INY
+	CPY #25
+	BNE same_letter
+	RTS
+
+.to_capital
+	CMP #'a'
+	BCC is_capital
+	CMP #'z' + 1
+	BCS is_capital
+	AND #&DF
+
+.is_capital
+	RTS
+
+\ f3 in the library: delete the ROM or the collection
+.delete
+	LDA count
+	BNE some_to_delete
+	RTS
+
+.some_to_delete
+	JSR chosen_entry
+	LDX place
+	INX
+	BNE not_the_stored_one
+	JSR set_message
+	EQUS "The stored MegaROM can't be deleted", END
+	JMP main
+
+\ Its entry is the same but for the mark
+.not_the_stored_one
+	LDY #30
+	LDX #0
+	LDA screen
+	CMP #COLLECTIONS
+	BNE copy_entry
+	LDY #26
+	LDX #99
+
+.copy_entry
+	STZ RECORD + 27
+	STZ RECORD + 31
+
+.copy_entry_byte
+	LDA (q), Y
+	STA RECORD, Y
+	DEY
+	BPL copy_entry_byte
+	TXA
+	CLC
+	ADC place
+	STA RECORD_NUMBER
+	CPX #0
+	BNE can_delete
+	\ Does a collection use it?
+	STZ row
+
+.each_collection
+	LDA row
+	JSR collection_at
+	LDY #27
+	LDA (q), Y
+	BEQ next_collection
+	LDY #23
+
+.is_it_used
+	LDA (q), Y
+	CMP place
+	BEQ it_is_used
+	DEY
+	CPY #15
+	BNE is_it_used
+
+.next_collection
+	INC row
+	LDA row
+	CMP #32
+	BNE each_collection
+	BRA can_delete
+
+.it_is_used
+	JSR begin_message
+	JSR print
+	EQUS "It is in collection ", END
+	LDX #16
+	JSR print_string
+	JMP main
+
+.can_delete
+	JSR file_page
+	JSR print
+	EQUS "Delete ", END
+	JSR print_thing
+	JSR print
+	EQUS "?", 13, 10, 10
+	EQUS " It can't be brought back, and its", 13, 10
+	EQUS " place stays used until the library is", 13, 10
+	EQUS " written again from the PC.", 13, 10, 10
+	EQUS " Go on? (Y/N) ", END
+	LDA #0
+	JSR yes_or_no
+	BCC dont_delete
+	LDA #WRITE_RECORD
+	JSR write_flash
+	JSR print
+	EQUS " is deleted", END
+	JMP main
+
+.dont_delete
+	JMP not_changed
+
+\ ----------------------------------------------------------------------------
 
 \ An entry is 32 bytes and a collection 28. Both, and the heading, end with a CRC-16 of
 \ what is before it, and then a mark.
@@ -3443,6 +4003,38 @@ GUARD &C000
 	BEQ not_finished
 	CMP #FINISHED
 	BNE bad
+	JSR sum_entry
+	LDA (pointer), Y
+	CMP crc
+	BNE bad
+	INY
+	LDA (pointer), Y
+	CMP crc + 1
+	BNE bad
+	LDA #FINISHED
+	RTS
+
+.not_finished
+	DEY
+	BMI empty
+	LDA (pointer), Y
+	CMP #&FF
+	BEQ not_finished
+	LDA #UNFINISHED
+	RTS
+
+.empty
+	LDA #NOTHING
+
+.entry_done
+	RTS
+
+.bad
+	LDA #DAMAGED
+	RTS
+
+\ crc = the CRC-16 of the entry at (pointer), and Y = where it goes. Keeps X.
+.sum_entry
 	LDA #&FF
 	STA crc
 	STA crc + 1
@@ -3477,33 +4069,6 @@ GUARD &C000
 	INY
 	CPY length
 	BNE sum_byte
-	LDA (pointer), Y
-	CMP crc
-	BNE bad
-	INY
-	LDA (pointer), Y
-	CMP crc + 1
-	BNE bad
-	LDA #FINISHED
-	RTS
-
-.not_finished
-	DEY
-	BMI empty
-	LDA (pointer), Y
-	CMP #&FF
-	BEQ not_finished
-	LDA #UNFINISHED
-	RTS
-
-.empty
-	LDA #NOTHING
-
-.entry_done
-	RTS
-
-.bad
-	LDA #DAMAGED
 	RTS
 
 \ ----------------------------------------------------------------------------

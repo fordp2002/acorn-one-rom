@@ -1,5 +1,30 @@
+diff --git a/plugins/user/host-control/src/flash_erase.c b/plugins/user/host-control/src/flash_erase.c
+index 069b9e0a..ffa7a1a4 100644
+--- a/plugins/user/host-control/src/flash_erase.c
++++ b/plugins/user/host-control/src/flash_erase.c
+@@ -35,7 +35,8 @@
+ // is the logic under test, and runs on a host unchanged.
+ //
+ // Erase and program take separate addresses and sizes.  An erase covers whole
+-// 4KB sectors, a program whole 256-byte pages.
++// 4KB sectors, a program whole 256-byte pages.  An erase size of 0 is for a
++// program that only changes 1s to 0s.
+ ORA_SECTION(".flash_erase_fn") __attribute__((noinline))
+ void flash_erase_critical(
+     flash_exit_xip_fn_t             exit_xip,
+@@ -52,7 +53,9 @@ void flash_erase_critical(
+ ) {
+     uint32_t primask = flash_irq_disable();
+     exit_xip();
+-    range_erase(erase_offs, erase_size, FLASH_BLOCK_SIZE, FLASH_BLOCK_ERASE_CMD);
++    if (erase_size != 0u) {
++        range_erase(erase_offs, erase_size, FLASH_BLOCK_SIZE, FLASH_BLOCK_ERASE_CMD);
++    }
+     range_program(program_offs, data, program_size);
+     select_xip(3u, clkdiv);
+     flush_cache();
 diff --git a/plugins/user/host-control/src/host_control_main.c b/plugins/user/host-control/src/host_control_main.c
-index 77ab5f0f..36263828 100644
+index 77ab5f0f..6d16fbf8 100644
 --- a/plugins/user/host-control/src/host_control_main.c
 +++ b/plugins/user/host-control/src/host_control_main.c
 @@ -135,6 +135,7 @@ const uint8_t protocol_version[4] = {
@@ -10,9 +35,9 @@ index 77ab5f0f..36263828 100644
  #define GRP_RESET       0xAAu
  
  // Control commands
-@@ -321,6 +322,39 @@ _Static_assert((uint32_t)LED_MAX_HOLD * 100u <= ORA_LED_MAX_HOLD_MS,
- #define CMD_GET_METADATA_ARRAY          0x04u
- #define CMD_GET_COMMISSIONING_INSTANCE  0x05u
+@@ -325,6 +326,58 @@ _Static_assert((uint32_t)LED_MAX_HOLD * 100u <= ORA_LED_MAX_HOLD_MS,
+ #define NV_STORAGE_SIZE 4096u
+ _Static_assert(NV_STORAGE_SIZE <= 32768u, "Max NV_STORAGE_SIZE is 32KB per the RBCP specification");
  
 +// Library commands: ROMs kept in the flash after the stored image.  Specified in
 +// docs/reference/library.md of the acorn-one-rom repository.
@@ -20,6 +45,8 @@ index 77ab5f0f..36263828 100644
 +#define CMD_GET_PLACE_CRC               0x01u
 +#define CMD_GET_BANK_CRC                0x02u
 +#define CMD_COPY_TO_BANK                0x03u
++#define CMD_SAVE_BANK                   0x04u
++#define CMD_WRITE_ENTRY                 0x05u
 +
 +// The version of these commands, for GET_LIBRARY_INFO.
 +#define LIBRARY_COMMANDS_VERSION        1u
@@ -31,6 +58,9 @@ index 77ab5f0f..36263828 100644
 +_Static_assert(LIBRARY_FLASH_OFFSET + LIBRARY_PLACES * LIBRARY_ROM_SIZE == 0x200000u,
 +               "The library must end where a 2MB flash does");
 +
++// The second copy of the directory, below the places.
++#define LIBRARY_COPY_FLASH_OFFSET       0x70000u
++
 +// The place number meaning no ROM, for COPY_TO_BANK.
 +#define LIBRARY_PLACE_NONE              0xFEu
 +
@@ -39,6 +69,19 @@ index 77ab5f0f..36263828 100644
 +#define LIBRARY_HEADING_MARK            31u
 +#define LIBRARY_FORMAT_VERSION          1u
 +#define LIBRARY_MARK_FINISHED           0x5Au
++#define LIBRARY_MARK_UNFINISHED         0xFFu
++#define LIBRARY_MARK_DELETED            0x00u
++
++// The directory's records: a heading, an entry for each place, then the
++// collections.  The last byte of each is its mark.
++#define LIBRARY_ENTRY_SIZE              32u
++#define LIBRARY_COLLECTIONS             32u
++#define LIBRARY_COLLECTION_SIZE         28u
++#define LIBRARY_RECORDS                 (LIBRARY_PLACES + LIBRARY_COLLECTIONS)
++_Static_assert((1u + LIBRARY_PLACES) * LIBRARY_ENTRY_SIZE +
++               LIBRARY_COLLECTIONS * LIBRARY_COLLECTION_SIZE == NV_STORAGE_SIZE,
++               "The directory must fill NV storage");
++_Static_assert(LIBRARY_RECORDS <= 0xAAu, "0xAA must not be a record");
 +
 +#if defined(ORA_HOST_TEST)
 +const uint8_t *rbcp_host_test_library(void);
@@ -46,11 +89,135 @@ index 77ab5f0f..36263828 100644
 +#else
 +#define LIBRARY_START ((const uint8_t *)(0x10000000u + LIBRARY_FLASH_OFFSET))
 +#endif
++#define LIBRARY_COPY_START (LIBRARY_START - (LIBRARY_FLASH_OFFSET - LIBRARY_COPY_FLASH_OFFSET))
 +
- // NV Storage size supported by this RBCP implementation
- #define NV_STORAGE_SIZE 4096u
- _Static_assert(NV_STORAGE_SIZE <= 32768u, "Max NV_STORAGE_SIZE is 32KB per the RBCP specification");
-@@ -3099,6 +3133,156 @@ static bool __attribute__((noinline)) exec_get_metadata_array(void) {
+ // Flash program granularity.  Erase granularity is NV_STORAGE_SIZE.
+ #define NV_FLASH_PAGE   256u
+ 
+@@ -393,14 +446,17 @@ typedef enum {
+     NV_DEFER_NONE   = 0u,
+     NV_DEFER_SLOT   = 1u,  // stage in a RAM slot
+     NV_DEFER_NOSLOT = 2u,  // stage on the stack
++    LIBRARY_DEFER_SAVE  = 3u,
++    LIBRARY_DEFER_ENTRY = 4u,
+ } __attribute__((packed)) nv_defer_kind_t;
+ _Static_assert(sizeof(nv_defer_kind_t) == 1,
+                "nv_defer_kind_t must be one byte");
+ 
+ typedef struct {
+     nv_defer_kind_t kind;
+-    uint8_t byte;    // NOSLOT: the byte to write
+-    uint8_t offset;  // NOSLOT: where in the window to write it
++    uint8_t byte;    // NOSLOT: the byte to write.  LIBRARY: the place or record
++    uint8_t offset;  // NOSLOT: where in the window to write it.  LIBRARY: the bank
++    uint8_t slot;    // LIBRARY: the RAM slot
+ } nv_deferred_t;
+ 
+ static nv_state_t s_nv_state;
+@@ -772,6 +828,7 @@ static void init_nv_state(void) {
+     s_nv_deferred.kind   = NV_DEFER_NONE;
+     s_nv_deferred.byte   = 0u;
+     s_nv_deferred.offset = 0u;
++    s_nv_deferred.slot   = 0u;
+ }
+ 
+ static void init_rbcp(bool reset_slot_info) {
+@@ -1634,8 +1691,8 @@ static bool __attribute__((noinline)) exec_nv_poke_discard(void) {
+     return true;
+ }
+ 
+-// Erase the whole NV sector and write program_size bytes back at
+-// program_offset within it.
++// Write program_size bytes at program_offs in flash.  If erase is set, erase
++// first the whole of the sector that program_offs is in.
+ //
+ // The bootrom reads program_size bytes from src, however few the caller filled
+ // in.  src needs that many bytes of readable memory behind it.
+@@ -1643,8 +1700,9 @@ static bool __attribute__((noinline)) exec_nv_poke_discard(void) {
+ // Not inlined, so its frame exists only while it runs.
+ static bool __attribute__((noinline)) nv_flash_write(
+     const uint8_t *src,
+-    uint32_t       program_offset,
+-    uint32_t       program_size
++    uint32_t       program_offs,
++    uint32_t       program_size,
++    bool           erase
+ ) {
+     // Look up all bootrom functions while XIP is still active.
+     // On any lookup failure, leave the transaction active so the host
+@@ -1745,11 +1803,10 @@ static bool __attribute__((noinline)) nv_flash_write(
+ 
+     connect_internal_flash();
+ 
+-    // Read clkdiv and compute flash offset before exiting XIP.
+-    uint8_t  clkdiv     = ORA_XIP_CLKDIV();
+-    uint32_t flash_offs = ORA_FLASH_OFFSET(__nv_storage_start);
++    // Read clkdiv before exiting XIP.
++    uint8_t clkdiv = ORA_XIP_CLKDIV();
+ 
+-    // Erase the whole sector and write back the one page the caller staged.
++    // Erase the whole sector and write back what the caller staged.
+     // Both run between one exit from XIP and one restore of it, so the
+     // bootrom's program function gets the flash in the serial command mode it
+     // needs.  It returns void, so a failed write is not detectable here.
+@@ -1759,10 +1816,10 @@ static bool __attribute__((noinline)) nv_flash_write(
+         flash_range_program,
+         flash_flush_cache,
+         flash_select_xip_read_mode,
+-        flash_offs,
+-        flash_offs + program_offset,
++        program_offs & ~(NV_STORAGE_SIZE - 1u),
++        program_offs,
+         src,
+-        NV_STORAGE_SIZE,
++        erase ? NV_STORAGE_SIZE : 0u,
+         program_size,
+         clkdiv
+     );
+@@ -1771,7 +1828,7 @@ static bool __attribute__((noinline)) nv_flash_write(
+ 
+     exit_exclusive();
+ 
+-    s_log("NPC: complete offs=0x%08X clkdiv=%u", (unsigned)flash_offs,
++    s_log("NPC: complete offs=0x%08X clkdiv=%u", (unsigned)program_offs,
+           (unsigned)clkdiv);
+     return true;
+ }
+@@ -1857,7 +1914,8 @@ static bool __attribute__((noinline)) nv_deferred_run(void) {
+     switch (kind) {
+     case NV_DEFER_SLOT: {
+         bool ok = nv_flash_write(ORA_SRAM_PTR(s_nv_state.staging_base),
+-                                 0u, NV_STORAGE_SIZE);
++                                 ORA_FLASH_OFFSET(__nv_storage_start),
++                                 NV_STORAGE_SIZE, true);
+         if (ok) {
+             nv_discard_impl();
+         }
+@@ -1868,8 +1926,10 @@ static bool __attribute__((noinline)) nv_deferred_run(void) {
+     case NV_DEFER_NOSLOT:
+         break;
+     case NV_DEFER_NONE:
+-        // LCOV_UNREACHABLE_START - run_command calls this only when kind is
+-        // not NV_DEFER_NONE.
++    case LIBRARY_DEFER_SAVE:
++    case LIBRARY_DEFER_ENTRY:
++        // LCOV_UNREACHABLE_START - run_command calls this only for the kinds
++        // above.
+         return false;
+         // LCOV_UNREACHABLE_STOP
+     }
+@@ -1890,7 +1950,9 @@ static bool __attribute__((noinline)) nv_deferred_run(void) {
+     const uint8_t *page = (const uint8_t *)((uintptr_t)buf
+                                             + NV_NOSLOT_SIZE - NV_FLASH_PAGE);
+ 
+-    return nv_flash_write(page, NV_NOSLOT_PAGE, NV_FLASH_PAGE);
++    return nv_flash_write(page,
++                          ORA_FLASH_OFFSET(__nv_storage_start) + NV_NOSLOT_PAGE,
++                          NV_FLASH_PAGE, true);
+ }
+ 
+ // ---------------------------------------------------------------------------
+@@ -3099,6 +3161,425 @@ static bool __attribute__((noinline)) exec_get_metadata_array(void) {
      return true;
  }
  
@@ -103,17 +270,59 @@ index 77ab5f0f..36263828 100644
 +    return true;
 +}
 +
-+static bool __attribute__((noinline)) exec_get_library_info(void) {
++// Whether a directory has a finished heading of a version this knows.
++static bool library_there(const uint8_t *directory) {
 +    static const uint8_t name[8] = { 'O', 'N', 'E', 'R', 'O', 'M', 'L', 'B' };
++    bool there = (directory[LIBRARY_HEADING_VERSION] == LIBRARY_FORMAT_VERSION) &&
++                 (directory[LIBRARY_HEADING_MARK] == LIBRARY_MARK_FINISHED);
++    for (uint8_t i = 0u; i < sizeof(name); i++) {
++        there = there && (directory[i] == name[i]);
++    }
++    return there;
++}
++
++static uint32_t __attribute__((noinline)) library_place_crc(uint8_t place) {
++    const uint8_t *rom = library_place(place);
++    uint32_t crc = 0xFFFFFFFFu;
++    for (uint32_t i = 0u; i < LIBRARY_ROM_SIZE; i++) {
++        crc = crc32_add(crc, rom[i]);
++    }
++    return ~crc;
++}
++
++// The byte at a logical address of a RAM slot.
++static bool library_slot_byte(const uint8_t *image, uint32_t at, uint8_t *byte) {
++    if (s_demangle_data(image[s_map_addr_to_phys(at)], byte) != ORA_RESULT_OK) {
++        s_log("LIBRARY failed: demangle error");
++        return false;
++    }
++    return true;
++}
++
++static bool __attribute__((noinline)) library_bank_crc(
++    uint8_t bank, const uint8_t *image, uint32_t *crc_out
++) {
++    uint32_t start = (uint32_t)bank * LIBRARY_ROM_SIZE;
++    uint32_t crc = 0xFFFFFFFFu;
++    for (uint32_t i = 0u; i < LIBRARY_ROM_SIZE; i++) {
++        uint8_t byte;
++        if (!library_slot_byte(image, start + i, &byte)) {
++            return false;
++        }
++        crc = crc32_add(crc, byte);
++    }
++    *crc_out = ~crc;
++    return true;
++}
++
++static bool __attribute__((noinline)) exec_get_library_info(void) {
 +    if (!library_room_for_response()) {
 +        return false;
 +    }
-+    bool there = (__nv_storage_start[LIBRARY_HEADING_VERSION] == LIBRARY_FORMAT_VERSION) &&
-+                 (__nv_storage_start[LIBRARY_HEADING_MARK] == LIBRARY_MARK_FINISHED);
-+    for (uint8_t i = 0u; i < sizeof(name); i++) {
-+        there = there && (__nv_storage_start[i] == name[i]);
-+    }
-+    uint8_t resp[4] = { LIBRARY_COMMANDS_VERSION, LIBRARY_PLACES, there ? 1u : 0u, 0u };
++    uint8_t resp[4] = {
++        LIBRARY_COMMANDS_VERSION, LIBRARY_PLACES, library_there(__nv_storage_start) ? 1u : 0u,
++        1u  // SAVE_BANK and WRITE_ENTRY are here
++    };
 +    data_write(s_state.active_slot, 0u, resp, sizeof(resp));
 +    return true;
 +}
@@ -129,13 +338,7 @@ index 77ab5f0f..36263828 100644
 +        s_log("GET_PLACE_CRC failed: place %u", (unsigned)place);
 +        return false;
 +    }
-+
-+    const uint8_t *rom = library_place(place);
-+    uint32_t crc = 0xFFFFFFFFu;
-+    for (uint32_t i = 0u; i < LIBRARY_ROM_SIZE; i++) {
-+        crc = crc32_add(crc, rom[i]);
-+    }
-+    return library_crc_write(~crc);
++    return library_crc_write(library_place_crc(place));
 +}
 +
 +// The slot may be the one being served.  A CRC of the bank that holds the
@@ -152,18 +355,11 @@ index 77ab5f0f..36263828 100644
 +        return false;
 +    }
 +
-+    const uint8_t *image = ORA_SRAM_PTR(slot_base);
-+    uint32_t start = (uint32_t)bank * LIBRARY_ROM_SIZE;
-+    uint32_t crc = 0xFFFFFFFFu;
-+    for (uint32_t i = 0u; i < LIBRARY_ROM_SIZE; i++) {
-+        uint8_t byte;
-+        if (s_demangle_data(image[s_map_addr_to_phys(start + i)], &byte) != ORA_RESULT_OK) {
-+            s_log("GET_BANK_CRC failed: demangle error");
-+            return false;
-+        }
-+        crc = crc32_add(crc, byte);
++    uint32_t crc;
++    if (!library_bank_crc(bank, ORA_SRAM_PTR(slot_base), &crc)) {
++        return false;
 +    }
-+    return library_crc_write(~crc);
++    return library_crc_write(crc);
 +}
 +
 +// Copy a ROM from flash to a bank of a RAM slot that isn't being served, or fill
@@ -204,10 +400,250 @@ index 77ab5f0f..36263828 100644
 +    return ok;
 +}
 +
++// Take the arguments of a command that writes to the library: a place or record,
++// a bank, and a RAM slot that isn't being served.  library_save or library_write_entry
++// does the rest, as a flash write needs the stack that dispatch is on.
++static bool __attribute__((noinline)) library_defer(nv_defer_kind_t kind, uint8_t limit) {
++    uint8_t number = ring_read_byte();
++    uint8_t bank   = ring_read_byte();
++    uint8_t slot   = ring_read_byte();
++
++    s_log("LIBRARY write: kind=%u number=%u bank=%u slot=%u", (unsigned)kind,
++          (unsigned)number, (unsigned)bank, (unsigned)slot);
++
++    // 0xAA is above both limits, so this rejects it too.
++    if (number >= limit) {
++        s_log("LIBRARY failed: number %u", (unsigned)number);
++        return false;
++    }
++    if (!library_bank_valid(bank, slot)) {
++        return false;
++    }
++    if (slot == active_ram_slot()) {
++        s_log("LIBRARY failed: slot %u is being served", (unsigned)slot);
++        return false;
++    }
++    if (s_nv_state.active) {
++        s_log("LIBRARY failed: NV transaction in progress");
++        return false;
++    }
++    if (!library_there(__nv_storage_start) || !library_there(LIBRARY_COPY_START)) {
++        s_log("LIBRARY failed: no library");
++        return false;
++    }
++
++    s_nv_deferred.kind   = kind;
++    s_nv_deferred.byte   = number;
++    s_nv_deferred.offset = bank;
++    s_nv_deferred.slot   = slot;
++    // The page buffer is in the slot.
++    ram_slot_changed(slot);
++    return true;
++}
++
++// 256 bytes in a row of a RAM slot that hold nothing of this bank, to make up a
++// page for flash in.  The bytes of a bank are scattered through the slot, but all
++// have the same A15, so the page has the other.  NULL if A15 is in the low 8 bits
++// of a byte's place, as no page would do.
++static uint8_t *library_page_buffer(uint8_t *image, uint8_t bank) {
++    uint32_t mine  = s_map_addr_to_phys((uint32_t)bank * LIBRARY_ROM_SIZE);
++    uint32_t other = s_map_addr_to_phys(((uint32_t)bank * LIBRARY_ROM_SIZE) ^ 0x8000u);
++    if ((mine ^ other) < NV_FLASH_PAGE) {
++        // LCOV_UNREACHABLE_START - no board that serves a 128 KB ROM has it there.
++        s_log("LIBRARY failed: no page buffer");
++        return NULL;
++        // LCOV_UNREACHABLE_STOP
++    }
++    return &image[other & ~(NV_FLASH_PAGE - 1u)];
++}
++
++static uint32_t library_entry_crc(const uint8_t *entry) {
++    return (uint32_t)entry[0] | ((uint32_t)entry[1] << 8u) |
++           ((uint32_t)entry[2] << 16u) | ((uint32_t)entry[3] << 24u);
++}
++
++// The functions from here to library_write_entry take their place or record,
++// bank and slot from s_nv_deferred, to use less stack.
++
++static uint8_t *library_image(void) {
++    uint32_t slot_base = 0u;
++    (void)s_get_ram_slot_info(s_nv_deferred.slot, &slot_base, NULL, NULL);
++    return ORA_SRAM_PTR(slot_base);
++}
++
++// Where a record is in the directory.
++static uint32_t library_record_start(void) {
++    uint32_t record = s_nv_deferred.byte;
++    if (record < LIBRARY_PLACES) {
++        return (1u + record) * LIBRARY_ENTRY_SIZE;
++    }
++    return (1u + LIBRARY_PLACES) * LIBRARY_ENTRY_SIZE +
++           (record - LIBRARY_PLACES) * LIBRARY_COLLECTION_SIZE;
++}
++
++static uint32_t library_record_size(void) {
++    return (s_nv_deferred.byte < LIBRARY_PLACES) ? LIBRARY_ENTRY_SIZE
++                                                 : LIBRARY_COLLECTION_SIZE;
++}
++
++// Whether SAVE_BANK may go ahead.  The place's entry must have the CRC of the ROM
++// in the bank already, and not be finished.
++static bool __attribute__((noinline)) library_save_valid(void) {
++    const uint8_t *entry = &__nv_storage_start[library_record_start()];
++    uint32_t crc;
++    if (entry[LIBRARY_ENTRY_SIZE - 1u] != LIBRARY_MARK_UNFINISHED) {
++        s_log("SAVE_BANK failed: place %u is in use", (unsigned)s_nv_deferred.byte);
++        return false;
++    }
++    if (!library_bank_crc(s_nv_deferred.offset, library_image(), &crc) ||
++        (crc != library_entry_crc(entry))) {
++        s_log("SAVE_BANK failed: the entry has another CRC");
++        return false;
++    }
++    return true;
++}
++
++static bool __attribute__((noinline)) library_save_done(void) {
++    const uint8_t *entry = &__nv_storage_start[library_record_start()];
++    if (library_place_crc(s_nv_deferred.byte) != library_entry_crc(entry)) {
++        s_log("SAVE_BANK failed: it reads back wrong");
++        return false;
++    }
++    return true;
++}
++
++// Whether WRITE_ENTRY may go ahead: whether both copies of a record can become the
++// one at the start of the bank.  Flash can only change a 1 to a 0 without an erase.
++// A finished record can only be deleted.  A ROM's can be finished only when the ROM
++// is there.
++static bool __attribute__((noinline)) library_entry_valid(void) {
++    const uint8_t *image = library_image();
++    uint32_t from = (uint32_t)s_nv_deferred.offset * LIBRARY_ROM_SIZE;
++    uint32_t at   = library_record_start();
++    uint32_t last = library_record_size() - 1u;
++    uint32_t crc  = 0u;
++    uint8_t byte  = 0u;
++    for (uint32_t i = 0u; i <= last; i++) {
++        if (!library_slot_byte(image, from + i, &byte)) {
++            return false;
++        }
++        if (i < 4u) {
++            crc |= (uint32_t)byte << (8u * i);
++        }
++        for (uint8_t second = 0u; second < 2u; second++) {
++            const uint8_t *old = &(second ? LIBRARY_COPY_START : __nv_storage_start)[at];
++            bool fixed = (old[last] != LIBRARY_MARK_UNFINISHED) && (i != last);
++            if (((byte & (uint8_t)~old[i]) != 0u) || (fixed && (byte != old[i]))) {
++                s_log("WRITE_ENTRY failed: record %u can't become that",
++                      (unsigned)s_nv_deferred.byte);
++                return false;
++            }
++        }
++    }
++    if (byte == LIBRARY_MARK_FINISHED) {
++        if ((s_nv_deferred.byte < LIBRARY_PLACES) &&
++            (library_place_crc(s_nv_deferred.byte) != crc)) {
++            s_log("WRITE_ENTRY failed: the ROM isn't in place %u",
++                  (unsigned)s_nv_deferred.byte);
++            return false;
++        }
++        return true;
++    }
++    return (byte == LIBRARY_MARK_UNFINISHED) || (byte == LIBRARY_MARK_DELETED);
++}
++
++static bool __attribute__((noinline)) library_entry_done(void) {
++    const uint8_t *image = library_image();
++    uint32_t from = (uint32_t)s_nv_deferred.offset * LIBRARY_ROM_SIZE;
++    uint32_t at   = library_record_start();
++    for (uint32_t i = 0u; i < library_record_size(); i++) {
++        uint8_t byte;
++        if (!library_slot_byte(image, from + i, &byte) ||
++            (__nv_storage_start[at + i] != byte) || (LIBRARY_COPY_START[at + i] != byte)) {
++            s_log("WRITE_ENTRY failed: it reads back wrong");
++            return false;
++        }
++    }
++    return true;
++}
++
++// Make up a page of the ROM in the page buffer.
++static uint8_t * __attribute__((noinline)) library_rom_page(uint32_t at) {
++    uint8_t *image = library_image();
++    uint8_t *page  = library_page_buffer(image, s_nv_deferred.offset);
++    uint32_t from  = (uint32_t)s_nv_deferred.offset * LIBRARY_ROM_SIZE + at;
++    for (uint32_t i = 0u; (page != NULL) && (i < NV_FLASH_PAGE); i++) {
++        if (!library_slot_byte(image, from + i, &page[i])) {
++            page = NULL;
++        }
++    }
++    return page;
++}
++
++// Make up a page of the directory in the page buffer, with 0xFF, which changes
++// nothing, for all but the record.
++static uint8_t * __attribute__((noinline)) library_entry_page(uint32_t start) {
++    uint8_t *image = library_image();
++    uint8_t *page  = library_page_buffer(image, s_nv_deferred.offset);
++    uint32_t from  = (uint32_t)s_nv_deferred.offset * LIBRARY_ROM_SIZE;
++    uint32_t at    = library_record_start();
++    uint32_t end   = at + library_record_size();
++    for (uint32_t i = 0u; (page != NULL) && (i < NV_FLASH_PAGE); i++) {
++        page[i] = 0xFFu;
++        if ((start + i >= at) && (start + i < end) &&
++            !library_slot_byte(image, from + (start + i - at), &page[i])) {
++            page = NULL;
++        }
++    }
++    return page;
++}
++
++// Save a bank of a RAM slot as the ROM in a place.
++static bool __attribute__((noinline)) library_save(void) {
++    if (!library_save_valid()) {
++        return false;
++    }
++    for (uint32_t at = 0u; at < LIBRARY_ROM_SIZE; at += NV_FLASH_PAGE) {
++        const uint8_t *page = library_rom_page(at);
++        if ((page == NULL) ||
++            !nv_flash_write(page,
++                            LIBRARY_FLASH_OFFSET + s_nv_deferred.byte * LIBRARY_ROM_SIZE + at,
++                            NV_FLASH_PAGE, (at % NV_STORAGE_SIZE) == 0u)) {
++            return false;
++        }
++    }
++    return library_save_done();
++}
++
++// Write a record to both copies of the directory, with no erase.  A record can be in
++// two pages, and the one with its mark is written last.  If the power fails between
++// the copies, doing it again makes them the same.
++static bool __attribute__((noinline)) library_write_entry(void) {
++    if (!library_entry_valid()) {
++        return false;
++    }
++    uint32_t first = library_record_start() / NV_FLASH_PAGE;
++    uint32_t last  = (library_record_start() + library_record_size() - 1u) / NV_FLASH_PAGE;
++    for (uint8_t second = 0u; second < 2u; second++) {
++        for (uint32_t n = first; n <= last; n++) {
++            const uint8_t *page = library_entry_page(n * NV_FLASH_PAGE);
++            if ((page == NULL) ||
++                !nv_flash_write(page,
++                                n * NV_FLASH_PAGE +
++                                (second ? LIBRARY_COPY_FLASH_OFFSET
++                                        : ORA_FLASH_OFFSET(__nv_storage_start)),
++                                NV_FLASH_PAGE, false)) {
++                return false;
++            }
++        }
++    }
++    return library_entry_done();
++}
++
  // ---------------------------------------------------------------------------
  // Command dispatch
  // ---------------------------------------------------------------------------
-@@ -3169,6 +3353,14 @@ static uint8_t cmd_arg_count(uint8_t group, uint8_t cmd) {
+@@ -3169,6 +3650,16 @@ static uint8_t cmd_arg_count(uint8_t group, uint8_t cmd) {
              default:                             return 0u;
          }
      }
@@ -215,14 +651,16 @@ index 77ab5f0f..36263828 100644
 +        switch (cmd) {
 +            case CMD_GET_PLACE_CRC: return 1u;
 +            case CMD_GET_BANK_CRC:  return 2u;
-+            case CMD_COPY_TO_BANK:  return 3u;
++            case CMD_COPY_TO_BANK:
++            case CMD_SAVE_BANK:
++            case CMD_WRITE_ENTRY:   return 3u;
 +            default:                return 0u;
 +        }
 +    }
      return 0u;
  }
  
-@@ -3503,6 +3695,32 @@ static bool dispatch(
+@@ -3503,6 +3994,38 @@ static bool dispatch(
              }
              break;
  
@@ -246,6 +684,12 @@ index 77ab5f0f..36263828 100644
 +                case CMD_COPY_TO_BANK:
 +                    ok = exec_copy_to_bank();
 +                    break;
++                case CMD_SAVE_BANK:
++                    ok = library_defer(LIBRARY_DEFER_SAVE, LIBRARY_PLACES);
++                    break;
++                case CMD_WRITE_ENTRY:
++                    ok = library_defer(LIBRARY_DEFER_ENTRY, LIBRARY_RECORDS);
++                    break;
 +                default:
 +                    ok = false;
 +                    break;
@@ -255,25 +699,113 @@ index 77ab5f0f..36263828 100644
          case GRP_RESET:
              switch (cmd) {
                  case CMD_RBCP_RESET:
+@@ -3566,7 +4089,14 @@ static bool run_command(uint8_t group, uint8_t cmd) {
+ 
+     // The flash sequence needs the stack dispatch was standing on.  It runs
+     // before cmd_end, so completion is not signalled early.
+-    if (s_nv_deferred.kind != NV_DEFER_NONE) {
++    // Each of these calls nv_flash_write from no deeper than nv_deferred_run does.
++    if (s_nv_deferred.kind == LIBRARY_DEFER_SAVE) {
++        s_nv_deferred.kind = NV_DEFER_NONE;
++        ok = library_save();
++    } else if (s_nv_deferred.kind == LIBRARY_DEFER_ENTRY) {
++        s_nv_deferred.kind = NV_DEFER_NONE;
++        ok = library_write_entry();
++    } else if (s_nv_deferred.kind != NV_DEFER_NONE) {
+         ok = nv_deferred_run();
+     }
+ 
 diff --git a/rust/rbcp-tester/csrc/host_shim.c b/rust/rbcp-tester/csrc/host_shim.c
-index 90bbb3f7..76212917 100644
+index 90bbb3f7..995d5841 100644
 --- a/rust/rbcp-tester/csrc/host_shim.c
 +++ b/rust/rbcp-tester/csrc/host_shim.c
-@@ -482,6 +482,27 @@ uint32_t ora_host_test_nv_storage_size(void) {
-     return SHIM_NV_STORAGE_SIZE;
+@@ -348,6 +348,42 @@ uint32_t ora_host_test_staged_fn_size(const void *start, const void *end) {
+     return SHIM_ERASE_FN_SIZE;
  }
  
-+// The flash that holds the library's ROMs.  The plugin only reads it.
-+#define SHIM_LIBRARY_SIZE (99u * 0x4000u)
++// The flash that holds the library: the second copy of its directory, then the ROMs.
++#define SHIM_LIBRARY_OFFSET 0x70000u
++#define SHIM_LIBRARY_PLACES 0x4000u
++#define SHIM_LIBRARY_SIZE (100u * 0x4000u)
 +
 +static uint8_t s_library[SHIM_LIBRARY_SIZE];
 +
++// Where some of the library's flash is, or NULL if any of it is outside.
++static uint8_t *shim_library_at(uint32_t offs, uint32_t count) {
++    if (offs < SHIM_LIBRARY_OFFSET || count > SHIM_LIBRARY_SIZE
++        || offs - SHIM_LIBRARY_OFFSET > SHIM_LIBRARY_SIZE - count) {
++        return NULL;
++    }
++    return &s_library[offs - SHIM_LIBRARY_OFFSET];
++}
++
++// How many more pages or sectors change before the power fails.  The one it fails in
++// is half done.  Negative: it doesn't fail.
++static int32_t s_flash_power = -1;
++
++void rbcp_host_test_flash_power(int32_t changes) {
++    s_flash_power = changes;
++}
++
++// How much of this change is done.
++static uint32_t shim_flash_done(uint32_t count) {
++    if (s_flash_power < 0) {
++        return count;
++    }
++    if (s_flash_power == 0) {
++        return 0;
++    }
++    s_flash_power--;
++    return s_flash_power == 0 ? count / 2 : count;
++}
++
+ // --- the bootrom stand-ins ------------------------------------------------
+ 
+ static void shim_connect_internal_flash(void) {
+@@ -375,6 +411,9 @@ static void shim_flash_range_erase(uint32_t offs, uint32_t count, uint32_t block
+     if (!s_flash_log.xip_active && offs == SHIM_NV_FLASH_OFFSET
+         && count <= SHIM_NV_STORAGE_SIZE) {
+         memset(__nv_storage_start, 0xFF, count);
++    } else if (!s_flash_log.xip_active && shim_library_at(offs, count)
++               && offs % 4096u == 0 && count % 4096u == 0) {
++        memset(shim_library_at(offs, count), 0xFF, shim_flash_done(count));
+     } else {
+         s_flash_log.bad_erase = 1;
+     }
+@@ -411,9 +450,17 @@ static void shim_flash_range_program(uint32_t offs, const uint8_t *data, uint32_
+         // Real flash can only clear bits; a program over unerased storage
+         // leaves the AND of the two.  Modelling that rather than a plain copy
+         // is what makes an erase the device skipped visible in the result.
+-        for (uint32_t i = 0; i < count; i++) {
++        uint32_t done = shim_flash_done(count);
++        for (uint32_t i = 0; i < done; i++) {
+             __nv_storage_start[within + i] &= data[i];
+         }
++    } else if (!s_flash_log.xip_active && shim_library_at(offs, count)
++               && offs % 256u == 0 && count % 256u == 0) {
++        uint8_t *to = shim_library_at(offs, count);
++        uint32_t done = shim_flash_done(count);
++        for (uint32_t i = 0; i < done; i++) {
++            to[i] &= data[i];
++        }
+     } else {
+         s_flash_log.bad_program = 1;
+     }
+@@ -482,6 +529,27 @@ uint32_t ora_host_test_nv_storage_size(void) {
+     return SHIM_NV_STORAGE_SIZE;
+ }
+ 
 +const uint8_t *rbcp_host_test_library(void) {
++    return &s_library[SHIM_LIBRARY_PLACES];
++}
++
++const uint8_t *rbcp_host_test_library_flash(void) {
 +    return s_library;
 +}
 +
 +void rbcp_host_test_erase_library(void) {
 +    memset(s_library, 0xFF, sizeof(s_library));
++    s_flash_power = -1;
 +}
 +
 +void rbcp_host_test_seed_library(uint32_t offset, const uint8_t *data, uint32_t len) {
@@ -301,10 +833,10 @@ index 0060edde..aab20ea7 100644
      // SAFETY: as above.
 diff --git a/rust/rbcp-tester/src/suites/extensions/library.rs b/rust/rbcp-tester/src/suites/extensions/library.rs
 new file mode 100644
-index 00000000..5dcecbbe
+index 00000000..cff44516
 --- /dev/null
 +++ b/rust/rbcp-tester/src/suites/extensions/library.rs
-@@ -0,0 +1,346 @@
+@@ -0,0 +1,758 @@
 +//! The library group, 0x81: ROMs kept in flash after the stored image.
 +//!
 +//! Specified in docs/reference/library.md of the acorn-one-rom repository.
@@ -319,11 +851,23 @@ index 00000000..5dcecbbe
 +const GET_PLACE_CRC: u8 = 0x01;
 +const GET_BANK_CRC: u8 = 0x02;
 +const COPY_TO_BANK: u8 = 0x03;
++const SAVE_BANK: u8 = 0x04;
++const WRITE_ENTRY: u8 = 0x05;
 +
 +const PLACES: u8 = 99;
 +const NO_ROM: u8 = 0xFE;
 +const ROM_SIZE: usize = 0x4000;
 +const BANKS: u8 = 8;
++/// The places start this far into the library's flash, after the second directory.
++const PLACES_AT: usize = 0x4000;
++const LIBRARY_SIZE: usize = PLACES_AT + PLACES as usize * ROM_SIZE;
++const DIRECTORY_SIZE: usize = 4096;
++/// Entries, then collections.
++const RECORDS: u8 = PLACES + 32;
++const FINISHED: u8 = 0x5A;
++/// Banks for a ROM and a record.  Each has its page buffer in the bank two away.
++const ROM_BANK: u8 = 0;
++const RECORD_BANK: u8 = 1;
 +
 +/// Places the scenarios fill, with the CRC-32 of [`rom`] for each.
 +const FILLED: [(u8, u32); 3] = [(0, 0x22D3CFE1), (7, 0x6A432FD8), (98, 0xF8D06290)];
@@ -332,6 +876,8 @@ index 00000000..5dcecbbe
 +
 +unsafe extern "C" {
 +    fn rbcp_host_test_erase_library();
++    fn rbcp_host_test_library_flash() -> *const u8;
++    fn rbcp_host_test_flash_power(changes: i32);
 +    fn rbcp_host_test_seed_library(offset: u32, data: *const u8, len: u32);
 +}
 +
@@ -350,7 +896,7 @@ index 00000000..5dcecbbe
 +fn fill_places() {
 +    for (place, _) in FILLED {
 +        let data = rom(place);
-+        let offset = u32::from(place) * ROM_SIZE as u32;
++        let offset = (PLACES_AT + usize::from(place) * ROM_SIZE) as u32;
 +        // SAFETY: as `erase`, and the shim checks the range.
 +        unsafe { rbcp_host_test_seed_library(offset, data.as_ptr(), data.len() as u32) }
 +    }
@@ -448,7 +994,7 @@ index 00000000..5dcecbbe
 +        bus.seed_nv(0, &h);
 +        bus.issue_cmd(&s, GROUP, GET_LIBRARY_INFO, &[])
 +            .map_err(|e| format!("GET_LIBRARY_INFO: {e}"))?;
-+        bus.expect_data(&s, 0, &[1, PLACES, there, 0], "GET_LIBRARY_INFO response")
++        bus.expect_data(&s, 0, &[1, PLACES, there, 1], "GET_LIBRARY_INFO response")
 +            .map_err(|e| format!("{e} (heading {h:02X?})"))?;
 +    }
 +    Ok(Outcome::Pass)
@@ -609,18 +1155,23 @@ index 00000000..5dcecbbe
 +    Ok(Outcome::Pass)
 +}
 +
-+fn every_command(spare: u8) -> [(u8, Vec<u8>); 4] {
++fn every_command(spare: u8) -> [(u8, Vec<u8>); 6] {
 +    [
 +        (GET_LIBRARY_INFO, vec![]),
 +        (GET_PLACE_CRC, vec![0]),
 +        (GET_BANK_CRC, vec![1, spare]),
-+        (COPY_TO_BANK, vec![0, 1, spare]),
++        (COPY_TO_BANK, vec![0, 5, spare]),
++        (WRITE_ENTRY, vec![1, 1, spare]),
++        (SAVE_BANK, vec![1, 0, spare]),
 +    ]
 +}
 +
 +/// Outside command-response mode they do nothing.
 +pub fn not_valid_in_command_mode(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
 +    let (s, spare) = prepare!(bus, ctx);
++    ready_to_save(bus, &s, spare)?;
++    let flash = library_flash();
++    let nv = directory(bus);
 +    bus.issue_cmd(&s, group::CONTROL, control::EXIT_CMD_RESP_ACK, &[])
 +        .map_err(|e| format!("EXIT_CMD_RESP_ACK: {e}"))?;
 +    let before = image(bus, spare);
@@ -638,11 +1189,14 @@ index 00000000..5dcecbbe
 +        .map_err(|e| format!("a poke after the commands: {e}"))?;
 +    bus.expect_byte(dst, armed)?;
 +    expect_image(&image(bus, spare), &before, "the spare slot")?;
++    expect_image(&library_flash(), &flash, "the library's flash")?;
++    expect_image(&directory(bus), &nv, "the directory")?;
 +    Ok(Outcome::Pass)
 +}
 +
 +pub fn argument_counts_are_consumed_exactly(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
 +    let (s, spare) = prepare!(bus, ctx);
++    ready_to_save(bus, &s, spare)?;
 +    for (cmd, args) in every_command(spare) {
 +        bus.issue_cmd(&s, GROUP, cmd, &args)
 +            .map_err(|e| format!("0x81/0x{cmd:02X}: {e}"))?;
@@ -651,8 +1205,398 @@ index 00000000..5dcecbbe
 +    }
 +    Ok(Outcome::Pass)
 +}
++
++// ---------------------------------------------------------------------------
++// Writing to flash
++// ---------------------------------------------------------------------------
++
++fn library_flash() -> Vec<u8> {
++    // SAFETY: as `erase`, and the shim's array is this long.
++    unsafe { std::slice::from_raw_parts(rbcp_host_test_library_flash(), LIBRARY_SIZE).to_vec() }
++}
++
++fn directory(bus: &Bus) -> Vec<u8> {
++    bus.nv_bytes(0, DIRECTORY_SIZE)
++}
++
++/// Let the flash change this many more times, or as often as it likes.
++fn power(changes: Option<i32>) {
++    // SAFETY: as `erase`.
++    unsafe { rbcp_host_test_flash_power(changes.unwrap_or(-1)) }
++}
++
++fn record_range(record: u8) -> std::ops::Range<usize> {
++    let record = usize::from(record);
++    let entries = usize::from(PLACES);
++    let (start, size) = if record < entries {
++        ((record + 1) * 32, 32)
++    } else {
++        ((entries + 1) * 32 + (record - entries) * 28, 28)
++    };
++    start..start + size
++}
++
++/// Put a directory in both its places.
++fn seed_directory(bus: &mut Bus, bytes: &[u8]) {
++    bus.seed_nv(0, bytes);
++    // SAFETY: as `erase`, and the shim checks the range.
++    unsafe { rbcp_host_test_seed_library(0, bytes.as_ptr(), bytes.len() as u32) }
++}
++
++fn empty_directory() -> Vec<u8> {
++    let mut d = vec![0xFFu8; DIRECTORY_SIZE];
++    d[..8].copy_from_slice(b"ONEROMLB");
++    d[8] = 1;
++    d[31] = FINISHED;
++    d
++}
++
++/// A ROM's record: the CRC and name, and the rest too if it is finished.
++fn entry(place: u8, crc: u32, mark: u8) -> Vec<u8> {
++    let mut e = vec![0xFFu8; 32];
++    e[..4].copy_from_slice(&crc.to_le_bytes());
++    e[4..25].fill(0);
++    e[4..8].copy_from_slice(&[b'R', b'O', b'M', b'A' + place % 26]);
++    if mark == FINISHED {
++        e[25..31].copy_from_slice(&[b'U', 0x00, 0x40, 0x00, 0x12, 0x34]);
++    }
++    e[31] = mark;
++    e
++}
++
++fn put_record(bus: &mut Bus, s: &Session, spare: u8, bytes: &[u8]) -> Result<(), String> {
++    for (i, byte) in bytes.iter().enumerate() {
++        let at = bank_range(RECORD_BANK).start + i;
++        bus.poke_slot(s, spare, at as u32, *byte)?;
++    }
++    Ok(())
++}
++
++fn write_record(
++    bus: &mut Bus,
++    s: &Session,
++    spare: u8,
++    record: u8,
++    bytes: &[u8],
++) -> Result<(), String> {
++    put_record(bus, s, spare, bytes)?;
++    bus.issue_cmd(s, GROUP, WRITE_ENTRY, &[record, RECORD_BANK, spare])
++        .map_err(|e| format!("WRITE_ENTRY of record {record}: {e}"))
++}
++
++fn refuse_record(
++    bus: &mut Bus,
++    s: &Session,
++    spare: u8,
++    record: u8,
++    bytes: &[u8],
++    what: &str,
++) -> Result<(), String> {
++    let flash = library_flash();
++    let nv = directory(bus);
++    put_record(bus, s, spare, bytes)?;
++    bus.expect_rejected(s, GROUP, WRITE_ENTRY, &[record, RECORD_BANK, spare])
++        .map_err(|e| format!("{what}: {e}"))?;
++    expect_image(&library_flash(), &flash, what)?;
++    expect_image(&directory(bus), &nv, what)
++}
++
++fn save(bus: &mut Bus, s: &Session, place: u8, spare: u8) -> Result<(), String> {
++    bus.issue_cmd(s, GROUP, SAVE_BANK, &[place, ROM_BANK, spare])
++        .map_err(|e| format!("SAVE_BANK to place {place}: {e}"))
++}
++
++/// An empty directory, a ROM in [`ROM_BANK`], and the first part of place 1's record
++/// in [`RECORD_BANK`].
++fn ready_to_save(bus: &mut Bus, s: &Session, spare: u8) -> Result<(), String> {
++    seed_directory(bus, &empty_directory());
++    copy(bus, s, FILLED[1].0, ROM_BANK, spare)?;
++    put_record(bus, s, spare, &entry(1, FILLED[1].1, 0xFF))
++}
++
++/// What the flash should be after saving FILLED[1] to a place, and the directory.
++fn after_save(flash: &[u8], nv: &[u8], place: u8) -> (Vec<u8>, Vec<u8>) {
++    let mut flash = flash.to_vec();
++    let mut nv = nv.to_vec();
++    let record = entry(place, FILLED[1].1, FINISHED);
++    nv[record_range(place)].copy_from_slice(&record);
++    flash[record_range(place)].copy_from_slice(&record);
++    let start = PLACES_AT + usize::from(place) * ROM_SIZE;
++    flash[start..start + ROM_SIZE].copy_from_slice(&rom(FILLED[1].0));
++    (flash, nv)
++}
++
++fn expect_no_bad_flash_calls(bus: &Bus) -> Result<(), String> {
++    let log = bus.flash_log();
++    if log.bad_erase != 0 || log.bad_program != 0 || log.bad_unmasked != 0 {
++        return Err(format!("a bad call to the flash: {log:?}"));
++    }
++    Ok(())
++}
++
++/// The whole of a save, at both ends of the library and between. Nothing else in the
++/// library changes, and what was in the place doesn't matter.
++pub fn a_rom_is_saved(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, spare) = prepare!(bus, ctx);
++    seed_directory(bus, &empty_directory());
++    copy(bus, &s, FILLED[1].0, ROM_BANK, spare)?;
++    for place in [0, 1, 50, 98] {
++        let (flash, nv) = after_save(&library_flash(), &directory(bus), place);
++        write_record(bus, &s, spare, place, &entry(place, FILLED[1].1, 0xFF))?;
++        save(bus, &s, place, spare)?;
++        write_record(bus, &s, spare, place, &entry(place, FILLED[1].1, FINISHED))?;
++        expect_image(&library_flash(), &flash, &format!("flash, place {place}"))?;
++        expect_image(&directory(bus), &nv, &format!("directory, place {place}"))?;
++        let what = format!("GET_PLACE_CRC of place {place}");
++        expect_crc(bus, &s, GET_PLACE_CRC, &[place], FILLED[1].1, &what)?;
++    }
++    expect_no_bad_flash_calls(bus)?;
++    Ok(Outcome::Pass)
++}
++
++/// Its bank can be any, and is as it was afterwards.
++pub fn any_bank_can_be_saved(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, spare) = prepare!(bus, ctx);
++    seed_directory(bus, &empty_directory());
++    for bank in 0..BANKS {
++        let place = 10 + bank;
++        write_record(bus, &s, spare, place, &entry(place, FILLED[2].1, 0xFF))?;
++        copy(bus, &s, FILLED[2].0, bank, spare)?;
++        bus.issue_cmd(&s, GROUP, SAVE_BANK, &[place, bank, spare])
++            .map_err(|e| format!("SAVE_BANK of bank {bank}: {e}"))?;
++        let start = PLACES_AT + usize::from(place) * ROM_SIZE;
++        let got = &library_flash()[start..start + ROM_SIZE];
++        expect_image(got, &rom(FILLED[2].0), &format!("flash, bank {bank}"))?;
++        expect_image(
++            &image(bus, spare)[bank_range(bank)],
++            &rom(FILLED[2].0),
++            &format!("bank {bank}"),
++        )?;
++    }
++    Ok(Outcome::Pass)
++}
++
++/// A place is written only while its entry has that ROM's CRC and isn't finished.
++pub fn a_save_needs_its_entry(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, spare) = prepare!(bus, ctx);
++    let crc = FILLED[1].1;
++    let refused = [
++        ("an empty entry", vec![0xFF; 32]),
++        ("another CRC", entry(1, crc ^ 1, 0xFF)),
++        ("a finished entry", entry(1, crc, FINISHED)),
++        ("a deleted entry", entry(1, crc, 0)),
++    ];
++    copy(bus, &s, FILLED[1].0, ROM_BANK, spare)?;
++    for (what, record) in refused {
++        let mut d = empty_directory();
++        d[record_range(1)].copy_from_slice(&record);
++        seed_directory(bus, &d);
++        let flash = library_flash();
++        bus.expect_rejected(&s, GROUP, SAVE_BANK, &[1, ROM_BANK, spare])
++            .map_err(|e| format!("{what}: {e}"))?;
++        expect_image(&library_flash(), &flash, what)?;
++    }
++    Ok(Outcome::Pass)
++}
++
++/// Records at each end of both lists, and one that is in two pages of flash.
++pub fn a_record_goes_in_both_directories(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, spare) = prepare!(bus, ctx);
++    let mut want = empty_directory();
++    seed_directory(bus, &want);
++    let places = library_flash()[DIRECTORY_SIZE..].to_vec();
++    let two_pages = (PLACES..RECORDS).find(|&r| {
++        let range = record_range(r);
++        range.start / 256 != (range.end - 1) / 256
++    });
++    let two_pages = two_pages.ok_or("no record is in two pages")?;
++    for record in [0, 98, 99, two_pages, RECORDS - 1] {
++        let range = record_range(record);
++        let mut bytes: Vec<u8> = (0..range.len()).map(|i| (i * 5 + 3) as u8).collect();
++        for mark in [0xFF, 0] {
++            bytes[range.len() - 1] = mark;
++            write_record(bus, &s, spare, record, &bytes)?;
++            want[range.clone()].copy_from_slice(&bytes);
++            let what = format!("record {record} with mark {mark:02X}");
++            expect_image(&directory(bus), &want, &what)?;
++            expect_image(&library_flash()[..DIRECTORY_SIZE], &want, &what)?;
++        }
++    }
++    expect_image(&library_flash()[DIRECTORY_SIZE..], &places, "after the directory")?;
++    if bus.flash_log().erase_calls != 0 {
++        return Err("it erased the directory".into());
++    }
++    expect_no_bad_flash_calls(bus)?;
++    Ok(Outcome::Pass)
++}
++
++pub fn records_change_only_as_they_should(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, spare) = prepare!(bus, ctx);
++    // Place 7 has its ROM, and place 1 is blank.
++    let (place, crc) = FILLED[1];
++    seed_directory(bus, &empty_directory());
++    let absent = entry(1, crc, FINISHED);
++    refuse_record(bus, &s, spare, 1, &absent, "finishing a ROM that isn't there")?;
++    let mut odd = entry(place, crc, FINISHED);
++    odd[31] = 0x42;
++    refuse_record(bus, &s, spare, place, &odd, "an unknown mark")?;
++
++    let first = entry(place, crc, 0xFF);
++    write_record(bus, &s, spare, place, &first)?;
++    let mut other = first.clone();
++    other[0] ^= 0xFF;
++    refuse_record(bus, &s, spare, place, &other, "changing a 0 to a 1")?;
++
++    let whole = entry(place, crc, FINISHED);
++    write_record(bus, &s, spare, place, &whole)?;
++    write_record(bus, &s, spare, place, &whole).map_err(|e| format!("the same again: {e}"))?;
++    let mut spoilt = whole.clone();
++    spoilt[4] = 0;
++    refuse_record(bus, &s, spare, place, &spoilt, "changing a finished entry")?;
++    spoilt[31] = 0;
++    refuse_record(bus, &s, spare, place, &spoilt, "changing and deleting")?;
++
++    let mut deleted = whole.clone();
++    deleted[31] = 0;
++    write_record(bus, &s, spare, place, &deleted)?;
++    refuse_record(bus, &s, spare, place, &whole, "bringing back a deleted entry")?;
++    // Either directory can stop it.
++    let mut d = empty_directory();
++    bus.seed_nv(0, &d);
++    d[record_range(place)].fill(0);
++    // SAFETY: as `erase`, and the shim checks the range.
++    unsafe { rbcp_host_test_seed_library(0, d.as_ptr(), d.len() as u32) }
++    refuse_record(bus, &s, spare, place, &first, "a second directory with another record")?;
++    Ok(Outcome::Pass)
++}
++
++/// Each is rejected and changes no flash.
++pub fn bad_writes_are_rejected(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, spare) = prepare!(bus, ctx);
++    ready_to_save(bus, &s, spare)?;
++    // So that only the arguments are wrong
++    write_record(bus, &s, spare, 1, &entry(1, FILLED[1].1, 0xFF))?;
++    let served = ctx.active_ram_slot;
++    let absent = ctx.ram_slot_count;
++    let flash = library_flash();
++    let nv = directory(bus);
++    let cases: [(u8, &[u8]); 15] = [
++        (SAVE_BANK, &[PLACES, ROM_BANK, spare]),
++        (SAVE_BANK, &[0xAA, ROM_BANK, spare]),
++        (SAVE_BANK, &[NO_ROM, ROM_BANK, spare]),
++        (SAVE_BANK, &[0xFF, ROM_BANK, spare]),
++        (SAVE_BANK, &[1, BANKS, spare]),
++        (SAVE_BANK, &[1, ROM_BANK, served]),
++        (SAVE_BANK, &[1, ROM_BANK, absent]),
++        (SAVE_BANK, &[1, ROM_BANK, 0xAA]),
++        (WRITE_ENTRY, &[RECORDS, RECORD_BANK, spare]),
++        (WRITE_ENTRY, &[0xAA, RECORD_BANK, spare]),
++        (WRITE_ENTRY, &[0xFF, RECORD_BANK, spare]),
++        (WRITE_ENTRY, &[1, BANKS, spare]),
++        (WRITE_ENTRY, &[1, RECORD_BANK, served]),
++        (WRITE_ENTRY, &[1, RECORD_BANK, absent]),
++        (WRITE_ENTRY, &[1, RECORD_BANK, 0xAA]),
++    ];
++    for (cmd, args) in cases {
++        bus.expect_rejected(&s, GROUP, cmd, args)
++            .map_err(|e| format!("0x{cmd:02X} with arguments {args:02X?}: {e}"))?;
++    }
++    expect_image(&library_flash(), &flash, "the library's flash")?;
++    expect_image(&directory(bus), &nv, "the directory")?;
++    save(bus, &s, 1, spare).map_err(|e| format!("then with good arguments: {e}"))?;
++    Ok(Outcome::Pass)
++}
++
++/// Without a heading in both directories, nothing is written.
++pub fn writes_need_a_library(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, spare) = prepare!(bus, ctx);
++    for second in [false, true] {
++        ready_to_save(bus, &s, spare)?;
++        write_record(bus, &s, spare, 1, &entry(1, FILLED[1].1, 0xFF))?;
++        if second {
++            // SAFETY: as `erase`, and the shim checks the range.
++            unsafe { rbcp_host_test_seed_library(31, [0xFFu8].as_ptr(), 1) }
++        } else {
++            bus.seed_nv(31, &[0xFF]);
++        }
++        let flash = library_flash();
++        let nv = directory(bus);
++        bus.expect_rejected(&s, GROUP, SAVE_BANK, &[1, ROM_BANK, spare])?;
++        bus.expect_rejected(&s, GROUP, WRITE_ENTRY, &[1, RECORD_BANK, spare])?;
++        expect_image(&library_flash(), &flash, "the library's flash")?;
++        expect_image(&directory(bus), &nv, "the directory")?;
++    }
++    Ok(Outcome::Pass)
++}
++
++/// The power fails at many points of a save. The entry never says that a ROM is
++/// whole when it isn't, no other ROM or entry changes, and doing it all again with
++/// the same ROM completes it.
++pub fn a_save_can_be_completed_after_a_power_cut(
++    bus: &mut Bus,
++    ctx: &Ctx,
++) -> Result<Outcome, String> {
++    let (s, spare) = prepare!(bus, ctx);
++    // Their entries are in the first and second half of a page.
++    for place in [50u8, 52] {
++        power_cuts(bus, &s, spare, place)?;
++    }
++    Ok(Outcome::Pass)
++}
++
++fn power_cuts(bus: &mut Bus, s: &Session, spare: u8, place: u8) -> Result<(), String> {
++    let first = entry(place, FILLED[1].1, 0xFF);
++    let whole = entry(place, FILLED[1].1, FINISHED);
++    erase();
++    fill_places();
++    seed_directory(bus, &empty_directory());
++    let old_flash = library_flash();
++    let old_nv = directory(bus);
++    let (flash, nv) = after_save(&old_flash, &old_nv, place);
++    copy(bus, s, FILLED[1].0, ROM_BANK, spare)?;
++
++    // 2 for the first part, 4 sectors and 64 pages, and 2 for the rest
++    for changes in [1, 2, 3, 4, 5, 20, 21, 40, 69, 70, 71, 72] {
++        erase();
++        fill_places();
++        seed_directory(bus, &empty_directory());
++        power(Some(changes));
++        let _ = write_record(bus, s, spare, place, &first)
++            .and_then(|()| save(bus, s, place, spare))
++            .and_then(|()| write_record(bus, s, spare, place, &whole));
++        power(None);
++        let what = format!("power for {changes} changes");
++
++        let cut = library_flash();
++        let cut_nv = directory(bus);
++        let rom_at = PLACES_AT + usize::from(place) * ROM_SIZE;
++        let is_whole = cut[rom_at..rom_at + ROM_SIZE] == rom(FILLED[1].0)[..];
++        for d in [&cut_nv[..], &cut[..DIRECTORY_SIZE]] {
++            if d[record_range(place)] == whole[..] && !is_whole {
++                return Err(format!("{what}: the entry is finished, and the ROM isn't"));
++            }
++        }
++        for i in (0..LIBRARY_SIZE).filter(|&i| cut[i] != old_flash[i]) {
++            if !(rom_at..rom_at + ROM_SIZE).contains(&i) && !record_range(place).contains(&i) {
++                return Err(format!("{what}: it changed 0x{i:06X}"));
++            }
++        }
++
++        // Only what isn't done yet, as a manager would
++        if cut_nv[record_range(place)] != whole[..] {
++            write_record(bus, s, spare, place, &first)
++                .and_then(|()| save(bus, s, place, spare))
++                .map_err(|e| format!("{what}, then again: {e}"))?;
++        }
++        write_record(bus, s, spare, place, &whole)
++            .map_err(|e| format!("{what}, then finishing: {e}"))?;
++        expect_image(&library_flash(), &flash, &what)?;
++        expect_image(&directory(bus), &nv, &what)?;
++    }
++    expect_no_bad_flash_calls(bus)
++}
 diff --git a/rust/rbcp-tester/src/suites/extensions/mod.rs b/rust/rbcp-tester/src/suites/extensions/mod.rs
-index c7c35a2f..7940b4db 100644
+index c7c35a2f..9afadb60 100644
 --- a/rust/rbcp-tester/src/suites/extensions/mod.rs
 +++ b/rust/rbcp-tester/src/suites/extensions/mod.rs
 @@ -11,6 +11,7 @@
@@ -663,7 +1607,7 @@ index c7c35a2f..7940b4db 100644
  
  pub static SCENARIOS: &[Scenario] = &[
      Scenario {
-@@ -123,4 +124,59 @@ pub static SCENARIOS: &[Scenario] = &[
+@@ -123,4 +124,99 @@ pub static SCENARIOS: &[Scenario] = &[
          spec_ref: "EXTENSIONS.md: Group 0x80 — Device Info",
          run: device_info::argument_counts_are_consumed_exactly,
      },
@@ -721,5 +1665,45 @@ index c7c35a2f..7940b4db 100644
 +        name: "extensions.library.argument_counts_are_consumed_exactly",
 +        spec_ref: "library.md: Commands",
 +        run: library::argument_counts_are_consumed_exactly,
++    },
++    Scenario {
++        name: "extensions.library.a_rom_is_saved",
++        spec_ref: "library.md: Commands",
++        run: library::a_rom_is_saved,
++    },
++    Scenario {
++        name: "extensions.library.any_bank_can_be_saved",
++        spec_ref: "library.md: Commands",
++        run: library::any_bank_can_be_saved,
++    },
++    Scenario {
++        name: "extensions.library.a_save_needs_its_entry",
++        spec_ref: "library.md: Commands",
++        run: library::a_save_needs_its_entry,
++    },
++    Scenario {
++        name: "extensions.library.a_record_goes_in_both_directories",
++        spec_ref: "library.md: Commands",
++        run: library::a_record_goes_in_both_directories,
++    },
++    Scenario {
++        name: "extensions.library.records_change_only_as_they_should",
++        spec_ref: "library.md: Commands",
++        run: library::records_change_only_as_they_should,
++    },
++    Scenario {
++        name: "extensions.library.bad_writes_are_rejected",
++        spec_ref: "library.md: Commands",
++        run: library::bad_writes_are_rejected,
++    },
++    Scenario {
++        name: "extensions.library.writes_need_a_library",
++        spec_ref: "library.md: Commands",
++        run: library::writes_need_a_library,
++    },
++    Scenario {
++        name: "extensions.library.a_save_can_be_completed_after_a_power_cut",
++        spec_ref: "library.md: Commands",
++        run: library::a_save_can_be_completed_after_a_power_cut,
 +    },
  ];

@@ -13,13 +13,18 @@ const BANK = 0x4000;
 const PLACES = 99;
 const MEGAROM = 8 * BANK;
 const KNOCK = [...Buffer.from("!RBCP!")];
-const ARGS = { "0,0": 0, "0,1": 9, "0,2": 0, "0,3": 0, "0,4": 1, "0,5": 2, "1,3": 0, "1,7": 5, "1,8": 0, "2,0": 5, "2,1": 1, "2,2": 2, "3,1": 3, "129,0": 0, "129,1": 1, "129,2": 2, "129,3": 3, "170,170": 0 };
+const ARGS = { "0,0": 0, "0,1": 9, "0,2": 0, "0,3": 0, "0,4": 1, "0,5": 2, "1,3": 0, "1,7": 5, "1,8": 0, "2,0": 5, "2,1": 1, "2,2": 2, "3,1": 3, "129,0": 0, "129,1": 1, "129,2": 2, "129,3": 3, "129,4": 3, "129,5": 3, "170,170": 0 };
 
 export class StandIn {
 	// stock is the MegaROM stored in the One ROM. library is { directory, places } if its Host
-	// Control has the library commands: 4 KB, and all the ROMs one after another.
+	// Control has the library commands: 4 KB, and all the ROMs one after another. It is
+	// changed as flash would be. The fault power is how many changes there are before the
+	// power fails, part is how much of the last is done, and cantSave is for a Host Control that has only the reading commands.
 	constructor(cpu, stock, faults, library) {
 		this.library = library;
+		if (library) {
+			library.second ??= Buffer.from(library.directory);
+		}
 		this.cpu = cpu;
 		this.faults = { slots: 2, romType: 0x0e, delay: 6, loadDelay: 20000, ...faults };
 		this.slots = Array.from({ length: 4 }, () => Buffer.alloc(MEGAROM, 0x55));
@@ -59,6 +64,9 @@ export class StandIn {
 
 	// The CPU read this byte of the MegaROM.
 	read(at) {
+		if (this.dead) {
+			return;
+		}
 		if (this.jobs.length && this.jobs[0].left-- <= 0) {
 			this.jobs.shift().action();
 		}
@@ -225,7 +233,9 @@ export class StandIn {
 				return from + (args[0] || 256) <= 4096 && data([...this.library.directory.subarray(from, from + (args[0] || 256))]);
 			}
 			case "129,0":
-				return this.library ? data([1, PLACES, this.library.directory.toString("latin1", 0, 8) === "ONEROMLB" ? 1 : 0, 0]) : false;
+				return this.library ? data([1, PLACES, this.library.directory.toString("latin1", 0, 8) === "ONEROMLB" ? 1 : 0, this.faults.cantSave ? 0 : 1]) : false;
+			case "129,1":
+				return args[0] < PLACES && data(this.crc(this.library.places.subarray(args[0] * BANK, (args[0] + 1) * BANK)));
 			case "129,2":
 				return args[0] < 8 && args[1] < this.faults.slots && data(this.crc(this.slots[args[1]].subarray(args[0] * BANK, (args[0] + 1) * BANK)));
 			case "129,3": {
@@ -240,10 +250,83 @@ export class StandIn {
 				this.slots[args[2]].set(rom, args[1] * BANK);
 				return true;
 			}
+			case "129,4":
+			case "129,5":
+				if (args[2] === this.active || args[2] >= this.faults.slots || args[1] > 7 || args[0] >= (name === "129,4" ? PLACES : PLACES + 32)) {
+					this.errors.push(`${name === "129,4" ? "SAVE_BANK" : "WRITE_ENTRY"} ${args}`);
+					return false;
+				}
+				return name === "129,4" ? this.saveBank(...args) : this.writeEntry(...args);
 			default:
 				this.errors.push(`${name} isn't expected`);
 				return false;
 		}
+	}
+
+	// Change some flash, unless the power has failed. It fails halfway through a change.
+	flashes(length, change) {
+		if (this.dead) {
+			return;
+		}
+		if (this.faults.power !== undefined && this.faults.power-- === 0) {
+			this.dead = true;
+			length = this.faults.part ?? length >> 1;
+		}
+		for (let i = 0; i < length; i++) {
+			change(i);
+		}
+	}
+
+	// What the real one keeps in the slot to make up a page is two banks away
+	spoil(bank, slot) {
+		this.slots[slot].fill(0x99, (bank ^ 2) * BANK, ((bank ^ 2) + 1) * BANK);
+	}
+
+	saveBank(place, bank, slot) {
+		const { directory, places } = this.library;
+		const entry = directory.subarray(32 + 32 * place, 64 + 32 * place);
+		const rom = Buffer.from(this.slots[slot].subarray(bank * BANK, (bank + 1) * BANK));
+		if (entry[31] !== 0xff || !entry.subarray(0, 4).equals(Buffer.from(this.crc(rom)))) {
+			this.errors.push(`SAVE_BANK to place ${place}, whose entry isn't for it`);
+			return false;
+		}
+		const to = places.subarray(place * BANK, (place + 1) * BANK);
+		for (let sector = 0; sector < BANK; sector += 4096) {
+			this.flashes(4096, (i) => (to[sector + i] = 0xff));
+			for (let page = sector; page < sector + 4096; page += 256) {
+				this.flashes(256, (i) => (to[page + i] &= rom[page + i]));
+			}
+		}
+		this.spoil(bank, slot);
+		if (this.faults.wrongFlash !== undefined) {
+			to[this.faults.wrongFlash] ^= 1;
+			delete this.faults.wrongFlash;
+		}
+		return to.equals(rom);
+	}
+
+	writeEntry(record, bank, slot) {
+		const size = record < PLACES ? 32 : 28;
+		const at = record < PLACES ? 32 + 32 * record : 3200 + 28 * (record - PLACES);
+		const bytes = Buffer.from(this.slots[slot].subarray(bank * BANK, bank * BANK + size));
+		const mark = bytes[size - 1];
+		for (const directory of [this.library.directory, this.library.second]) {
+			const old = directory.subarray(at, at + size);
+			const same = old.subarray(0, size - 1).equals(bytes.subarray(0, size - 1));
+			if (bytes.some((byte, i) => byte & ~old[i]) || (old[size - 1] !== 0xff && !same) || ![0, 0x5a, 0xff].includes(mark)) {
+				this.errors.push(`WRITE_ENTRY ${record} can't become ${bytes.toString("hex")}`);
+				return false;
+			}
+		}
+		if (mark === 0x5a && record < PLACES && !bytes.subarray(0, 4).equals(Buffer.from(this.crc(this.library.places.subarray(record * BANK, (record + 1) * BANK))))) {
+			this.errors.push(`WRITE_ENTRY ${record}: its ROM isn't there`);
+			return false;
+		}
+		for (const directory of [this.library.directory, this.library.second]) {
+			this.flashes(size, (i) => (directory[at + i] &= bytes[i]));
+		}
+		this.spoil(bank, slot);
+		return true;
 	}
 
 	crc(bytes) {

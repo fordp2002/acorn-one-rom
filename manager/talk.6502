@@ -4,7 +4,7 @@
 \ Review before relying on it.
 \
 \ use_one_rom does what A says, with interrupts off, and returns 0 in A and X if it worked,
-\ or a number: see reasons in manager.6502. Nothing is written to flash.
+\ or a number: see reasons in manager.6502. Only the last two write to flash.
 \
 \   READ_DIRECTORY   copy the library's directory to DIRECTORY
 \   IDENTIFY         copy the stored MegaROM to the spare slot. Then give the first 128 bytes
@@ -12,12 +12,18 @@
 \                    served. With no library commands the CRCs are missing: NO_COMMANDS
 \   CHANGE           copy the stored MegaROM to the spare slot, change the banks in PLACES,
 \                    check it all, and switch to it
+\   SAVE_ROM         save the ROM at IMAGE in the library, with the entry in RECORD. Then
+\                    READ_DIRECTORY
+\   WRITE_RECORD     change an entry or a collection to RECORD. Then READ_DIRECTORY
 \
 \ The banks are in the order they have in the MegaROM: the MOS, then ROMs 9 to 15.
 
 GET_LIBRARY_INFO	= &0081
+GET_PLACE_CRC		= &0181
 GET_BANK_CRC		= &0281
 COPY_TO_BANK		= &0381
+SAVE_BANK			= &0481
+WRITE_ENTRY			= &0581
 NV_PEEK				= &0103
 
 PLACES			= BLOCK				\ what goes in each bank: a place in the library, or
@@ -29,6 +35,8 @@ RESTART			= BLOCK + 16		\ not 0: start the MOS as at power-on
 REHEARSE		= BLOCK + 17		\ not 0: do everything but the switch
 SERVED_CRCS		= BLOCK + 32
 STORED_CRCS		= BLOCK + 64
+RECORD			= BLOCK + &D0		\ 32 bytes: an entry, or a collection and 4 more
+RECORD_NUMBER	= BLOCK + &F0		\ a place, or 99 and up for a collection
 
 ENTRIES			= DIRECTORY + 32
 NAMES			= 99 + 32			\ entries, then collections
@@ -40,6 +48,8 @@ NOTHING			= 0
 READ_DIRECTORY	= 1
 IDENTIFY		= 2
 CHANGE			= 3
+SAVE_ROM		= 4
+WRITE_RECORD	= 5
 NO_COMMANDS		= 10
 
 ORG CODE_AT
@@ -70,10 +80,15 @@ ORG CODE_AT
 	BEQ read_directory
 	CMP #2
 	BEQ to_identify
+	CMP #3
+	BNE to_write
 	JMP change
 
 .to_identify
 	JMP identify
+
+.to_write
+	JMP write_library
 
 \ End the session, and go back to the caller with X = result.
 .fail
@@ -83,6 +98,14 @@ ORG CODE_AT
 	LDA frame
 	CMP #LO(GET_LIBRARY_INFO)
 	BNE known
+	LDA frame + 1
+	CMP #HI(SAVE_BANK)
+	BCC not_there
+	BNE known
+	LDX #15						\ "it is wrong in flash"
+	BRA known
+
+.not_there
 	LDX #NO_COMMANDS			\ "no library commands"
 
 .known
@@ -284,6 +307,12 @@ ORG CODE_AT
 
 \ The CRC-32 of the ROM used to talk, with what is before the replies in place of them.
 .own_crc
+	LDA #&80
+
+\ The CRC-32 of the 16 KB from page A, which isn't where the replies are. All its bits have
+\ still to be changed.
+.crc_from
+	PHA
 	JSR make_table
 	LDX #3
 	LDA #&FF
@@ -293,8 +322,11 @@ ORG CODE_AT
 	DEX
 	BPL start_crc
 	STZ pointer
-	LDA #&80
+	PLA
 	STA pointer + 1
+	CLC
+	ADC #&40
+	STA crc_end
 	LDY #0
 
 .next_byte
@@ -327,7 +359,7 @@ ORG CODE_AT
 	BNE next_byte
 	INC pointer + 1
 	LDA pointer + 1
-	CMP #&C0
+	CMP crc_end
 	BNE next_byte
 	RTS
 
@@ -528,6 +560,109 @@ INCLUDE "../rom/check_mos.6502"
 INCLUDE "../rom/restart.6502"
 
 INCLUDE "../rom/rbcp.6502"
+
+\ ----------------------------------------------------------------------------
+\ Writing to the library. The One ROM keeps what it needs to make up a page of flash two
+\ banks away from the one that is used, so the ROM goes in bank 0 and the entry in bank 1.
+
+.write_library
+	COMMAND GET_LIBRARY_INFO
+	LDA #2
+	JSR issue
+	LDX #14						\ "it can't save"
+	LDA DATA + 3
+	BEQ cant_write
+	LDA action
+	CMP #SAVE_ROM
+	BNE whole_record
+	LDA #8
+	STA target
+	JSR write_image
+	JSR is_it_saved
+	BEQ saved					\ only its entry wasn't finished
+	\ The CRC and the name go first, so that if the power fails this can be done again
+	LDA #25
+	JSR put_record
+	COMMAND SAVE_BANK
+	LDA RECORD_NUMBER
+	STA arg
+	STZ arg + 1
+	LDA spare
+	STA arg + 2
+	LDA #5
+	JSR issue
+	JSR is_it_saved
+	BEQ saved
+	LDX #15						\ "it is wrong in flash"
+
+.cant_write
+	JMP fail
+
+.saved
+	LDA #31
+	JSR put_record				\ all but the mark
+
+.whole_record
+	LDA #32
+	JSR put_record
+	JMP read_directory
+
+\ Write the first A bytes of RECORD to flash. The rest stay as they are.
+.put_record
+	STA limit
+	STZ offset
+	LDA #&40
+	STA offset + 1
+	STZ offset + 2
+
+.next_record_byte
+	LDX offset
+	LDA #&FF
+	CPX limit
+	BCS not_yet
+	LDA RECORD, X
+
+.not_yet
+	JSR poke
+	INC offset
+	LDA offset
+	CMP #32
+	BNE next_record_byte
+	COMMAND WRITE_ENTRY
+	LDA RECORD_NUMBER
+	STA arg
+	LDA #1
+	STA arg + 1
+	LDA spare
+	STA arg + 2
+	LDA #5
+	JMP issue
+
+\ Z is set if the place has the ROM that RECORD is for.
+.is_it_saved
+	COMMAND GET_PLACE_CRC
+	LDA RECORD_NUMBER
+	STA arg
+	LDA #3
+	JSR issue
+	LDY #3
+
+.is_saved_byte
+	LDA DATA, Y
+	CMP RECORD, Y
+	BNE not_saved_yet
+	DEY
+	BPL is_saved_byte
+	LDA #0
+
+.not_saved_yet
+	RTS
+
+.limit
+	EQUB 0
+
+.crc_end
+	EQUB 0
 
 .page
 	EQUB 0

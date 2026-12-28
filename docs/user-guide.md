@@ -430,7 +430,9 @@ For a Master 128 with a second One ROM, a Fire 28 A, in its MegaROM socket. Its 
 
 6. Press f5, choose a collection, and press RETURN. It says what will change, and asks first.
 
-`Stored MegaROM`, at the top of the list, goes back. From OS 1.20, type `*MASTER`. [More about the manager](reference/manager.md).
+`Stored MegaROM`, at the top of the list, goes back. From OS 1.20, type `*MASTER`.
+
+To add a ROM from a disc to the library, press f4, then f2. This is new: it has only been tried on emulated Masters. [More about the manager](reference/manager.md).
 
 ## 10. When it goes wrong
 
