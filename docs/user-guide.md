@@ -379,6 +379,7 @@ It holds Shift down for you, so long lists don't stop part way. The others you'l
 | `load FILE 5000` | Puts a file from the PC in the Master's memory: 16 KB in under 3 seconds |
 | `escape`, `shift`, `break` | Press that key. `shift` is for the next page of a long list |
 | `rescue` | Reset a crashed Master, which `break` can't. It needs the RESET lead, on PL7 pin 2 (`plugin/adapter/README.md`), and says whether the Master came back. `OLD` may get a BASIC program back |
+| `rescue --clean` | The same, but as at power-on, for a Master that crashes again after `rescue`. It needs a second One ROM, on USB, serving the MegaROM, and MOS 3.50. Programs and anything in sideways RAM banks 4 to 7 are lost |
 | `press ctrl-a f1` | Presses keys by name. Also `shift-f1`, `ctrl-f1`, `left`, `right`, `up`, `down`, `copy`, `tab`, `delete`, `return`, or any one character. Add `--anyway` for a program that looks at the keyboard without stopping to wait |
 | `hold ctrl`, `release` | Hold down `shift`, `ctrl` or both, for a program that checks for them, and let go. Holding both stops the Master printing |
 | `program NEW.bin` | Programs the One ROM in place, in about 13 seconds. The Master is reset, so save your work first |
@@ -441,7 +442,7 @@ tools/onerom_trace.py trigger 80 who --on write --value 0
 | `The program hasn't set S` | Normal. The One ROM learns the stack pointer only if the program sets it with `TXS` while it is watching |
 | Text on the screen isn't in the copy at &7C00 | The screen may be in shadow RAM, which `--cache` leaves out. `onerom_remote.py screen` shows it, with remote control on |
 | `Warning: the One ROM fell too far behind` | It had too much to do. Watch fewer addresses, or leave out `--cache` or `--value` |
-| The Master has crashed | `tools/onerom_remote.py rescue`, if the One ROM has a RESET lead. It works as Break does. Without the lead, or if that doesn't cure it, Ctrl-Break on its keyboard |
+| The Master has crashed | `tools/onerom_remote.py rescue`, if the One ROM has a RESET lead. It works as Break does. If that doesn't cure it and a One ROM serves the MegaROM too, `rescue --clean`. Without either, Ctrl-Break on its keyboard |
 
 Don't switch the Master off and on as a habit. Ctrl-Break does the same job and is kinder to an old machine.
 

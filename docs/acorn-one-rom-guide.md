@@ -31,6 +31,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Program the trace One ROM while the Master waits in RAM | Proven, 13 s | `tools/onerom_remote.py program` |
 | Record the data bus of a running machine | Proven on a Master | `tools/onerom_trace.py capture --no-reset` |
 | Rescue a crashed Master from the PC | Proven on a Master stuck in a loop with interrupts off, where remote control could do nothing. Works as a plain Break, not Ctrl-Break | `tools/onerom_remote.py rescue`, with the RESET lead |
+| Start a Master cleanly when it crashes again after every Break | Proven on a Master with MOS 3.50 whose Break hook had been spoilt. In emulation, also with rubbish in all its memory | `tools/onerom_remote.py rescue --clean`, with the RESET lead and a One ROM as the MegaROM |
 | Record from a reset | Proven on a Master, with the RESET lead on PL7 pin 2, not CPU pin 40 (`plugin/adapter/README.md`) | `plugin/` |
 | Record what leads up to an address in a running program | Proven on a Master, with one routine that ran once | `tools/onerom_trace.py trigger` |
 | Find what reads or writes an address, or a byte there | Proven on a Master | `tools/onerom_trace.py trigger --on write` |
@@ -258,6 +259,13 @@ tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDR
 
 `break` is a plain Break, so the MOS doesn't look for new ROMs. `power-on` does make it look, but clears memory and sideways RAM.
 
+**When Break isn't enough.** The MOS runs a program's Break hook (&287, if it holds &4C) early in every reset, before it calls any ROM. If a crash spoils that, the Master crashes again after each Break. `rescue --clean` gets in first, if a One ROM serves the MegaROM:
+
+- It puts 67 bytes of code in unused space in the live copy of the MOS (&FB22 in MOS 3.53's MegaROM) and points the reset vector at &FFFC to it. The CPU reads the vector only at a reset, so this is safe while the Master runs. Then it pulls RESET.
+- The code clears &0000 to &0DFF, ACCCON and ROMSEL, and writes &7F to &FE4E, so that the MOS takes the reset for power-on. Break doesn't reset that VIA. It takes 10 ms.
+- Half a second later the live copy is put back as it was, and checked. The stored copy never changes, so if anything goes wrong, taking all power from that One ROM cures it, USB as well.
+- MOS 3.20 has no unused space for it, and is refused.
+
 **Limits.** It needs the MOS's interrupts, so only `rescue`, which uses the RESET lead instead, works on a crashed machine, and OS 1.20 has no such polling. `screen` shows mode 7 only.
 
 ## 8. Tracing
@@ -393,6 +401,7 @@ Take these, with their tests:
 | 27 December 2026 | A One ROM took a USB hub down: unplug USB before switching the machine off (section 10) |
 | 27 December 2026 | Memory and files up to 6 times faster, straight over USB. Remote control, triggers, both resets, the debugger with its own source, and files up to 12 KB on a disc tried on a real Master |
 | 27 December 2026 | Plugin 0.10.1 keeps its place while the Master uses a disc |
+| 28 December 2026 | `rescue --clean` cured a Master that crashed again after every Break |
 | 28 December 2026 | The RESET lead brought back a crashed Master, with nobody touching it. `onerom_remote.py rescue` does that, and checks |
 | 28 December 2026 | First recording from a reset of a real Master, with the RESET lead on PL7 pin 2. Plugin 0.10.3 follows it without a mistake, and followed a Break live on the Master |
 | 27 December 2026 | Plugin 0.10.2 keeps its place when a program uses the 1 MHz bus through a pointer: 5,844 writes counted in a 42 second tune, as many as there should be |

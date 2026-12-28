@@ -91,6 +91,8 @@ No further tests are added until these are proven on hardware.
 | `tools/rfs_rom.py` | Packs files into a ROM Filing System ROM |
 | `tools/onerom_remote.py` | Types on a Master and resets it, over USB |
 | `tools/selftest_remote.py` | Tests it with a made-up Master |
+| `tools/clean_start.py` | What `onerom_remote.py rescue --clean` puts in the MegaROM's One ROM for a moment |
+| `tools/selftest_clean.mjs` | Tests that on an emulated Master, with crashes that Break can't cure |
 | `tools/read_megarom.py` | Reads a Master's MegaROM by remote control |
 | `rom/megarom_reader.6502` | The program it runs on the Master |
 | `tools/selftest_megarom.mjs` | Tests both on an emulated Master |

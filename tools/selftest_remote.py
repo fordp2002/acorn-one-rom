@@ -12,12 +12,14 @@ import os
 import sys
 import tempfile
 
+import clean_start
 import onerom_remote as tool
 from rfs_rom import build_rom
 
 NEW = build_rom("TEST", [("ONE", 0, 0, b"one\r")], remote=True)
 OTHER = build_rom("TEST", [("TWO", 0, 0, b"two\r")], remote=True)
 PLAIN = build_rom("TEST", [("ONE", 0, 0, b"one\r")])
+MOS = (b"Acorn" + b"\x60" * 0x2000 + b"\xFF" * 200).ljust(0x3FFC, b"\x60") + b"\x74\xE3\x60\x60"
 PLAIN_OTHER = build_rom("TEST", [("TWO", 0, 0, b"two\r")])
 WAITS_FOR_KEY = b"\x6C\x2C\x02" + bytes(60)
 
@@ -33,6 +35,7 @@ class Master:
 	def __init__(self, rom=NEW, on=True, crashed=False, asleep=False, phi2=True, lead="good", stays=False):
 		"""lead is "good", "none" or "stuck". With stays, it crashes again after a reset."""
 		self.lead, self.stays, self.resets = lead, stays, 0
+		self.mos, self.pokes, self.cleaned, self.fails_at, self.elsewhere = bytearray(MOS), 0, False, None, False
 		self.rom = bytearray(rom)
 		self.on, self.crashed, self.asleep, self.phi2 = on, crashed, asleep, phi2
 		if not tool.version_of(self.rom[tool.END:]):
@@ -72,6 +75,10 @@ class Master:
 
 	def fetch(self, what, size):
 		held = self.lead == "good"
+		if held:
+			at = clean_start.vector(self.mos)
+			start = at - clean_start.MOS_AT
+			return (b"\xFE" * 64 + at.to_bytes(2, "little") + bytes(self.mos[start:start + 40]) if not self.elsewhere else b"\xFE" * 64 + b"\x74\xE3\x60\x60").ljust(size, b"\0")
 		return ((b"\xFE" * 64 if held else b"") + b"\0\x80\xFE" * size)[:size]
 
 	def command(self, line, extra=0.0):
@@ -80,7 +87,9 @@ class Master:
 				return {"samples": "0", "stop_reason": "RESET would not go low"}
 			if self.lead == "good":
 				self.resets += 1
-				self.crashed = self.stays
+				at = clean_start.vector(self.mos) - clean_start.MOS_AT
+				self.cleaned = self.mos[at:at + len(clean_start.CODE)] == clean_start.CODE and not self.elsewhere
+				self.crashed = self.stays and not self.cleaned
 				self.asleep = False
 				self.on = tool.version_of(self.rom[tool.END:]) != 0
 				self.place = self.rom[tool.END]
@@ -93,6 +102,15 @@ class Master:
 
 	def poke(self, address, data):
 		self.rom[address:address + len(data)] = data
+
+	def mega_peek(self, serial, address, length):
+		return bytes(self.mos[address:address + length])
+
+	def mega_poke(self, serial, address, data):
+		self.pokes += 1
+		if self.pokes == self.fails_at:
+			raise tool.onerom_usb.NotThere("unplugged")
+		self.mos[address:address + len(data)] = data
 
 	def onerom(self, *args, timeout=30):
 		"""Program it: the Master is reset when the ROM is back."""
@@ -108,6 +126,8 @@ def attempt(master, *args):
 	"""Returns the exit status and what was said."""
 	for name in ("look", "peek", "poke", "onerom"):
 		setattr(tool, name, getattr(master, name))
+	tool.onerom_usb.peek, tool.onerom_usb.poke = master.mega_peek, master.mega_poke
+	tool.megarom_serial = lambda: "MEGA"
 	tool.open_trace = lambda: master if master.phi2 else None
 	tool.press_return = lambda link, quiet, timeout, on_bytes: b"\r>"
 	tool.time.sleep = lambda seconds: master.poll()
@@ -252,6 +272,31 @@ def main() -> int:
 		):
 			got = attempt(master, *args)
 			check(what, got[0] == status and text in got[1] and master.resets == resets, (got, master.resets))
+		def with_mega(fails_at=None, elsewhere=False, mos=None, **how):
+			master = Master(crashed=True, stays=True, **how)
+			master.fails_at, master.elsewhere = fails_at, elsewhere
+			master.mos = bytearray(mos or MOS)
+			return master
+
+		stale = bytearray(MOS)
+		for at, data in clean_start.changes(MOS):
+			stale[at:at + len(data)] = data
+		for what, master, status, text, cleaned, same in (
+			("clean cures what crashes again", with_mega(), 0, "as at power-on", True, True),
+			("clean when a change was left behind", with_mega(mos=stale), 0, "as at power-on", True, True),
+			("clean when the first change fails", with_mega(1), 1, "unplugged", False, True),
+			("clean when the vector fails", with_mega(2), 1, "unplugged", False, True),
+			("clean when putting it back fails", with_mega(3), 0, "Warning", True, False),
+			("clean with no room in the MOS", with_mega(mos=MOS.replace(b"\xFF", b"\x60")), 1, "no unused space", False, True),
+			("clean with something else in that One ROM", with_mega(mos=bytes(0x4000)), 1, "isn't serving a Master's MOS", False, True),
+			("clean with that One ROM in another socket", with_mega(elsewhere=True), 1, "MegaROM socket", False, True),
+			("clean with no lead", with_mega(lead="none"), 1, "took no notice", False, True),
+			("clean when RESET is stuck", with_mega(lead="stuck"), 1, "PL7 pin 2", False, True),
+			("clean when it hasn't crashed", Master(), 1, "hasn't crashed", False, True),
+		):
+			was = bytes(MOS if master.mos == stale else master.mos)
+			got = attempt(master, "rescue", "--clean")
+			check(what, got[0] == status and text in got[1] and master.cleaned == cleaned and (master.mos == was) == same, (got, master.cleaned, master.mos == was))
 		tool.time.monotonic = real
 		for what, master, status in (("power-on", Master(), 0), ("power-on when off", Master(on=False), 1), ("power-on with an older ROM", Master(older(NEW)), 0)):
 			got = attempt(master, "power-on")

@@ -16,13 +16,12 @@ plugin and serves an RFS ROM with remote control. The program goes at &2000.
 """
 
 import argparse
-import glob
 import os
 import subprocess
 import sys
 
 import onerom_remote
-from onerom_remote import RemoteError
+from onerom_remote import RemoteError, megarom_serial
 from onerom_trace import NoReply, TraceError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -46,23 +45,6 @@ def sum_of(image: bytes) -> int:
 		check = ((check << 1) | (check >> 15)) & 0xFFFF
 		check ^= total | (totals << 8)
 	return check
-
-
-def megarom_serial() -> str:
-	"""The serial number of the only other One ROM on USB."""
-	trace = onerom_remote.serial_number()
-	found = {}
-	for name in glob.glob("/sys/bus/usb/devices/*/serial"):
-		folder = os.path.dirname(name)
-		try:
-			ids = tuple(open(os.path.join(folder, part)).read().strip() for part in ("idVendor", "idProduct"))
-			found[open(name).read().strip()] = ids
-		except OSError:
-			continue
-	others = [serial for serial, ids in found.items() if serial != trace and ids == found.get(trace)]
-	if len(others) != 1:
-		raise RemoteError("there must be one other One ROM on USB, but there are %d" % len(others))
-	return others[0]
 
 
 def wait_program(passes: int, timeout: float, on_waiting=None) -> bytes:

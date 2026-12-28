@@ -21,6 +21,9 @@ Control a Master over USB, through a One ROM serving an RFS ROM.
   onerom_remote.py power-on           reset, as at power-on: BASIC programs are lost
   onerom_remote.py rescue             reset a crashed BBC with the RESET lead, and check it
                                       came back. --anyway does it to one that hasn't
+  onerom_remote.py rescue --clean     the same as at power-on, for when that isn't
+                                      enough. Needs a One ROM serving the MegaROM.
+                                      Programs and sideways RAM are lost
   onerom_remote.py read ADDRESS [LENGTH]
                                       show the BBC's memory. Both are in hex
   onerom_remote.py write ADDRESS BYTE ...
@@ -55,6 +58,7 @@ command line tool.
 """
 
 import argparse
+import glob
 import os
 import shutil
 import subprocess
@@ -62,6 +66,7 @@ import sys
 import tempfile
 import time
 
+import clean_start
 import onerom_usb
 from onerom_trace import Link, NoReply, TraceError, find_port, lock
 from vdu_text import VduText
@@ -126,6 +131,23 @@ def serial_number() -> str:
 		with open(os.path.join(os.path.dirname(interface), "serial")) as f:
 			trace_serial = f.read().strip()
 	return trace_serial
+
+
+def megarom_serial() -> str:
+	"""The serial number of the only other One ROM on USB."""
+	trace = serial_number()
+	found = {}
+	for name in glob.glob("/sys/bus/usb/devices/*/serial"):
+		folder = os.path.dirname(name)
+		try:
+			ids = tuple(open(os.path.join(folder, part)).read().strip() for part in ("idVendor", "idProduct"))
+			found[open(name).read().strip()] = ids
+		except OSError:
+			continue
+	others = [serial for serial, ids in found.items() if serial != trace and ids == found.get(trace)]
+	if len(others) != 1:
+		raise RemoteError("there must be one other One ROM on USB, but there are %d" % len(others))
+	return others[0]
 
 
 def onerom(*args, timeout=30):
@@ -663,8 +685,56 @@ def program(name: str):
 	print("Programmed, and the BBC is at BASIC's prompt")
 
 
-def rescue(anyway: bool) -> str:
-	"""Reset the BBC with the RESET lead, and see that it comes back."""
+def pull_reset(link) -> bytes:
+	"""Reset the BBC with the RESET lead. Returns the bus from just before the CPU starts."""
+	record = link.command("capture hold=100 bytes=256 phi2cycles=1 crc=no", extra=1.0)
+	if not int(record["samples"]):
+		raise RemoteError("the BBC was not reset: %s. Check the RESET lead. On a Master it goes to PL7 pin 2, not to the CPU" % record["stop_reason"])
+	# Without the lead the One ROM's own pin does all that it should, and the BBC takes no
+	# notice.
+	bus = link.fetch("samples", int(record["samples"]))
+	if len(set(bus[:HELD_IN_RESET])) != 1:
+		raise RemoteError("the BBC took no notice of the RESET lead. Is it fitted? If not, press Ctrl-Break")
+	return bus
+
+
+def clean_reset(link):
+	"""The same, with the MegaROM's One ROM changed for a moment, so that the BBC starts
+	as at power-on, whatever is in its memory."""
+	serial = megarom_serial()
+
+	def put(changes):
+		for at, data in changes:
+			onerom_usb.poke(serial, at, data)
+			if onerom_usb.peek(serial, at, len(data)) != data:
+				raise RemoteError("the MegaROM's One ROM didn't take a change")
+
+	def read() -> bytes:
+		return onerom_usb.peek(serial, 0, clean_start.MOS_SIZE)
+
+	put(clean_start.left_behind(read()))
+	mos = read()
+	changes = clean_start.changes(mos)
+	try:
+		put(changes)
+		bus = pull_reset(link)
+	finally:
+		# The code takes 10 ms, and then nothing reads it or the reset vector.
+		time.sleep(0.5)
+		try:
+			put([(at, mos[at:at + len(data)]) for at, data in reversed(changes)])
+			restored = read() == mos
+		except (RemoteError, onerom_usb.NotThere):
+			restored = False
+		if not restored:
+			print("Warning: the MOS in the MegaROM's One ROM was not put back as it was. Until it is, Break may work as power-on does. \"rescue --clean\" tries again, and it is cured when that One ROM loses power, USB as well", file=sys.stderr)
+	vector = changes[-1][1]
+	if vector + changes[0][1][:2] not in bus:
+		raise RemoteError("the BBC was reset, but it didn't run the clean start. Is that One ROM in the MegaROM socket?")
+
+
+def rescue(anyway: bool, clean: bool) -> str:
+	"""Reset a crashed BBC, and see that it comes back."""
 	link = need_trace()
 	if not anyway:
 		# Interrupts may only be off for a moment.
@@ -672,22 +742,18 @@ def rescue(anyway: bool) -> str:
 		while time.monotonic() < deadline:
 			now = state(link)
 			if now != OFF:
-				raise RemoteError("it was not reset, because it hasn't crashed: the BBC is %s. \"rescue --anyway\" resets it all the same" % STATES[now])
-	record = link.command("capture hold=100 bytes=256 phi2cycles=1 crc=no", extra=1.0)
-	if not int(record["samples"]):
-		raise RemoteError("the BBC was not reset: %s. Check the RESET lead. On a Master it goes to PL7 pin 2, not to the CPU" % record["stop_reason"])
-	# The recording begins just before the CPU comes out of reset. Without the lead the One
-	# ROM's own pin does all that it should, and the BBC takes no notice.
-	bus = link.fetch("samples", int(record["samples"]))
-	if len(set(bus[:HELD_IN_RESET])) != 1:
-		raise RemoteError("the BBC took no notice of the RESET lead. Is it fitted? If not, press Ctrl-Break")
+				raise RemoteError("it was not reset, because it hasn't crashed: the BBC is %s. Add --anyway to reset it all the same" % STATES[now])
+	if clean:
+		clean_reset(link)
+	else:
+		pull_reset(link)
 	deadline = time.monotonic() + 15
 	while True:
 		bus = look(link)
 		if wants_key(bus):
-			return "The BBC has been reset, and is waiting for input. OLD may get a BASIC program back"
+			return "The BBC has been reset%s" % (" as at power-on, and is waiting for input" if clean else ", and is waiting for input. OLD may get a BASIC program back")
 		if time.monotonic() > deadline:
-			raise RemoteError("the BBC was reset, but it is %s. Something that Break leaves alone may be wrong: try Ctrl-Break on its keyboard" % STATES[full_state(link, bus)].split(". ")[0])
+			raise RemoteError("the BBC was reset, but it is %s. %s" % (STATES[full_state(link, bus)].split(". ")[0], "Switch it off and on" if clean else "Something that Break leaves alone may be wrong. If a One ROM serves the MegaROM too, \"rescue --clean\" clears that. If not, try Ctrl-Break on its keyboard"))
 
 
 def wait_back(seconds: float):
@@ -856,7 +922,9 @@ def main() -> int:
 	sub.add_parser("release", help="let go of Shift and Ctrl")
 	for name, text in (("state", "what is the BBC doing?"), ("prompt", "get back to BASIC's prompt"), ("shift", "press Shift, to see the next page"), ("escape", "press Escape"), ("break", "reset, as Break does"), ("power-on", "reset, as at power-on")):
 		sub.add_parser(name, help=text)
-	sub.add_parser("rescue", help="reset a crashed BBC with the RESET lead").add_argument("--anyway", action="store_true", help="reset it even if it hasn't crashed")
+	rescuing = sub.add_parser("rescue", help="reset a crashed BBC with the RESET lead")
+	rescuing.add_argument("--anyway", action="store_true", help="reset it even if it hasn't crashed")
+	rescuing.add_argument("--clean", action="store_true", help="start it as at power-on, with the MegaROM's One ROM. Programs and sideways RAM are lost")
 	running = sub.add_parser("run", help="type text at the prompt and show the reply")
 	running.add_argument("--timeout", type=float, default=60, help="seconds to wait for BASIC's prompt to come back (default 60)")
 	running.add_argument("text")
@@ -930,7 +998,7 @@ def main() -> int:
 			prompt(need_trace())
 			print("The BBC is at BASIC's prompt")
 		elif args.command == "rescue":
-			print(rescue(args.anyway))
+			print(rescue(args.anyway, args.clean))
 		elif args.command == "program":
 			program(args.firmware)
 		elif args.command == "shift":
@@ -941,7 +1009,7 @@ def main() -> int:
 			print("Done: the BBC is %s" % STATES[wait_state(link, (INPUT, SHIFT), 2)])
 		else:
 			report(send(bytes([{"escape": ESCAPE, "break": BREAK, "power-on": POWER_ON}[args.command]]), 10))
-	except (RemoteError, TraceError, NoReply, OSError, subprocess.TimeoutExpired) as e:
+	except (RemoteError, TraceError, NoReply, OSError, subprocess.TimeoutExpired, clean_start.CleanError, onerom_usb.NotThere) as e:
 		print("Error: %s" % e, file=sys.stderr)
 		return 1
 	except KeyboardInterrupt:
