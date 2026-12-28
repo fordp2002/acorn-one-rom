@@ -30,7 +30,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Read and write the Master's memory, and see its mode 7 screen | Proven | `tools/onerom_remote.py` |
 | Program the trace One ROM while the Master waits in RAM | Proven, 13 s | `tools/onerom_remote.py program` |
 | Record the data bus of a running machine | Proven on a Master | `tools/onerom_trace.py capture --no-reset` |
-| Record from a reset | Emulated; the RESET lead isn't fitted | `plugin/` |
+| Record from a reset | Proven on a Master, with the RESET lead on PL7 pin 2, not CPU pin 40 (`plugin/adapter/README.md`) | `plugin/` |
 | Record what leads up to an address in a running program | Proven on a Master, with one routine that ran once | `tools/onerom_trace.py trigger` |
 | Find what reads or writes an address, or a byte there | Proven on a Master | `tools/onerom_trace.py trigger --on write` |
 | Tell sideways banks, ANDY, HAZEL and shadow RAM apart in a trigger | Proven on a Master | `tools/onerom_trace.py trigger --in 9` |
@@ -377,7 +377,7 @@ Take these, with their tests:
 ## 12. Open questions
 
 - One ROM hears the Master in the MegaROM socket by watching A16. Can the live decoder keep its place when a byte changes as it is read (section 8)? Does Host Control work in the Master's ordinary ROM sockets?
-- Does recording from a reset work on hardware, and can the RESET lead rescue a crashed Master?
+- Can the RESET lead rescue a crashed Master?
 - Which MOS versions keep code in VIEW's bank?
 - Can several operating systems be stored and chosen from the Master, with a way back if one won't start?
 - Can a One ROM serve as sideways RAM that survives the power-on clear?
