@@ -6,7 +6,7 @@
 //   node tools/selftest_clean.mjs [mos320|mos350|mos353] ...
 //
 // JSBEEB is a checkout of jsbeeb with its packages installed. The MOS images are in
-// b-em's layout, in OSROMS.
+// b-em's layout, in OSROMS. Its mos353 is MegaROM 3.53, which has MOS 3.50.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";

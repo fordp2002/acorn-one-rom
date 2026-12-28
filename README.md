@@ -22,7 +22,7 @@ This is a separate project, not part of either. Please report problems with thes
 | Read a Master's 128 KB system ROM, the MegaROM | Works on a real Master |
 | Program the One ROM that serves the MegaROM, with the Master on | Works on a real Master |
 | Change one ROM in the MegaROM from the PC, and use it without a Break | Works on a real Master |
-| Change one ROM in the MegaROM from the Master itself | Works on a real Master with MOS 3.53. 3.20 and 3.50 are tested in an emulator only |
+| Change one ROM in the MegaROM from the Master itself | Works on a real Master with MOS 3.50. MOS 3.20 is tested in an emulator only |
 | Record and decode what a Master's 6502 does | Works on a real Master. Recording from a reset needs the RESET lead |
 | Read and write files on a Master's own discs, from the PC | Works on a real Master with DFS. ADFS is tested on emulated Masters only |
 | Debug a Master's program from VS Code, forwards and backwards | Works on a real Master, in its MOS, in a program in RAM and in a sideways ROM, with their own source |
@@ -109,6 +109,7 @@ No further tests are added until these are proven on hardware.
 | `tools/check_loop.py` | Checks a capture of the demo ROM's `LOOP` program |
 | `tools/selftest_rfs.mjs` | Runs the demo ROM on emulated machines |
 | `docs/user-guide.md` | How to set it up and use it on a Master |
+| `docs/revisions-a-and-b.md` | What is different on a One ROM Fire 28 revision A or B. Not recommended |
 | `vscode/` | A debugger for VS Code: its own page has the details |
 | `tools/onerom_usb.py` | Reads and writes the ROM being served, straight over USB |
 | `tools/onerom_files.py`, `rom/files.6502` | Files in the Master's own filing system, and the helper it runs there |
@@ -242,7 +243,7 @@ tools/read_megarom.py OUT.rom
 tools/read_megarom.py OUT.rom --compare OTHER.rom
 ```
 
-This reads the whole 128 KB system ROM with nobody at the Master. It puts a small program in the One ROM's files, runs it by remote control and collects the hex it prints. Each page has check bytes, and damaged ones are asked for again. On a real Master it took 44 seconds, and the result was the same, byte for byte, as an existing image of MOS 3.53.
+This reads the whole 128 KB system ROM with nobody at the Master. It puts a small program in the One ROM's files, runs it by remote control and collects the hex it prints. Each page has check bytes, and damaged ones are asked for again. On a real Master it took 44 seconds, and the result was the same, byte for byte, as an existing image of MegaROM 3.53.
 
 `node tools/selftest_megarom.mjs IMAGE.rom` tests it on an emulated Master. The images are Acorn's copyright, so don't put them in this repository.
 
@@ -271,7 +272,7 @@ The rest of this section is how it works, and how to do it by hand.
 
 **From the PC** this works: write the bank over USB, then put the ROM's type in the MOS's table. See section 4 of `docs/acorn-one-rom-guide.md`.
 
-**From the Master** this works too, proven with MOS 3.53. The program below needs the changed Host Control plugin in `host_control_master/`, which has heard every read of a real Master. One ROM's stock plugin can't: it counts chip select pulses, and the Master wires the MegaROM's select to 0V.
+**From the Master** this works too, proven with MOS 3.50. The program below needs the changed Host Control plugin in `host_control_master/`, which has heard every read of a real Master. One ROM's stock plugin can't: it counts chip select pulses, and the Master wires the MegaROM's select to 0V.
 
 `rom/mega_put.bin` loads at &2000 and the new 16 KB ROM at &3000:
 
@@ -291,7 +292,7 @@ It talks to the One ROM through ROM 11, or ROM 9 on MOS 3.20, and the replies re
 
 Each run starts from the MegaROM in flash, so it undoes a change made earlier to another bank.
 
-The ROM's commands work at once, without a Break. The program puts the ROM's type byte in the MOS's table of ROMs, at &2A1 + bank, which is what the `I` option of `*SRLOAD` does in MOS 3.50 and 3.53. A ROM that sets itself up at a reset, such as a filing system, may still need a Break.
+The ROM's commands work at once, without a Break. The program puts the ROM's type byte in the MOS's table of ROMs, at &2A1 + bank, which is what the `I` option of `*SRLOAD` does in MOS 3.50. A ROM that sets itself up at a reset, such as a filing system, may still need a Break.
 
 The MOS makes that table again at Ctrl-Break. If the bank is unplugged, `*INSERT 13` keeps the ROM after that.
 

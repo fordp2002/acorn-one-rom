@@ -9,7 +9,7 @@ Put a One ROM in a spare ROM socket of a BBC Master 128, connect it to a PC by U
 - load files on the Master with no disc
 - if you want, control it from the PC: type on it, and read its screen and memory
 
-Loading files needs no wiring. The others need one extra wire, and on some One ROMs two resistors.
+Loading files needs no wiring. The others need one extra wire.
 
 **Tracing only watches.** You use the Master's own keyboard as usual, and the One ROM runs nothing on it. Remote control is separate: you choose whether to put it in the ROM at all (section 3), and `*REMOTE OFF` stops it (section 9).
 
@@ -19,14 +19,16 @@ Loading files needs no wiring. The others need one extra wire, and on some One R
 
 | | Notes |
 | --- | --- |
-| BBC Master 128 | Tried with MOS 3.53. The remote control and live decoding don't work on a Model B |
-| [One ROM](https://onerom.org) Fire 28 | The 28-pin RP2350 version. Tried with revision A. Revisions C and D should work, with easier wiring, but haven't been tried on a real machine |
+| BBC Master 128 | Tried with MOS 3.50. The remote control and live decoding don't work on a Model B |
+| [One ROM](https://onerom.org) Fire 28 | The 28-pin RP2350 version, **revision C or D**. See the note below |
 | A free sideways ROM socket | An ordinary one inside the Master, not the system ROM's (the MegaROM) |
 | A PC with Linux | Tried on Ubuntu. The tools don't run on Windows |
 | USB data cable | It can stay connected while the One ROM is in the Master and both are on. Unplug it before switching the Master off, and plug it in again once the Master is on |
-| For section 6 onwards | A short lead with an SMD grabber. For revisions A and B, also two resistors, two 2-way header sockets and a scrap of stripboard |
+| For section 6 onwards | A short lead with an SMD grabber |
 
 You should be happy using a command line, and opening the Master.
+
+> **About the revisions.** This guide is for revisions C and D, whose X pads take the Master's 5 V signals directly. They haven't been tried with this project on a real machine yet: everything here was proven with a revision A, because that was the one to hand. Revisions A and B aren't recommended, as they need extra parts to protect them. If that is what you have, [this page](revisions-a-and-b.md) says what is different.
 
 ## 2. Set up the PC
 
@@ -84,16 +86,16 @@ tools/rfs_rom.py --remote my.rom BUG
 
 You can change your mind later without programming anything: see section 5.
 
-Now build the complete image for the One ROM: its own firmware, the USB and trace plugins, and your ROM. This is for revision A:
+Now build the complete image for the One ROM: its own firmware, the USB and trace plugins, and your ROM. This is for revision D:
 
 ```
-onerom firmware build --board fire-28-a --plugin usb \
+onerom firmware build --board fire-28-d --plugin usb \
   --plugin file=plugin/build/trace_plugin.bin \
   --slot file=my.rom,type=27128,label="My files" \
-  --reserve-pin sel_a --reserve-pin sel_b --out trace.bin
+  --reserve-pin x1 --reserve-pin x2 --out trace.bin
 ```
 
-For another revision, change `fire-28-a`. For C and D, also use `--reserve-pin x1 --reserve-pin x2` in place of the two shown.
+For revision C, use `fire-28-c`, here and in section 4.
 
 ## 4. Program the One ROM and fit it
 
@@ -108,7 +110,7 @@ onerom scan
 **2.** Program it:
 
 ```
-onerom program --board fire-28-a --firmware trace.bin
+onerom program --board fire-28-d --firmware trace.bin
 ```
 
 If you have more than one One ROM connected, unplug the others first.
@@ -173,41 +175,7 @@ PHI2 is the processor's clock. With it the One ROM can follow every instruction 
 
 It comes from **pin 39 of the processor**, a 40-pin chip marked 65C12 or similar. Pin 40 is at the notched end, opposite pin 1, and pin 39 is next to it. An ordinary clip lead won't hold on to it: use an SMD grabber. Keep the lead short, and fit it with the Master **off**.
 
-### Revisions C and D
-
-Connect pin 39 to the pad marked **X2**. That is all. This hasn't been tried on a real machine yet.
-
-### Revisions A and B
-
-These take only 3.3 V. **Never connect the Master straight to them.** Two resistors bring the signal down:
-
-```
-CPU pin 39 (PHI2) ----[ 1k ]----+---- SEL_A
-                                |
-                              [ 2k ]
-                                |
-                               GND
-```
-
-1.8 kΩ will do in place of 2 kΩ, but not 2.2 kΩ.
-
-On revisions A2 to A4, the parts fit on a piece of stripboard that plugs onto the One ROM's header. The very first revision A has a different header, and this doesn't suit it.
-
-![The board, from the solder side](../plugin/adapter/phi2_only.svg)
-
-Seen from the solder side, which faces up when it is fitted:
-
-![Which way round it goes](../plugin/adapter/fit.svg)
-
-[The adapter's own page](../plugin/adapter/README.md) has the holes for each part and how to build it. You need only R5, R6, the two sockets and the PHI2 lead, and the cut in strip B. Leave out the RESET parts: nothing in this guide uses them.
-
-**Before you plug it in,** check it with a meter:
-
-| Between | Expect |
-| --- | --- |
-| SEL_A (F2) and ground (B3) | About 2 kΩ |
-| PHI2 (A12) and SEL_A (F2) | About 1 kΩ |
-| Any strip and the next | No short |
+Connect pin 39 to the One ROM's pad marked **X2**. With the component side up and the header along the top edge, X1 and X2 are the two pads in the third row, and X1 is the one at the right-hand end. Don't use the SEL pads in the row above: they take only 3.3 V.
 
 ### Try it
 
@@ -378,7 +346,7 @@ It holds Shift down for you, so long lists don't stop part way. The others you'l
 | `write 5000 41 42` | Changes memory, up to &7FFF |
 | `load FILE 5000` | Puts a file from the PC in the Master's memory: 16 KB in under 3 seconds |
 | `escape`, `shift`, `break` | Press that key. `shift` is for the next page of a long list |
-| `rescue` | Reset a crashed Master, which `break` can't. It needs the RESET lead, on PL7 pin 2 (`plugin/adapter/README.md`), and says whether the Master came back. `OLD` may get a BASIC program back |
+| `rescue` | Reset a crashed Master, which `break` can't. It needs the RESET lead, on PL7 pin 2 ([wiring](../plugin/README.md#the-reset-lead-on-a-master)), and says whether the Master came back. `OLD` may get a BASIC program back |
 | `rescue --clean` | The same, but as at power-on, for a Master that crashes again after `rescue`. It needs a second One ROM, on USB, serving the MegaROM, and MOS 3.50. Programs and anything in sideways RAM banks 4 to 7 are lost |
 | `press ctrl-a f1` | Presses keys by name. Also `shift-f1`, `ctrl-f1`, `left`, `right`, `up`, `down`, `copy`, `tab`, `delete`, `return`, or any one character. Add `--anyway` for a program that looks at the keyboard without stopping to wait |
 | `hold ctrl`, `release` | Hold down `shift`, `ctrl` or both, for a program that checks for them, and let go. Holding both stops the Master printing |

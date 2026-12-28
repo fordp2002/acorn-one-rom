@@ -50,13 +50,14 @@ Needed only to keep the files after the One ROM restarts, or for a Model B.
 `onerom` is `../working/one-rom/rust/target/release/onerom`. Check the board revision with `onerom scan --slots`. Don't show or store serial numbers.
 
 ```
-onerom firmware build --board fire-28-a --plugin usb --plugin file=plugin/build/trace_plugin.bin \
-  --slot file=OUT.rom,type=27128,label=NAME --reserve-pin sel_a --reserve-pin sel_b --out plugin/build/IMAGE.bin
-onerom program --board fire-28-a --firmware plugin/build/IMAGE.bin
+onerom firmware build --board BOARD --plugin usb --plugin file=plugin/build/trace_plugin.bin \
+  --slot file=OUT.rom,type=27128,label=NAME --reserve-pin x1 --reserve-pin x2 --out plugin/build/IMAGE.bin
+onerom program --board BOARD --firmware plugin/build/IMAGE.bin
 onerom inspect peek live --address 0 --length 16384 --output CHECK.bin     # compare with OUT.rom
 ```
 
-- Keep the trace plugin and the reserved pins in the image. Once leads are on the SEL pads, an image without the reservation could choose the wrong ROM at power-up. On revisions C and D reserve `x1` and `x2` instead.
+- `BOARD` is what `onerom scan` shows, such as `fire-28-d`. **On revision A or B, reserve `sel_a` and `sel_b` instead of `x1` and `x2`**: with leads on those pads, an image without that could choose the wrong ROM at power-up. See `docs/revisions-a-and-b.md`.
+- Keep the trace plugin and the reserved pins in the image.
 - Programming replaces everything on the One ROM, and stops it serving for a few seconds. **Ask first:** it may be in a running BBC. `onerom inspect gpio` run twice shows whether the address lines are changing.
 - USB can stay connected while the One ROM is in a powered BBC. Unplug it before the BBC is switched off.
 

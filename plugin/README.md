@@ -4,48 +4,44 @@
 
 A One ROM user plugin that resets a 6502 host and records its data bus, one byte per PHI2 cycle, until the buffer is full. One ROM keeps serving its ROM. `../tools/onerom_trace.py` runs it from the PC.
 
-**Status:** version 0.10.3 (its change since 0.10.2, for ACCCON's TST bit, is proven on a real Master through a Break), which records what leads up to an address being run, read or written, in a chosen bank if wanted, the Nth time or after other things have happened, with a copy of the machine's RAM (see "Recording up to an address" below). That and live decoding are proven on a real Master. On a real One ROM (Fire 28 A, firmware 0.8.2, no leads) version 0.1.0 started, talked over USB and loaded ROM images. Version 0.2.0, which adds revisions A and B, ran on a Fire 28 A in a running Master (MOS 3.50) with no leads fitted: its serial port and ROM loading work, and a capture ends cleanly with no samples. **Version 0.4.0 made the first real recording on 26 December 2026,** from that Master with only PHI2 connected: 393,212 cycles of the MOS at the BASIC prompt. PHI2 was a steady 2 MHz. `decode6502` gave 107,503 lines with no failed predictions (started 5 bytes in), and all 106,868 instructions it placed in the MOS match the MOS 3.50 ROM. Ten recordings of `LOOP` (3,932,120 cycles) then had every byte right. A capture from a reset was proven on a Master on 28 December 2026, with the RESET lead on PL7 pin 2 (see `adapter/README.md`).
+**Status:** version 0.10.3 (its change since 0.10.2, for ACCCON's TST bit, is proven on a real Master through a Break), which records what leads up to an address being run, read or written, in a chosen bank if wanted, the Nth time or after other things have happened, with a copy of the machine's RAM (see "Recording up to an address" below). That and live decoding are proven on a real Master. On a real One ROM (Fire 28 A, firmware 0.8.2, no leads) version 0.1.0 started, talked over USB and loaded ROM images. Version 0.2.0, which adds revisions A and B, ran on a Fire 28 A in a running Master (MOS 3.50) with no leads fitted: its serial port and ROM loading work, and a capture ends cleanly with no samples. **Version 0.4.0 made the first real recording on 26 December 2026,** from that Master with only PHI2 connected: 393,212 cycles of the MOS at the BASIC prompt. PHI2 was a steady 2 MHz. `decode6502` gave 107,503 lines with no failed predictions (started 5 bytes in), and all 106,868 instructions it placed in the MOS match the MOS 3.50 ROM. Ten recordings of `LOOP` (3,932,120 cycles) then had every byte right. A capture from a reset was proven on a Master on 28 December 2026, with the RESET lead on PL7 pin 2 (see "The RESET lead on a Master" below).
 
-The Master in all these tests was thought to have MOS 3.50. It has MOS 3.53, which differs in 80 bytes.
+The Master in all these tests has MOS 3.50, in a 3.53 MegaROM.
 
 ## Needs
 
-- A **One ROM Fire 28**. Revisions C and D take the leads directly. Revisions A and B need the parts under "Revisions A and B" below, because their pads are 3.3 V only.
+- A **One ROM Fire 28**, revision C or D. For A or B, see [their own page](../docs/revisions-a-and-b.md).
 - One ROM firmware 0.8.1 or later, with the USB system plugin.
 
-## Leads: revisions C and D
+## Leads
+
+These are for revisions C and D, which haven't been tried on a real machine yet. Revisions A and B aren't recommended, as their pads take only 3.3 V: [this page](../docs/revisions-a-and-b.md) has their wiring.
 
 Fit both with the power off.
 
 | One ROM pad | Goes to | 6502 pin |
 | --- | --- | --- |
-| X1 | RESET | 40 |
+| X1 | RESET | 40 on a Model B. **On a Master, PL7 pin 2 instead**: see below |
 | X2 | PHI2 out | 39 |
 
 - With the component side up and the header along the top edge, X1 and X2 are the two pads in the third row, below SEL_A and SEL_B. X1 is the one at the right-hand end.
 - Don't use SEL_A or SEL_B: they are 3.3 V only.
-- Pin 40 of the CPU is opposite pin 1, at the notched end. Pin 39 is next to it.
+- On the CPU, pin 40 is opposite pin 1, at the notched end. Pin 39 is next to it.
 - Keep the PHI2 lead short.
 - The leads can be swapped if you add `--reset x2`. Before pulling RESET low, the plugin checks that the pad isn't carrying a clock, and refuses if it is.
 - Don't connect the leads to a powered machine while the One ROM is unpowered: its pins stand 5 V only while it has power.
 
-## Leads: revisions A and B
+## The RESET lead on a Master
 
-These have no X pads, so the leads go to the SEL pads. **Those pads are 3.3 V only: never connect the BBC straight to them.** The PHI2 half works on a real Master; the RESET half works too, but on a Master its lead goes to PL7 pin 2, not CPU pin 40.
+**Works, 28 December 2026, with the lead on PL7 pin 2, not on CPU pin 40.** That was with a revision A One ROM and a level shifter. On revisions C and D the lead goes from X1 straight to PL7 pin 2, which hasn't been tried yet.
 
-`adapter/` has a stripboard layout for both that plugs onto the header of a revision A2, A3 or A4. It uses a transistor for RESET instead of a level shifter board.
+- **Why not pin 40:** a 74LS02 with an ordinary output (IC39 pin 1) drives it, by the Master's circuit diagram (0143,000 issue C). One ROM can read it there, but `capture` says "RESET would not go low". Don't try it: the two outputs fight. PL5 pin 14, SK2 pin 7 and PL12 pin 2 are the same signal.
+- **PL7 pin 2** (KBD SW) is the Break key's line, which the key pulls to ground. It goes through R48 (100 ohms) to IC19 pin 13, and is also on PL24 pin 13. Pin 3 beside it is the 1 MHz clock: don't bridge them.
+- **Check it with the power off:** no short from PL7 pin 2 to ground (PL24 pin 14), but a short while Break is held.
+- **Check it with the power on:** `reset_level` in `status` goes to 0 while Break is held. This also passes on pin 40, so it doesn't prove the lead is in the right place.
+- One ROM sees Break there, but should not see the reset at power-on, which joins the circuit later.
 
-| One ROM pad | Goes to | Through |
-| --- | --- | --- |
-| SEL_A | PHI2 out | A resistive divider: 1 kΩ from PHI2 to SEL_A and 2 kΩ from SEL_A to ground |
-| SEL_B | RESET | A two-way, open-drain level shifter (BSS138 type), 3.3 V side to SEL_B |
-
-- The header has 5 V and ground but no 3.3 V, so the shifter's 3.3 V side needs a supply.
-- PHI2 must reach at least 3 V, or the divided signal is too low to read reliably. An NMOS 6502's PHI2 output is only guaranteed to reach 2.4 V: measure it, or use a buffered copy.
-- Don't put PHI2 through a BSS138-type shifter. Its rising edge is too slow.
-- **PHI2 delay.** PHI2 may arrive up to one 6.7 ns clock later than the bus holds its data (measured in the emulator). The 6502 guarantees 10 ns, so that allows about 16 ns. A 30 cm lead and the divider add about 6 ns (calculated).
-- Build the image with `--board fire-28-a --reserve-pin sel_a --reserve-pin sel_b`. Without that, One ROM reads those pads at power-up to choose the ROM.
-- Swap the pads with `--reset sel_a`.
+The first `capture` recorded 360,444 cycles. C22 makes the line rise slowly (98 us), but the recorder still started in time: it has 64 idle cycles, then the 65C12's reset sequence and the MOS's first instruction. Nothing in the plugin needed changing.
 
 ## Build and test
 
@@ -66,10 +62,10 @@ python3 -m venv ~/unicorn && ~/unicorn/bin/pip install unicorn
 make test PYTHON=~/unicorn/bin/python
 ```
 
-To make a complete image for a Model B, serving the test ROM (use `fire-28-d` for revision D):
+To make a complete image for a Model B, serving the test ROM (use `fire-28-c` for revision C):
 
 ```
-onerom firmware build --board fire-28-c --plugin usb --plugin file=build/trace_plugin.bin \
+onerom firmware build --board fire-28-d --plugin usb --plugin file=build/trace_plugin.bin \
   --slot file=../rom/trace_test_rom.bin,type=27128 --reserve-pin x1 --reserve-pin x2 --out build/trace.bin
 ```
 
@@ -228,7 +224,7 @@ An address can be one of the MOS's names, such as `OSWRCH`, `WRCHV` or `ROMSEL`,
         -6 : C:9056 : 20 EE FF : JSR FFEE       : ...  ; OSWRCH
 ```
 
-BASIC prints through WRCHV without calling `OSWRCH`, so to catch every character use the address that WRCHV holds: &E7EE in MOS 3.53.
+BASIC prints through WRCHV without calling `OSWRCH`, so to catch every character use the address that WRCHV holds: &E7EE in MOS 3.50.
 
 ### Sideways banks, shadow RAM and the MOS's own RAM
 
@@ -248,19 +244,19 @@ The Master has several memories at some addresses. `--in` chooses one, whether y
 
 Shadow RAM is also called LYNNE. With or without `--in`, the tool says which memory it was: `&7E31 in shadow RAM: the instruction at &CE50 wrote &5A`. In the list of instructions, `9:` before an address is the bank, `R:` ANDY and `H:` HAZEL.
 
-- **It learns the registers from the program,** when that writes or reads them with absolute addressing. Until then nothing matches `--in`. A Master with MOS 3.53 was seen to use both at the prompt within seconds. If ACCCON isn't used, find it with `PRINT ~?&FE34` and give it with `--acccon`.
+- **It learns the registers from the program,** when that writes or reads them with absolute addressing. Until then nothing matches `--in`. A Master with MOS 3.50 was seen to use both at the prompt within seconds. If ACCCON isn't used, find it with `PRINT ~?&FE34` and give it with `--acccon`.
 - It forgets them if it loses its place or falls behind, until they are used again.
 - In a bank, do &8000 to &8FFF and &9000 to &BFFF separately, because ANDY can hide the first.
 - The registers are in `NAME.txt` as `romsel` and `acccon`.
 - Following them takes no more time, as the C already did those instructions.
 
-**Tried on a real Master with MOS 3.53 (26 December 2026):** BASIC's `?&4000=165` in main RAM and not in shadow; a letter printed by the VDU drivers in shadow RAM; a function key's text in ANDY; `*SRREAD` from bank 4; `*CAT` in HAZEL; and MOS polling of bank 9, which wasn't found when looking in bank C. The tests agree with `decode6502` on the bank for 26,000 instructions of a recording, and try each rule above on a program written for it. The rules are also those of b-em and jsbeeb.
+**Tried on a real Master with MOS 3.50 (26 December 2026):** BASIC's `?&4000=165` in main RAM and not in shadow; a letter printed by the VDU drivers in shadow RAM; a function key's text in ANDY; `*SRREAD` from bank 4; `*CAT` in HAZEL; and MOS polling of bank 9, which wasn't found when looking in bank C. The tests agree with `decode6502` on the bank for 26,000 instructions of a recording, and try each rule above on a program written for it. The rules are also those of b-em and jsbeeb.
 
 **How it works.** Live decoding knows the address of every instruction, so no address leads are needed. The ring holds only 16 ms, so all that comes into it is copied to a bigger one in the spare RAM. Before each instruction the assembler compares its address with the wanted one, and if they match leaves it to the C, which checks that it isn't an interrupt. This takes 1 clock more for each cycle: 12.5 at the BASIC prompt. To watch memory it uses another table of routines, which look at the address first for the opcodes that might match, and leave a match to the C. For `--value` they first look for the byte in all the instruction's cycles, four at a time. To count, the assembler takes one off a number each time and goes on, so a loop of two instructions counted a million times took 17 clocks for each cycle. A count with `--value` is done by the C, which is slower.
 
 **Everything that runs all the time is in RAM.** The C that calls the assembler used to run from flash, through a cache of 16 KB that it shares with the USB code. How fast that was depended on where the linker put things: the prompt took 12.5 clocks for each cycle in version 0.6.0, 14.1 in 0.7.0, 12.7 in 0.8.0 and 16.7 in the first build of 0.9.0, though the assembler was the same in the last two. Copied to RAM, it takes 12.8.
 
-**Tried on a real Master with MOS 3.53 (26 December 2026):** the MOS's interrupt handler, and a routine in RAM that BASIC called once, after nearly 7 seconds of waiting. Both stopped at the right instruction, and `decode_file` found no break or mistake in the 401,392 cycles kept.
+**Tried on a real Master with MOS 3.50 (26 December 2026):** the MOS's interrupt handler, and a routine in RAM that BASIC called once, after nearly 7 seconds of waiting. Both stopped at the right instruction, and `decode_file` found no break or mistake in the 401,392 cycles kept.
 
 Watching memory, on the same day: the MOS's writes to &FE30, and the one &9C among 256 bytes that BASIC wrote to &70. With a busy BASIC program it took 15 to 21 clocks for each cycle, even looking for one byte in the whole of RAM, and nothing was lost. The tests compare every access in three recordings, 106,472 of them, with those that `decode6502` finds.
 
@@ -274,7 +270,7 @@ That is an early design document, which isn't published.
 
 - **Sampling.** The specification latches the data just after PHI2 falls, with the input synchronisers bypassed. This samples throughout PHI2 high, with the synchronisers on, and keeps a sample taken 7 to 27 ns before PHI2 is seen to fall. So a late PHI2 does no harm.
 - **PHI2 timings** have their own 64 KB of the buffer, so the reset hold need not wait for them to be sent.
-- **Revisions A and B** are supported, on the SEL pads through level shifting.
+- **Revisions A and B** work too, on the SEL pads through level shifting, but [aren't recommended](../docs/revisions-a-and-b.md).
 - **Data bit order.** Those boards wire D0-D7 to the chip in another order. The plugin puts the bits back before sending.
 - **Lead check.** It refuses to pull a pad that has a clock on it.
 

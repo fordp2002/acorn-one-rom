@@ -20,16 +20,18 @@ make test       # about 2 minutes
 A complete image for the MegaROM socket:
 
 ```
-onerom firmware build --board fire-28-a --plugin usb --plugin file=build/host_control_master.bin \
-  --slot file=MEGAROM.rom,type=231024,cs1=active-low,label="MOS 3.53",addr-mon-min-cs-act-ns=150 --out NEW.bin
+onerom firmware build --board BOARD --plugin usb --plugin file=build/host_control_master.bin \
+  --slot file=MEGAROM.rom,type=231024,cs1=active-low,label="MegaROM 3.53",addr-mon-min-cs-act-ns=150 --out NEW.bin
 ```
+
+`BOARD` is your One ROM's, such as `fire-28-d`: `onerom scan` shows it.
 
 ## What a program on the Master must do
 
 - Run from RAM with interrupts off.
 - Send its commands by reading ROM 9, 10 or 11, or the MOS. Reads of ROMs 12 to 15 are never seen.
 - Take A16 high between reads. Fetching the next instruction from RAM does that.
-- Put the replies somewhere harmless, as they overwrite the ROM being served. With MOS 3.50 and 3.53 the end of ROM 11 (Edit), &BEF8 to &BFFF, is unused and is just big enough for 256 bytes and the header.
+- Put the replies somewhere harmless, as they overwrite the ROM being served. With MOS 3.50 the end of ROM 11 (Edit), &BEF8 to &BFFF, is unused and is just big enough for 256 bytes and the header.
 
 `../rom/mega_put.6502` does all of this. It works on a real Master.
 

@@ -18,12 +18,12 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 
 | Skill | State | Where |
 | --- | --- | --- |
-| Serve a Master's MegaROM from a One ROM | Proven, MOS 3.53 | Section 3 |
+| Serve a Master's MegaROM from a One ROM | Proven, with MegaROM 3.53 | Section 3 |
 | Read a Master's whole MegaROM over USB | Proven, 44 s, every byte right | `tools/read_megarom.py` |
 | Program the MegaROM's One ROM with the Master on, with no reset | Proven once | `tools/program_megarom.py` |
 | Change a MegaROM bank from the PC, with the Master running | Proven, 4 s | Section 4 |
-| Change a MegaROM bank from the Master itself | Proven, 32 s in all, on MOS 3.53. Needs the changed Host Control: the stock one can't see the Master's reads | `tools/change_megarom.py`, section 4 |
-| Use a new ROM without any Break | Proven, on MOS 3.53 | Section 5 |
+| Change a MegaROM bank from the Master itself | Proven, 32 s in all, on MOS 3.50. Needs the changed Host Control: the stock one can't see the Master's reads | `tools/change_megarom.py`, section 4 |
+| Use a new ROM without any Break | Proven, on MOS 3.50 | Section 5 |
 | Load files from a ROM, with no disc | Proven on a Master; emulated on a Model B | `tools/rfs_rom.py` |
 | Type, press Shift, Escape or Break, and read the replies, over USB | Proven on a Master; can't work on OS 1.20 | `tools/onerom_remote.py` |
 | Ctrl with a letter, function and cursor keys, and holding Shift or Ctrl for programs that look | Proven on a Master with MOS 3.50 | `tools/onerom_remote.py press`, `hold` and `release` |
@@ -32,7 +32,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Record the data bus of a running machine | Proven on a Master | `tools/onerom_trace.py capture --no-reset` |
 | Rescue a crashed Master from the PC | Proven on a Master stuck in a loop with interrupts off, where remote control could do nothing. Works as a plain Break, not Ctrl-Break | `tools/onerom_remote.py rescue`, with the RESET lead |
 | Start a Master cleanly when it crashes again after every Break | Proven on a Master with MOS 3.50 whose Break hook had been spoilt. In emulation, also with rubbish in all its memory | `tools/onerom_remote.py rescue --clean`, with the RESET lead and a One ROM as the MegaROM |
-| Record from a reset | Proven on a Master, with the RESET lead on PL7 pin 2, not CPU pin 40 (`plugin/adapter/README.md`) | `plugin/` |
+| Record from a reset | Proven on a Master, with the RESET lead on PL7 pin 2, not CPU pin 40 (`plugin/README.md`) | `plugin/` |
 | Record what leads up to an address in a running program | Proven on a Master, with one routine that ran once | `tools/onerom_trace.py trigger` |
 | Find what reads or writes an address, or a byte there | Proven on a Master | `tools/onerom_trace.py trigger --on write` |
 | Tell sideways banks, ANDY, HAZEL and shadow RAM apart in a trigger | Proven on a Master | `tools/onerom_trace.py trigger --in 9` |
@@ -55,14 +55,9 @@ The full arrangement uses **two One ROMs in one Master, both on USB**. A One ROM
 | Trace | Ordinary sideways ROM, banks 6 and 7 | This project's trace plugin | Files, remote control, tracing |
 | MegaROM | MegaROM | None needed to serve it. To hear the Master, the changed Host Control in `host_control_master/`: section 4 | The operating system and its ROMs |
 
-Both boards used here report themselves as **Fire 28 revision A**. The revision matters:
+**Use Fire 28 revision C or D.** Their X1 and X2 pads take 5 V signals while the board is powered, and a MegaROM slot takes 128 KB of RAM. Both boards used here are revision A, only because they were to hand, so C and D haven't been tried here yet. Revisions A and B aren't recommended: [their own page](revisions-a-and-b.md) says what is different.
 
-| | Revisions A and B | Revisions C and D |
-| --- | --- | --- |
-| Pads for extra leads | SEL pads only, **3.3 V only** | X1 and X2, for 5 V signals while the board is powered |
-| RAM for one MegaROM slot | 256 KB | 128 KB |
-
-**Leads for tracing.** Only PHI2 is needed for everything proven so far. On revision A it goes to SEL_A through a divider: 1 kΩ from PHI2, and 2 kΩ to ground. Keep the lead short. `plugin/README.md` has the wiring and `plugin/adapter/` a stripboard layout. RESET (SEL_B, or X1 on C and D) would allow recording from a reset and rescuing a crashed machine.
+**Leads for tracing.** PHI2, from CPU pin 39 to X2, is all that most of it needs. Keep the lead short. RESET, from X1, adds recording from a reset and rescuing a crashed machine: on a Master it goes to PL7 pin 2, not CPU pin 40. `plugin/README.md` has the wiring.
 
 **USB.**
 
@@ -74,7 +69,7 @@ Both boards used here report themselves as **Fire 28 revision A**. The revision 
 
 The Master's 128 KB system ROM. As a One ROM image it is chip type `231024`, `cs1` active low.
 
-| Offset | Bank | Contents of MOS 3.50 and 3.53 |
+| Offset | Bank | Contents of MegaROMs 3.50 and 3.53 |
 | --- | --- | --- |
 | &00000 | MOS, at &C000 | The operating system |
 | &04000 | 9 | DFS, and some MOS code |
@@ -90,14 +85,16 @@ The Master's 128 KB system ROM. As a One ROM image it is chip type `231024`, `cs
 Bank *n* starts at (*n* − 8) × &4000. This order is proven.
 
 - **Don't replace banks 9 or 15.** Parts of the MOS live there; `*INSERT` and `*SRLOAD` run from bank 15. VIEW's bank is also said to hold MOS code in some versions, which hasn't been checked.
-- MOS 3.53 differs from 3.50 in only 80 bytes: DFS 55, MOS 12, BASIC 7 and Terminal 6. A machine described as 3.50 may be either, so read it or use `*HELP MOS`.
+- **There is no MOS 3.53.** 3.53 is a version of the MegaROM, and the operating system in it is MOS 3.50. It differs from the 3.50 MegaROM in only 80 bytes: 55 in the DFS bank, 12 in the MOS's, 7 in BASIC's and 6 in Terminal's. So a Master with MOS 3.50 may have either: read the MegaROM if it matters which.
 
 **Build an image with Host Control:**
 
 ```
-onerom firmware build --board fire-28-a --plugin usb --plugin host-control \
-  --slot file=MEGAROM.rom,type=231024,cs1=active-low,label="MOS 3.53" --out NEW.bin
+onerom firmware build --board BOARD --plugin usb --plugin host-control \
+  --slot file=MEGAROM.rom,type=231024,cs1=active-low,label="MegaROM 3.53" --out NEW.bin
 ```
+
+`BOARD` is your One ROM's, such as `fire-28-d`: `onerom scan` shows it.
 
 The versions used are firmware 0.8.2, USB plugin 0.3.5 and Host Control 0.1.8. That Host Control needs firmware 0.8.2. USB plugins before 0.3.5 have a fault that can hang USB.
 
@@ -147,10 +144,10 @@ It should work in an ordinary ROM socket, whose selects are normal, but that has
 
 **`tools/change_megarom.py NEW.rom 13` does all of this with one command.** Proven on a real Master: it put ADFS back in bank 13 in 32 seconds, and the whole live MegaROM was then the same as the stored one. The ROM is switched on even if the bank is unplugged, until the next Ctrl-Break. To leave it off, write 0 to &2A1 + bank.
 
-`rom/mega_put.6502` is a complete RBCP program for changing a bank. **Asking is proven on the real Master:** with `?&70=0` the One ROM replied that it has 2 slots, is serving slot 0, and that it holds a 231024. Comparing the whole live MegaROM before and after, only 12 bytes were different, all in the reply area at &BEF8 in ROM 11. **The rehearsal is proven too:** the Master wrote the 16 KB Hello ROM into bank 13 of the spare slot in under 10 seconds. Read over USB, all 128 KB of that slot was right, and the live MegaROM had changed only in the reply area. The live decoder reported mismatches while it ran, so `onerom_remote.py run` said it had lost track. That is only the PC's view of it (section 8): go by ?&71. **The switch is proven:** with `?&70=13` the Master did it all in under 10 seconds and went on running from the new slot. The whole live MegaROM was right, and `*MEGA` worked with no Break. All of this was on MOS 3.53. 3.20 and 3.50 are emulated only. It passes on MOS 3.20, 3.50 and 3.53 with a stand-in that sees just what A16 shows. An earlier version, which talked through the bank being replaced, said "no answer from the One ROM" on the real Master, and does the same with that stand-in.
+`rom/mega_put.6502` is a complete RBCP program for changing a bank. **Asking is proven on the real Master:** with `?&70=0` the One ROM replied that it has 2 slots, is serving slot 0, and that it holds a 231024. Comparing the whole live MegaROM before and after, only 12 bytes were different, all in the reply area at &BEF8 in ROM 11. **The rehearsal is proven too:** the Master wrote the 16 KB Hello ROM into bank 13 of the spare slot in under 10 seconds. Read over USB, all 128 KB of that slot was right, and the live MegaROM had changed only in the reply area. The live decoder reported mismatches while it ran, so `onerom_remote.py run` said it had lost track. That is only the PC's view of it (section 8): go by ?&71. **The switch is proven:** with `?&70=13` the Master did it all in under 10 seconds and went on running from the new slot. The whole live MegaROM was right, and `*MEGA` worked with no Break. All of this was on MOS 3.50 in MegaROM 3.53. MOS 3.20 and MegaROM 3.50 are emulated only. It passes on all three with a stand-in that sees just what A16 shows. An earlier version, which talked through the bank being replaced, said "no answer from the One ROM" on the real Master, and does the same with that stand-in.
 
 - **Try it in steps.** `?&70=0` only asks the One ROM what it is serving, the bank + 128 does everything but the switch, and the bank alone does it all.
-- **Commands and replies go through a ROM whose offset has A16 low and whose end is unused.** That is ROM 11 (Edit) from &BED8 on MOS 3.50 and 3.53. On 3.20 Edit fills its bank, but ROM 9 (DFS) is unused from &B8D7. The program looks for the space.
+- **Commands and replies go through a ROM whose offset has A16 low and whose end is unused.** That is ROM 11 (Edit) from &BED8 on MOS 3.50. On 3.20 Edit fills its bank, but ROM 9 (DFS) is unused from &B8D7. The program looks for the space.
 - **The replies stay in that ROM if there is no switch.** The live MegaROM then differs from the stored one, and `program_megarom.py` refuses until it is put back with `poke live`.
 - **Each run starts from the stored MegaROM,** so an earlier change to another bank is undone.
 
@@ -172,9 +169,9 @@ The MOS keeps a table at **&2A1 + bank**, with a copy of each ROM's type byte (&
 | Break | None |
 | Ctrl-Break, power-on | Makes it again, leaving out unplugged banks |
 | `*UNPLUG n`, `*INSERT n` | None. They change the setting in battery-backed memory, for next time |
-| `*SRLOAD ... I`, MOS 3.50 and 3.53 | Checks the ROM is valid, then writes its entry |
+| `*SRLOAD ... I`, MOS 3.50 | Checks the ROM is valid, then writes its entry |
 
-So **a new ROM needs no Break: check it, then store its type byte at &2A1 + bank**, as the `I` option does. It is proven on MOS 3.53, even with the bank unplugged, and works on MOS 3.20 in emulation. Two exceptions:
+So **a new ROM needs no Break: check it, then store its type byte at &2A1 + bank**, as the `I` option does. It is proven on MOS 3.50, even with the bank unplugged, and works on MOS 3.20 in emulation. Two exceptions:
 
 - If the bank is unplugged, `*INSERT` it as well, or the next Ctrl-Break hides the ROM again.
 - A ROM that sets itself up at a reset, such as a filing system, may still need a Break.
@@ -183,7 +180,7 @@ Also:
 
 - A valid ROM has its copyright pointer at &8007, pointing at a zero byte followed by `(C)`.
 - Look at `*ROMS` before trying a new ROM's command. The MOS passes a command that no ROM knows to the filing system, and with no disc in the drive the DFS can wait for ever.
-- **MOS 3.50 and 3.53 clear sideways RAM banks 4 to 7 at power-on,** within the first 0.4 seconds. Break doesn't, and nor does MOS 3.20. A One ROM serving as sideways RAM there would have to ignore those writes, or put its contents back.
+- **MOS 3.50 clears sideways RAM banks 4 to 7 at power-on,** within the first 0.4 seconds. Break doesn't, and nor does MOS 3.20. A One ROM serving as sideways RAM there would have to ignore those writes, or put its contents back.
 
 ## 6. Files in a ROM
 
@@ -262,7 +259,7 @@ tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDR
 
 **When Break isn't enough.** The MOS runs a program's Break hook (&287, if it holds &4C) early in every reset, before it calls any ROM. If a crash spoils that, the Master crashes again after each Break. `rescue --clean` gets in first, if a One ROM serves the MegaROM:
 
-- It puts 67 bytes of code in unused space in the live copy of the MOS (&FB22 in MOS 3.53's MegaROM) and points the reset vector at &FFFC to it. The CPU reads the vector only at a reset, so this is safe while the Master runs. Then it pulls RESET.
+- It puts 67 bytes of code in unused space in the live copy of the MOS (&FB22 in MegaROM 3.53) and points the reset vector at &FFFC to it. The CPU reads the vector only at a reset, so this is safe while the Master runs. Then it pulls RESET.
 - The code clears &0000 to &0DFF, ACCCON and ROMSEL, and writes &7F to &FE4E, so that the MOS takes the reset for power-on. Break doesn't reset that VIA. It takes 10 ms.
 - Half a second later the live copy is put back as it was, and checked. The stored copy never changes, so if anything goes wrong, taking all power from that One ROM cures it, USB as well.
 - MOS 3.20 has no unused space for it, and is refused.
