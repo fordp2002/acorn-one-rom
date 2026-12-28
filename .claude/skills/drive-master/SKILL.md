@@ -1,6 +1,6 @@
 ---
 name: drive-master
-description: Work a real BBC Master 128 from the PC over one USB lead to a One ROM - type commands and read the reply, read and write files on its discs in the current filing system (DFS, ADFS, network), read and write its memory, see its screen, and record or trap what its 6502 does. Use to run, test, copy or debug anything on the user's Master.
+description: Work a real BBC Master 128 from the PC over one USB lead to a One ROM - type commands and read the reply, read and write files on its discs in the current filing system (DFS, ADFS, network), read and write its memory, see its screen, and record or trap what its 6502 does. Use to run, test, copy or debug anything on the user's Master, with its own OS or with a Model B's OS 1.20.
 ---
 
 # Drive a BBC Master through a One ROM
@@ -97,7 +97,35 @@ tools/onerom_trace.py trigger 70 NAME --on write --value 0     # what wrote 0 to
 
 `docs/user-guide.md` sections 7 and 8 explain the results, and `docs/reference/trace.md` has every option. To start a program and catch something in it, `type` its command first if it waits, as only one tool can use the One ROM at a time.
 
-## 6. Rules
+## 6. OS 1.20, and a Model B later
+
+A Master with a One ROM in its MegaROM socket can run a Model B's OS 1.20 and BASIC 2, with DFS 2.26. `docs/reference/megarom.md` has the files it needs and what works.
+
+```
+tools/onerom_remote.py run '*FX0'                  # which OS is running?
+tools/onerom_remote.py type 'CHAIN "GO120"'        # start OS 1.20. Memory is lost: ask first
+tools/onerom_remote.py type Y                      # then wait 35 seconds, and look at state and screen
+tools/onerom_remote.py type '*MASTER'              # back to the Master's OS. Leave it like that
+```
+
+With a second processor in use, `*CONFIGURE NOTUBE` and Ctrl-Break come before `GO120`. Don't use `break` or `power-on` on the Master's own MOS with one in use: in an emulator they hang it. The Break key doesn't.
+
+**True of OS 1.20, so expect it on a Model B too:**
+
+- Remote control uses the vertical sync event: half as fast, and it stops if a program takes that event.
+- `PAGE` is &1900 with a DFS, not &E00. There is no shadow memory, so `HIMEM` depends on the mode: &7C00 in mode 7, &3000 in mode 0.
+- `*ROMS`, `*STATUS`, `*CONFIGURE` and BASIC 4's additions (`EDIT`, `TIME$`) aren't there. `*HELP` lists the ROMs, but not all of them answer it.
+- With no DFS, or if it has switched itself off, the filing system is tape, and `*CAT` waits for ever: `escape`.
+- DFS 2.26 formats with `*FORM 80 0`, not `*FORMAT`.
+- ROMs must be NMOS 6502 code with only OS 1.20's calls. A Master's 65C12 runs new instructions that a Model B's 6502 doesn't, so OS 1.20 on a Master doesn't prove that code suits a Model B: test it in jsbeeb as a Model B.
+
+**Only on a Master, whatever the OS:** the disc controller at &FE28 and drive select at &FE24 (Model B: &FE84 and &FE80, with other bits), ACCCON at &FE34 (on a Model B a write there changes the ROM), and &FF read from an empty &FEE0 (not measured on a Model B). So a Model B needs DFS 2.26 as Acorn made it, not as `GO120` changes it.
+
+**Known faults:** under OS 1.20 `run` and `put` can say "lost track of the BBC" when a command writes to a disc. Check the file with `get` before writing it again. No tool here has been tried on a real Model B, and the trace plugin can't follow its 6502 live.
+
+**If OS 1.20 hangs,** see "If it hangs" in `docs/reference/megarom.md`. `rescue` alone starts OS 1.20 again. Ask first.
+
+## 7. Rules
 
 - One small step at a time, checked before the next.
 - Only one tool at a time. "Another command is using the One ROM" may be another person or AI: wait, don't stop it.

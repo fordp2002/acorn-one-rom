@@ -4,10 +4,10 @@
 // Test starting OS 1.20 on an emulated Master, and coming back: manager/os120.bas,
 // rom/os_switch.6502 and rom/os120_back.6502, with remote control in ROM 8.
 //
-//   node tools/selftest_os120.mjs [mos320|mos353|refusals]...
+//   node tools/selftest_os120.mjs [mos320|mos353|discs320|discs353|tube320|tube353|refusals]...
 //
 // Build first, with ./build.sh. JSBEEB is a checkout of jsbeeb with its packages
-// installed, which has OS 1.20 and BASIC 2 too. The Master's MOS images are in b-em's
+// installed, which has OS 1.20, BASIC 2 and DFS 2.26 too. The Master's MOS images are in b-em's
 // layout, in OSROMS. SCREENS=FOLDER saves each screen there.
 
 import fs from "node:fs";
@@ -30,6 +30,7 @@ const TRACE = 8;
 const read = (name) => fs.readFileSync(path.join(here, "..", name));
 const os120 = fs.readFileSync(path.join(jsbeeb, "public/roms/os.rom"));
 const basic2 = fs.readFileSync(path.join(jsbeeb, "public/roms/BASIC.ROM"));
+const dfs226 = fs.readFileSync(path.join(jsbeeb, "public/roms/b1770/dfs1770.rom"));
 let failed = 0;
 
 // Add a file to a DFS disc image, after the others.
@@ -54,19 +55,30 @@ function add(disc, name, data, address) {
 	data.copy(disc, start * 256);
 }
 
-async function start(mos, files, faults) {
-	const t = { m: new TestMachine("Master") };
+// tube: is a second processor fitted "outside" or "inside"?
+async function start(mos, files, faults, tube) {
+	const t = { m: new TestMachine("Master", { tube }) };
 	const { m } = t;
 	await m.initialise();
 	const cpu = m.processor;
 	t.stock = fs.readFileSync(path.join(osroms, `${mos}.rom`));
 	t.device = new StandIn(cpu, t.stock, faults);
+	// A real Master reads &FF where there is no second processor. ACCCON chooses inside or outside
+	const chosen = () => tube && (cpu.acccon & 0x10 ? "inside" : "outside") === tube;
+	const { read: readTube, write: writeTube } = cpu.tube;
+	cpu.tube.read = (addr) => (chosen() ? readTube.call(cpu.tube, addr) : 0xff);
+	cpu.tube.write = (addr, b) => chosen() && writeTube.call(cpu.tube, addr, b);
+	// Nor does a real one's drive select show a drive when OS 1.20 starts
+	const readDisc = cpu.fdc.read.bind(cpu.fdc);
+	cpu.fdc.read = (addr) => ((addr & ~3) === 0xfe24 ? readDisc(addr) & ~3 : readDisc(addr));
 	const base = cpu.romOffset + TRACE * BANK;
 	cpu.ramRomOs.set(read("rom/rfs_demo_remote.rom"), base);
 	const disc = Buffer.alloc(200 * 1024);
 	read("manager/build/megaman.ssd").copy(disc);
 	files.forEach(([name, data]) => add(disc, name, data, 0x8000));
 	cpu.fdc.loadDisc(0, discFor("a.ssd", disc));
+	// Drives 1 and 3: two sides, with nothing on them but noise
+	cpu.fdc.loadDisc(1, discFor("b.dsd", Buffer.alloc(400 * 1024, 0x5a)));
 	m.reset(true);
 	await m.runFor(8_000_000);
 	t.device.listen();
@@ -84,6 +96,14 @@ async function start(mos, files, faults) {
 		}
 		await m.runFor(seconds * 2_000_000);
 		return Buffer.from(text).toString("latin1");
+	};
+	// The same, until it asks for the next command
+	t.slow = async (line, seconds) => {
+		let said = await t.remote(line);
+		for (let i = 2; i < seconds && !/[^>\s][\s]*>$/.test(said); i += 2) {
+			said += await t.remote("");
+		}
+		return said;
 	};
 	t.until = async (what, seconds) => {
 		for (let i = 0; i < seconds * 4 && !t.screen().includes(what); i++) {
@@ -113,7 +133,7 @@ async function thereAndBack(mos) {
 	const settings = cmos();
 	await t.remote('CHAIN "GO120"\r', 4);
 	t.save("os120-ask");
-	t.check("asks first", t.screen().includes("Go on? (Y/N)"));
+	t.check("asks first, and says that discs won't work", t.screen().includes("Go on? (Y/N)") && t.screen().includes("There is no file DFS226"));
 	await t.remote("Y", 1);
 	t.check("OS 1.20 starts, with 32K and BASIC", (await t.until("BBC Computer 32K", 60)) && t.screen().includes("BASIC"));
 	t.save("os120");
@@ -155,11 +175,113 @@ async function thereAndBack(mos) {
 	t.check("and the settings", cmos() === settings);
 }
 
+async function discs(mos) {
+	const t = await start(mos, [["OS120", os120], ["BASIC2", basic2], ["DFS226", dfs226]]);
+	const { m } = t;
+	const cpu = m.processor;
+	await t.remote('CHAIN "GO120"\r', 4);
+	t.save("discs-ask");
+	t.check("discs: says nothing against them", t.screen().includes("Go on? (Y/N)") && !t.screen().includes("DFS226"));
+	await t.remote("Y", 1);
+	t.check("discs: OS 1.20 starts with a DFS", (await t.until("Acorn 1770 DFS", 60)) && t.screen().includes("BBC Computer 32K"));
+	t.save("discs");
+	const dfs = Buffer.from(t.live().subarray(2 * BANK, 3 * BANK));
+	const changed = [...dfs].filter((byte, i) => byte !== dfs226[i]).length;
+	t.check("discs: only the disc hardware's bytes were changed", changed <= 31 + 4 + 6 + 5 + 9 + 53 + 1 && changed > 100 && t.live().subarray(0, BANK).equals(os120), changed);
+	const cat = await t.remote("*CAT\r", 4);
+	t.check("discs: *CAT", cat.includes("GO120") && cat.includes("DFS226"), cat);
+	const page = await t.remote("PRINT ~PAGE\r");
+	t.check("discs: PAGE is &1900", page.includes("1900"), page);
+	const format = await t.remote("*ENABLE\r") + await t.slow("*FORM 80 1 3\r", 200);
+	const verify = await t.slow("*VERIFY 1 3\r", 200);
+	t.check("discs: formats and verifies both sides of drive 1", (format + verify).split("4F").length === 5 && !/error|fault|bad|\?/i.test(format + verify), format + verify);
+	// A different 19 KB on each side
+	const data = [7, 11].map((seed) => Buffer.from(Uint8Array.from({ length: 0x4c00 }, (_, i) => (i * seed + (i >> 8)) & 255)));
+	for (const i of [0, 1]) {
+		cpu.ramRomOs.set(data[i], 0x3000);
+		await t.slow(`*SAVE :${2 * i + 1}.$.DATA 3000 7C00\r`, 30);
+	}
+	for (const i of [0, 1]) {
+		cpu.ramRomOs.fill(0, 0x3000, 0x7c00);
+		const said = await t.slow(`*LOAD :${2 * i + 1}.$.DATA\r`, 30);
+		t.check(`discs: 19 KB on drive ${2 * i + 1} reads back right`, Buffer.from(cpu.ramRomOs.subarray(0x3000, 0x7c00)).equals(data[i]), said);
+	}
+	await t.remote("*LOAD BASIC2 3000\r", 5);
+	t.check("discs: a ROM loads right", Buffer.from(cpu.ramRomOs.subarray(0x3000, 0x7000)).equals(basic2));
+	const random = await t.remote('X=OPENOUT("RND"):FORI%=0TO999:BPUT#X,I%:NEXT:PTR#X=300:PRINTBGET#X:CLOSE#X\r', 12);
+	t.check("discs: BPUT, PTR and BGET", / 44\b/.test(random), random);
+	cpu.ramRomOs.fill(0, 0x3000, 0x3200);
+	const osword = await t.remote("DIMB%20:?B%=0:B%!1=&3000:B%?5=3:B%?6=&53:B%?7=0:B%?8=0:B%?9=&22:A%=&7F:X%=B%:Y%=B%DIV256:CALL&FFF1:PRINT\"RESULT \";B%?10\r", 4);
+	t.check("discs: OSWORD &7F reads sectors", osword.includes("RESULT 0") && Buffer.from(cpu.ramRomOs.subarray(0x3000, 0x3008)).toString("latin1") !== "\0".repeat(8) && cpu.ramRomOs[0x3105] >= 9 * 8, osword);
+	for (const [name, code] of [["Break", 0xfe], ["a power-on reset", 0xff]]) {
+		await t.remote(String.fromCharCode(code), 4);
+		const after = await t.remote("*CAT\r", 4);
+		t.check(`discs: *CAT after ${name}`, after.includes("RND"), after);
+	}
+	await t.remote("*MASTER\r", 1);
+	t.check("discs: *MASTER brings the Master back", (await t.until("Acorn 1770 DFS", 20)) && /acorn mos/i.test(t.screen()) && t.live().equals(t.stock));
+	const master = await t.remote("*DISC\r*LOAD :3.$.DATA 3000\r*CAT 1\r", 8);
+	t.check("discs: its own DFS reads what the other one wrote", Buffer.from(cpu.ramRomOs.subarray(0x3000, 0x7c00)).equals(data[1]), master);
+}
+
+async function secondProcessor(mos, where) {
+	const t = await start(mos, [["OS120", os120], ["BASIC2", basic2], ["DFS226", dfs226]], {}, where);
+	const { m } = t;
+	const cpu = m.processor;
+	const name = `second processor ${where}`;
+	const parasite = cpu.tube.memory;
+	const banner = /Acorn TUBE/i;
+	await t.remote("*CONFIGURE TUBE\r");
+	m.reset(true);
+	await m.runFor(8_000_000);
+	t.check(`${name}: the Master uses it`, banner.test(t.screen()));
+	const refused = await t.remote('CHAIN "GO120"\r', 4);
+	t.check(`${name}: GO120 won't run in it`, refused.includes("NOTUBE") && refused.trimEnd().endsWith(">"), refused);
+	await t.remote("*CONFIGURE NOTUBE\r");
+	m.reset(true);
+	await m.runFor(8_000_000);
+	await t.remote('CHAIN "GO120"\r', 4);
+	await t.remote("Y", 1);
+	t.check(`${name}: OS 1.20 finds it`, (await t.until("Acorn TUBE", 60)) && banner.test(t.screen()) && t.screen().includes("Acorn 1770 DFS"));
+	t.save(`tube-${where}`);
+	const size = await t.remote("PRINT ~PAGE,~HIMEM\r");
+	t.check(`${name}: BASIC runs in it`, /800 +8000/.test(size), size);
+	const program = await t.remote('10 PRINT 6*7\rSAVE "PROG"\rNEW\rCHAIN "PROG"\r', 10);
+	t.check(`${name}: a program saves and runs`, /\D42\D*$/.test(program), program);
+	const data = Buffer.from(Uint8Array.from({ length: 0x4000 }, (_, i) => (i * 7 + (i >> 8)) & 255));
+	parasite.set(data, 0x3000);
+	await t.slow("*SAVE DATA 3000 7000\r", 30);
+	parasite.fill(0, 0x3000, 0x7000);
+	await t.slow("*LOAD DATA 3000\r", 30);
+	t.check(`${name}: 16 KB to a disc and back`, Buffer.from(parasite.subarray(0x3000, 0x7000)).equals(data));
+	await t.slow("*LOAD DATA FFFF3000\r", 30);
+	t.check(`${name}: and to the I/O processor's memory`, Buffer.from(cpu.ramRomOs.subarray(0x3000, 0x7000)).equals(data));
+	const code = await t.remote("DIM C% 20:P%=C%:[OPT 2:LDA #ASC\"T\":JSR &FFEE:RTS:]:CALL C%\r", 3);
+	t.check(`${name}: machine code runs in it`, code.trimEnd().endsWith("T\r\n>") || /T\W*>$/.test(code.trimEnd()), code);
+	for (const [reset, byte] of [["Break", 0xfe], ["a power-on reset", 0xff]]) {
+		await t.remote(String.fromCharCode(byte), 5);
+		const after = await t.remote("PRINT ~HIMEM\r*CAT\r", 5);
+		t.check(`${name}: still there, with discs, after ${reset} over USB`, banner.test(t.screen()) && after.includes("8000") && after.includes("PROG"), after + t.screen());
+	}
+	m.reset(false);
+	await m.runFor(8_000_000);
+	const after = await t.remote("PRINT ~HIMEM\r");
+	t.check(`${name}: and after the Break key`, after.includes("8000"), after);
+	await t.remote("*MASTER\r", 1);
+	t.check(`${name}: *MASTER brings the Master back`, (await t.until("Acorn 1770 DFS", 20)) && /acorn mos/i.test(t.screen()) && t.live().equals(t.stock));
+	await t.remote("*CONFIGURE TUBE\r");
+	m.reset(true);
+	await m.runFor(8_000_000);
+	t.check(`${name}: which can use it again`, banner.test(t.screen()));
+}
+
 async function refusals() {
 	const cases = [
 		["no OS 1.20", [["BASIC2", basic2]], {}, "There is no file OS120"],
 		["a short file", [["OS120", os120.subarray(0, 0x2000)], ["BASIC2", basic2]], {}, "should be 16384 bytes"],
 		["not an operating system", [["OS120", basic2], ["BASIC2", basic2]], {}, "That isn't an operating system"],
+		["another DFS", [["OS120", os120], ["BASIC2", basic2], ["DFS226", basic2]], {}, "isn't Acorn's DFS 2.26"],
+		["a DFS changed already", [["OS120", os120], ["BASIC2", basic2], ["DFS226", dfs226.map((byte, i) => (i === 0x115 + 0x1000 + 1 ? 0x24 : byte))]], {}, "isn't Acorn's DFS 2.26"],
 		["no Host Control", [["OS120", os120], ["BASIC2", basic2]], { silent: true }, "No answer from the One ROM"],
 		["one slot", [["OS120", os120], ["BASIC2", basic2]], { slots: 1 }, "There is no spare RAM slot"],
 		["a lost byte", [["OS120", os120], ["BASIC2", basic2]], { dropped: 0 }, "It reads back wrong"],
@@ -174,7 +296,7 @@ async function refusals() {
 	}));
 }
 
-const tests = { mos320: () => thereAndBack("mos320"), mos353: () => thereAndBack("mos353"), refusals };
+const tests = { mos320: () => thereAndBack("mos320"), mos353: () => thereAndBack("mos353"), discs320: () => discs("mos320"), discs353: () => discs("mos353"), tube320: () => Promise.all(["outside", "inside"].map((where) => secondProcessor("mos320", where))), tube353: () => Promise.all(["outside", "inside"].map((where) => secondProcessor("mos353", where))), refusals };
 await Promise.all((process.argv.length > 2 ? process.argv.slice(2) : Object.keys(tests)).map((name) => tests[name]()));
 say(failed ? `${failed} failed` : "All passed");
 process.exit(failed ? 1 : 0);
