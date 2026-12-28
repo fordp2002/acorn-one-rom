@@ -378,6 +378,7 @@ It holds Shift down for you, so long lists don't stop part way. The others you'l
 | `write 5000 41 42` | Changes memory, up to &7FFF |
 | `load FILE 5000` | Puts a file from the PC in the Master's memory: 16 KB in under 3 seconds |
 | `escape`, `shift`, `break` | Press that key. `shift` is for the next page of a long list |
+| `rescue` | Reset a crashed Master, which `break` can't. It needs the RESET lead, on PL7 pin 2 (`plugin/adapter/README.md`), and says whether the Master came back. `OLD` may get a BASIC program back |
 | `press ctrl-a f1` | Presses keys by name. Also `shift-f1`, `ctrl-f1`, `left`, `right`, `up`, `down`, `copy`, `tab`, `delete`, `return`, or any one character. Add `--anyway` for a program that looks at the keyboard without stopping to wait |
 | `hold ctrl`, `release` | Hold down `shift`, `ctrl` or both, for a program that checks for them, and let go. Holding both stops the Master printing |
 | `program NEW.bin` | Programs the One ROM in place, in about 13 seconds. The Master is reset, so save your work first |
@@ -440,7 +441,7 @@ tools/onerom_trace.py trigger 80 who --on write --value 0
 | `The program hasn't set S` | Normal. The One ROM learns the stack pointer only if the program sets it with `TXS` while it is watching |
 | Text on the screen isn't in the copy at &7C00 | The screen may be in shadow RAM, which `--cache` leaves out. `onerom_remote.py screen` shows it, with remote control on |
 | `Warning: the One ROM fell too far behind` | It had too much to do. Watch fewer addresses, or leave out `--cache` or `--value` |
-| The Master has crashed | Ctrl-Break on its keyboard. The PC can't rescue it, because the remote control needs the MOS to be running |
+| The Master has crashed | `tools/onerom_remote.py rescue`, if the One ROM has a RESET lead. It works as Break does. Without the lead, or if that doesn't cure it, Ctrl-Break on its keyboard |
 
 Don't switch the Master off and on as a habit. Ctrl-Break does the same job and is kinder to an old machine.
 
@@ -472,7 +473,7 @@ tools/onerom_files.py  ls                    the files in the Master's current d
                        get NAME [FILE]       copy one to the PC
                        put FILE [NAME]       copy one to the Master
                        deploy FOLDER         send what beebasm -fo FOLDER built
-                       shift | escape | break
+                       shift | escape | break | rescue
                        press KEY ...         such as ctrl-a, shift-f1, left
                        hold shift|ctrl       until: release
                        program NEW.bin       program the One ROM in place

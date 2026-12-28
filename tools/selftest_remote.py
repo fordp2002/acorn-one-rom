@@ -30,7 +30,9 @@ def older(rom: bytes) -> bytes:
 class Master:
 	"""Stands in for the BBC and the One ROM."""
 
-	def __init__(self, rom=NEW, on=True, crashed=False, asleep=False, phi2=True):
+	def __init__(self, rom=NEW, on=True, crashed=False, asleep=False, phi2=True, lead="good", stays=False):
+		"""lead is "good", "none" or "stuck". With stays, it crashes again after a reset."""
+		self.lead, self.stays, self.resets = lead, stays, 0
 		self.rom = bytearray(rom)
 		self.on, self.crashed, self.asleep, self.phi2 = on, crashed, asleep, phi2
 		if not tool.version_of(self.rom[tool.END:]):
@@ -68,7 +70,21 @@ class Master:
 			bus += b"\xBC\xF0\x0D" + bytes([self.place]) + b"\xCC\x80\x81" + bytes([self.rom[tool.END]]) + bus
 		return bus
 
+	def fetch(self, what, size):
+		held = self.lead == "good"
+		return ((b"\xFE" * 64 if held else b"") + b"\0\x80\xFE" * size)[:size]
+
 	def command(self, line, extra=0.0):
+		if line.startswith("capture hold=100 "):
+			if self.lead == "stuck":
+				return {"samples": "0", "stop_reason": "RESET would not go low"}
+			if self.lead == "good":
+				self.resets += 1
+				self.crashed = self.stays
+				self.asleep = False
+				self.on = tool.version_of(self.rom[tool.END:]) != 0
+				self.place = self.rom[tool.END]
+			return {"samples": "256", "stop_reason": "buffer full"}
 		assert line.startswith("decode ms="), line
 		return {"in_step": "1", "interrupts": "0" if self.crashed else "10"}
 
@@ -220,6 +236,23 @@ def main() -> int:
 			got = attempt(master, *args)
 			master.poll()
 			check(what, got[0] == status and master.typed == keys, (got, master.typed))
+		clock = [0.0]
+		real, tool.time.monotonic = tool.time.monotonic, lambda: clock.__setitem__(0, clock[0] + 0.5) or clock[0]
+		for what, master, args, status, text, resets in (
+			("rescue when crashed", Master(crashed=True), ["rescue"], 0, "waiting for input", 1),
+			("rescue without remote control", Master(PLAIN, crashed=True), ["rescue"], 0, "waiting for input", 1),
+			("rescue when it hasn't crashed", Master(), ["rescue"], 1, "hasn't crashed", 0),
+			("rescue when busy", Master(asleep=True), ["rescue"], 1, "hasn't crashed", 0),
+			("rescue when off", Master(on=False), ["rescue"], 1, "hasn't crashed", 0),
+			("rescue anyway", Master(asleep=True), ["rescue", "--anyway"], 0, "waiting for input", 1),
+			("rescue with no lead", Master(crashed=True, lead="none"), ["rescue"], 1, "took no notice", 0),
+			("rescue when RESET is stuck", Master(crashed=True, lead="stuck"), ["rescue"], 1, "PL7 pin 2", 0),
+			("rescue when it crashes again", Master(crashed=True, stays=True), ["rescue"], 1, "try Ctrl-Break", 1),
+			("rescue with no PHI2", Master(crashed=True, phi2=False), ["rescue"], 1, "PHI2 lead", 0),
+		):
+			got = attempt(master, *args)
+			check(what, got[0] == status and text in got[1] and master.resets == resets, (got, master.resets))
+		tool.time.monotonic = real
 		for what, master, status in (("power-on", Master(), 0), ("power-on when off", Master(on=False), 1), ("power-on with an older ROM", Master(older(NEW)), 0)):
 			got = attempt(master, "power-on")
 			check(what, got[0] == status and (master.on or OFF_TEXT in got[1]), got)

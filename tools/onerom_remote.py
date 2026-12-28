@@ -19,6 +19,8 @@ Control a Master over USB, through a One ROM serving an RFS ROM.
   onerom_remote.py escape             press Escape
   onerom_remote.py break              reset, as Break does
   onerom_remote.py power-on           reset, as at power-on: BASIC programs are lost
+  onerom_remote.py rescue             reset a crashed BBC with the RESET lead, and check it
+                                      came back. --anyway does it to one that hasn't
   onerom_remote.py read ADDRESS [LENGTH]
                                       show the BBC's memory. Both are in hex
   onerom_remote.py write ADDRESS BYTE ...
@@ -43,7 +45,9 @@ from when the BBC starts. *REMOTE OFF stops it until the next reset, or *REMOTE 
 files in the BBC's own filing system.
 
 It works while the MOS's interrupts are running, so not on a crashed machine or
-in a program that turns interrupts off.
+in a program that turns interrupts off. "rescue" does, as it needs only the One ROM's
+RESET lead. On a Master that goes to PL7 pin 2, the Break key's line. It is a plain
+Break: OLD gets a BASIC program back, and what Break leaves alone may crash it again.
 
 It needs the trace plugin and its PHI2 lead to see what the BBC is doing. Without
 them the keys can still be sent, but nothing is checked. ONEROM is the onerom
@@ -90,6 +94,7 @@ SPECIAL_KEYS = {"copy": 0x8B, "left": 0x8C, "right": 0x8D, "down": 0x8E, "up": 0
 SPECIAL_KEYS.update(("f%d" % i, 0x80 + i) for i in range(10))
 MODIFIERS = {"shift": 0x10, "ctrl": 0x20}
 CHUNK = 64
+HELD_IN_RESET = 16			# cycles of one unchanging byte that show the CPU was held in reset
 
 INPUT, SHIFT, BUSY, OFF, PARKED, REMOTE_OFF, NO_REMOTE = range(7)
 UNREACHABLE = (OFF, PARKED, REMOTE_OFF, NO_REMOTE)
@@ -97,7 +102,7 @@ STATES = {
 	INPUT: "waiting for input",
 	SHIFT: "waiting for Shift, at the end of a page",
 	BUSY: "busy",
-	OFF: "not polling the One ROM: it has crashed, or interrupts are off. It needs Ctrl-Break by hand",
+	OFF: "not polling the One ROM: it has crashed, or interrupts are off. \"rescue\" resets it if the One ROM has a RESET lead. If not, press Ctrl-Break",
 	PARKED: "parked, waiting for the One ROM to be programmed",
 	REMOTE_OFF: "running, but remote control is off: type *REMOTE ON on its keyboard, or press Ctrl-Break",
 	NO_REMOTE: "running, but the ROM in the One ROM has no remote control. rfs_rom.py --remote makes one that has",
@@ -658,6 +663,33 @@ def program(name: str):
 	print("Programmed, and the BBC is at BASIC's prompt")
 
 
+def rescue(anyway: bool) -> str:
+	"""Reset the BBC with the RESET lead, and see that it comes back."""
+	link = need_trace()
+	if not anyway:
+		# Interrupts may only be off for a moment.
+		deadline = time.monotonic() + 2
+		while time.monotonic() < deadline:
+			now = state(link)
+			if now != OFF:
+				raise RemoteError("it was not reset, because it hasn't crashed: the BBC is %s. \"rescue --anyway\" resets it all the same" % STATES[now])
+	record = link.command("capture hold=100 bytes=256 phi2cycles=1 crc=no", extra=1.0)
+	if not int(record["samples"]):
+		raise RemoteError("the BBC was not reset: %s. Check the RESET lead. On a Master it goes to PL7 pin 2, not to the CPU" % record["stop_reason"])
+	# The recording begins just before the CPU comes out of reset. Without the lead the One
+	# ROM's own pin does all that it should, and the BBC takes no notice.
+	bus = link.fetch("samples", int(record["samples"]))
+	if len(set(bus[:HELD_IN_RESET])) != 1:
+		raise RemoteError("the BBC took no notice of the RESET lead. Is it fitted? If not, press Ctrl-Break")
+	deadline = time.monotonic() + 15
+	while True:
+		bus = look(link)
+		if wants_key(bus):
+			return "The BBC has been reset, and is waiting for input. OLD may get a BASIC program back"
+		if time.monotonic() > deadline:
+			raise RemoteError("the BBC was reset, but it is %s. Something that Break leaves alone may be wrong: try Ctrl-Break on its keyboard" % STATES[full_state(link, bus)].split(". ")[0])
+
+
 def wait_back(seconds: float):
 	"""Wait for the One ROM to answer again and the BBC to be reset."""
 	deadline = time.monotonic() + seconds
@@ -824,6 +856,7 @@ def main() -> int:
 	sub.add_parser("release", help="let go of Shift and Ctrl")
 	for name, text in (("state", "what is the BBC doing?"), ("prompt", "get back to BASIC's prompt"), ("shift", "press Shift, to see the next page"), ("escape", "press Escape"), ("break", "reset, as Break does"), ("power-on", "reset, as at power-on")):
 		sub.add_parser(name, help=text)
+	sub.add_parser("rescue", help="reset a crashed BBC with the RESET lead").add_argument("--anyway", action="store_true", help="reset it even if it hasn't crashed")
 	running = sub.add_parser("run", help="type text at the prompt and show the reply")
 	running.add_argument("--timeout", type=float, default=60, help="seconds to wait for BASIC's prompt to come back (default 60)")
 	running.add_argument("text")
@@ -896,6 +929,8 @@ def main() -> int:
 		elif args.command == "prompt":
 			prompt(need_trace())
 			print("The BBC is at BASIC's prompt")
+		elif args.command == "rescue":
+			print(rescue(args.anyway))
 		elif args.command == "program":
 			program(args.firmware)
 		elif args.command == "shift":

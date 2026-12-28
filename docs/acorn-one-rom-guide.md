@@ -30,6 +30,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Read and write the Master's memory, and see its mode 7 screen | Proven | `tools/onerom_remote.py` |
 | Program the trace One ROM while the Master waits in RAM | Proven, 13 s | `tools/onerom_remote.py program` |
 | Record the data bus of a running machine | Proven on a Master | `tools/onerom_trace.py capture --no-reset` |
+| Rescue a crashed Master from the PC | Proven on a Master stuck in a loop with interrupts off, where remote control could do nothing. Works as a plain Break, not Ctrl-Break | `tools/onerom_remote.py rescue`, with the RESET lead |
 | Record from a reset | Proven on a Master, with the RESET lead on PL7 pin 2, not CPU pin 40 (`plugin/adapter/README.md`) | `plugin/` |
 | Record what leads up to an address in a running program | Proven on a Master, with one routine that ran once | `tools/onerom_trace.py trigger` |
 | Find what reads or writes an address, or a byte there | Proven on a Master | `tools/onerom_trace.py trigger --on write` |
@@ -257,7 +258,7 @@ tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDR
 
 `break` is a plain Break, so the MOS doesn't look for new ROMs. `power-on` does make it look, but clears memory and sideways RAM.
 
-**Limits.** It needs the MOS's interrupts, so it can't rescue a crashed machine, and OS 1.20 has no such polling. `screen` shows mode 7 only.
+**Limits.** It needs the MOS's interrupts, so only `rescue`, which uses the RESET lead instead, works on a crashed machine, and OS 1.20 has no such polling. `screen` shows mode 7 only.
 
 ## 8. Tracing
 
@@ -379,7 +380,6 @@ Take these, with their tests:
 ## 12. Open questions
 
 - One ROM hears the Master in the MegaROM socket by watching A16. Can the live decoder keep its place when a byte changes as it is read (section 8)? Does Host Control work in the Master's ordinary ROM sockets?
-- Can the RESET lead rescue a crashed Master?
 - Which MOS versions keep code in VIEW's bank?
 - Can several operating systems be stored and chosen from the Master, with a way back if one won't start?
 - Can a One ROM serve as sideways RAM that survives the power-on clear?
@@ -393,6 +393,7 @@ Take these, with their tests:
 | 27 December 2026 | A One ROM took a USB hub down: unplug USB before switching the machine off (section 10) |
 | 27 December 2026 | Memory and files up to 6 times faster, straight over USB. Remote control, triggers, both resets, the debugger with its own source, and files up to 12 KB on a disc tried on a real Master |
 | 27 December 2026 | Plugin 0.10.1 keeps its place while the Master uses a disc |
+| 28 December 2026 | The RESET lead brought back a crashed Master, with nobody touching it. `onerom_remote.py rescue` does that, and checks |
 | 28 December 2026 | First recording from a reset of a real Master, with the RESET lead on PL7 pin 2. Plugin 0.10.3 follows it without a mistake, and followed a Break live on the Master |
 | 27 December 2026 | Plugin 0.10.2 keeps its place when a program uses the 1 MHz bus through a pointer: 5,844 writes counted in a 42 second tune, as many as there should be |
 | 27 December 2026 | Remote control is on from the start, in a ROM that has it |
