@@ -34,7 +34,7 @@ class Step:
 	__slots__ = ("at", "bank", "pc", "data", "text", "after", "frame", "depth", "returned", "accesses")
 
 	def __init__(self, at: int, bank: str, pc: int, data: str, text: str, after: str, accesses=()):
-		"""accesses: (is a write, address, byte) for each it is known to have made to memory."""
+		"""accesses: (is a write, address, byte, bank if known) for each it is known to have made to memory."""
 		self.accesses = accesses
 		self.at, self.bank, self.pc, self.data, self.text, self.after = at, bank, pc, data, text, after
 		self.frame = None
@@ -46,9 +46,9 @@ class Step:
 
 
 class Recording:
-	def __init__(self, lines: list, place=None):
+	def __init__(self, lines: list, place=None, interrupt: bool = False):
 		"""lines: from decode6502. place: the cycle of the instruction that was waited for,
-		or None to be at the end."""
+		or None to be at the end. interrupt: that it was an interrupt instead."""
 		self.steps = []
 		self.trimmed = False
 		self.faults = 0
@@ -56,7 +56,7 @@ class Recording:
 		for line in lines:
 			found = ACCESS.match(line)
 			if found:
-				accesses.append((found.group(1) == "Wr", int(found.group(3), 16), int(found.group(4), 16)))
+				accesses.append((found.group(1) == "Wr", int(found.group(3), 16), int(found.group(4), 16), found.group(2).strip(" :")))
 				continue
 			found = LINE.match(line)
 			if found:
@@ -77,7 +77,7 @@ class Recording:
 				self.steps = []
 		self.hit = None
 		if place is not None:
-			self.hit = next((n for n, step in enumerate(self.steps) if step.at == place and not step.is_interrupt), None)
+			self.hit = next((n for n, step in enumerate(self.steps) if step.at == place and step.is_interrupt == interrupt), None)
 		self.place = place
 		self.outer = []
 		self.follow_calls()

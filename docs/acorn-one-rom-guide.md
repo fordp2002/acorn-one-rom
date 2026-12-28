@@ -43,6 +43,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Build, send and run on the Master with one key | Proven on a Master with DFS. ADFS emulated only. Needs BeebASM with `-fo` | `tools/onerom_files.py deploy`, `vscode/` |
 | Debug from VS Code: breakpoints, stepping both ways, registers, call stack | Proven on a Master, with a program's own source too | `vscode/` |
 | See the Master's RAM in VS Code, at any place in the recording | Proven on a Master | `vscode/adapter/memory.py` |
+| Break in VS Code when memory is written or read | Made-up Master only. The plugin's part is proven on a Master | `vscode/adapter/onerom_debug.py` |
 | Decode a Master's instructions as they run | Proven, 80 million cycles with none lost or wrong | `tools/onerom_trace.py decode` |
 | Test ROM that diagnoses a broken Model B | Tested on made-up captures only | `rom/trace_test_rom.6502` |
 
@@ -400,6 +401,7 @@ Take these, with their tests:
 | 27 December 2026 | A One ROM took a USB hub down: unplug USB before switching the machine off (section 10) |
 | 27 December 2026 | Memory and files up to 6 times faster, straight over USB. Remote control, triggers, both resets, the debugger with its own source, and files up to 12 KB on a disc tried on a real Master |
 | 27 December 2026 | Plugin 0.10.1 keeps its place while the Master uses a disc |
+| 28 December 2026 | The debugger can wait for memory to be written or read. Tried on a made-up Master only |
 | 28 December 2026 | The debugger shows main RAM at any place in the recording. Tried on a real Master, by its owner, with `examples/clear.6502` |
 | 28 December 2026 | `rescue --clean` cured a Master that crashed again after every Break |
 | 28 December 2026 | The RESET lead brought back a crashed Master, with nobody touching it. `onerom_remote.py rescue` does that, and checks |

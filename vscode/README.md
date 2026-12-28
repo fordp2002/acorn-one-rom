@@ -108,6 +108,7 @@ Breakpoints then wait for that bank only, and your names and source are shown on
 | Hit count | The Nth time, counted from when it starts waiting |
 | Function breakpoint | An address (`5007`), a label, a MOS name (`OSBYTE`), or either in a sideways bank (`C:9F00`, `7:service`) |
 | Continue | Goes to the next hit in the recording, or else waits for a new one |
+| Break on write or read | Waits for memory to be changed or read: see below |
 | Pause | Shows what the Master is doing now |
 | Step Over, Into, Out | Move forwards in the recording |
 | Step Back, Reverse | Move backwards in it |
@@ -147,9 +148,43 @@ Shadow RAM, sideways RAM and I/O aren't shown. From &3000 up, nothing is known u
 
 Keeping the copy shortens the recording before the breakpoint from 0.2 to about 0.16 seconds. `"memory": 256` in `launch.json` keeps only zero page, and 0 none. The plugin must be version 0.10 or later.
 
+## Break when memory changes
+
+Stop at the instruction that writes to a byte, or reads it. Any of these sets it:
+
+| Where | How |
+| --- | --- |
+| Breakpoints pane, before or after F5 | **+** (Add Function Breakpoint), then type `write guard` |
+| Watch pane | Right-click the name, then "Break on Value Change", "Break on Value Read" or "Break on Value Access" |
+| Variables, in "Memory (main RAM)" | The same menu, on a page or a row of 16 bytes |
+
+Typed as a function breakpoint it can say more:
+
+| Type | It waits for |
+| --- | --- |
+| `write guard` | A write. `read` and `access`, which is either, work too |
+| `write table 10` | A write to any of &10 bytes from `table` |
+| `write guard = 0` | A write of &00 only |
+| `write &FE30` | A write to an address, I/O included |
+| `write 7:8000` | One in sideways bank 7 |
+
+Numbers are in hex. For the Nth time, give it a hit count.
+
+It stops **before** that instruction, so registers and memory are as it found them. The Debug Console says what it is about to do, and Step Into shows it done:
+
+```
+&0080, guard: this instruction changes &2A to &00
+```
+
+- **Any write counts,** even of the byte that was already there. VS Code's menu says "Value Change", but the One ROM can't tell. Use `= value` if you know the wrong one.
+- From &3000 to &7FFF it can be main RAM or shadow RAM. The Debug Console says which, once the program has used ACCCON.
+- An index the One ROM doesn't know yet hides the address, so it can miss a write just after it starts to wait. The stack counts only once the program has set S.
+
+**To try it,** debug `examples/clear.6502` with `write guard = 0`. It goes straight to the `STA table, X` that does the damage.
+
 ## Limits
 
-- **Only one breakpoint at a time is waited for:** the newest. The others are shown grey.
+- **Only one breakpoint at a time is waited for,** of any kind: the newest. The others are shown grey.
 - **It misses anything that happens while a recording is on its way to the PC.**
 - You can move only within the recording. `cyclesAfter` in `launch.json` sets how much follows a breakpoint: 40,000 cycles, or 20 ms, unless you change it.
 - It can't change registers or memory.

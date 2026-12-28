@@ -33,7 +33,7 @@ for folder in (os.path.join(HERE, "..", "tools"), os.path.join(HERE, "..", "..",
 import onerom_remote
 from bbc_names import Names
 from memory import SIZE as RAM_SIZE, Memory
-from onerom_trace import Link, NoReply, TraceError, decoded, find_port
+from onerom_trace import Link, NoReply, TraceError, decoded, find_port, memory_at
 from recording import INTERRUPT, Recording, Step
 from source_map import SourceError, SourceMap, is_sideways
 from vdu_text import DECODER
@@ -115,16 +115,38 @@ def tidy(text: str) -> str:
 	return re.sub(r"(?<=[ (#])([0-9A-F]{2,4})(?![0-9A-Za-z])", r"&\1", text)
 
 
+class Watch:
+	"""What must be done to memory: the last address, "read", "write" or "access", the byte or
+	None for any, and what the user calls it."""
+
+	def __init__(self, on: str, last: int, value, what: str):
+		self.on, self.last, self.value, self.what = on, last, value, what
+
+	def key(self) -> tuple:
+		return self.on, self.last, self.value
+
+
 class Breakpoint:
-	def __init__(self, number: int, age: int, bank: str, address, count: int, message: str = "", path=None, line=None):
+	def __init__(self, number: int, age: int, bank: str, address, count: int, message: str = "", path=None, line=None, watch=None):
+		"""watch: for memory, which starts at the address. None is for an instruction there."""
+		self.watch = watch
 		self.number, self.age, self.bank, self.address, self.count = number, age, bank, address, count
 		self.message, self.path, self.line = message, path, line
 
+	def accesses(self, step) -> list:
+		"""What the instruction does to the memory that is watched."""
+		return [(write, at, value) for write, at, value, bank in step.accesses if self.address <= at <= self.watch.last and self.watch.on in ("write" if write else "read", "access") and self.watch.value in (None, value) and (not self.bank or self.bank == bank)]
+
 	def matches(self, step) -> bool:
+		if self.watch:
+			return bool(self.accesses(step))
 		return step.pc == self.address and self.bank in ("", step.bank)
 
 	def command(self) -> str:
-		return "pc=%x" % self.address + (" in=%s" % self.bank.lower() if self.bank else "") + (" count=%d" % self.count if self.count > 1 else "")
+		what = "%s=%x to=%x" % (self.watch.on, self.address, self.watch.last) if self.watch else "pc=%x" % self.address
+		if self.watch and self.watch.value is not None:
+			what += " value=%x" % self.watch.value
+		return what + (" in=%s" % self.bank.lower() if self.bank else "") + (" count=%d" % self.count if self.count > 1 else "")
 
 
 class Session:
@@ -140,6 +162,7 @@ class Session:
 		self.config = {}
 		self.decoder = None
 		self.recording = None
+		self.recorded_for = None	# the number of the breakpoint that the recording was made for
 		self.memory = None			# what was in RAM, once asked for
 		self.copy, self.copy_acccon = {}, None		# the One ROM's, at the breakpoint
 		self.views = {}				# address and length: the number VS Code knows that piece of memory by
@@ -214,7 +237,7 @@ class Session:
 	# Starting and ending
 
 	def on_initialize(self, _):
-		names = ("ConfigurationDoneRequest", "FunctionBreakpoints", "HitConditionalBreakpoints", "StepBack", "SteppingGranularity", "InstructionBreakpoints", "DisassembleRequest", "EvaluateForHovers")
+		names = ("ConfigurationDoneRequest", "FunctionBreakpoints", "DataBreakpoints", "DataBreakpointBytes", "HitConditionalBreakpoints", "StepBack", "SteppingGranularity", "InstructionBreakpoints", "DisassembleRequest", "EvaluateForHovers")
 		return {"supports" + name: True for name in names}
 
 	def on_attach(self, config: dict):
@@ -393,7 +416,7 @@ class Session:
 		others = ", ".join("%s:%s" % (bank, label) for bank in banks[1:])
 		return self.names[banks[0]].address(text), banks[0], "This one is in bank %s. There is also %s" % (banks[0], others) if others and banks[0] else ""
 
-	def new_breakpoint(self, keeper: str, key, address, bank: str = "", hits=None, message: str = "", path=None, line=None) -> Breakpoint:
+	def new_breakpoint(self, keeper: str, key, address, bank: str = "", hits=None, message: str = "", path=None, line=None, watch=None) -> Breakpoint:
 		count = 1
 		if hits:
 			if re.fullmatch(r"\s*\d+\s*", hits) and 0 < int(hits) < 2 ** 31:
@@ -401,12 +424,12 @@ class Session:
 			else:
 				address, message = None, "The hit count must be a number: 17 is the 17th time"
 		# It keeps its number, and its age, for as long as VS Code keeps it.
-		key = (keeper, key, address, count)
+		key = (keeper, key, address, count, watch and watch.key())
 		if key not in self.numbers:
 			self.numbers[key] = self.next_number
 			self.next_number += 1
 		number = self.numbers[key]
-		return Breakpoint(number, number, bank, address, count, message, path, line)
+		return Breakpoint(number, number, bank, address, count, message, path, line, watch)
 
 	def set_breakpoints(self, keeper: str, found: list) -> dict:
 		before = self.active()
@@ -439,7 +462,7 @@ class Session:
 		if b.path:
 			found["source"] = {"name": os.path.basename(b.path), "path": b.path}
 			found["line"] = b.line
-		if b.address is not None:
+		if b.address is not None and not b.watch:
 			found["instructionReference"] = "0x%X" % reference(b.bank, b.address)
 		return found
 
@@ -467,13 +490,68 @@ class Session:
 	def on_set_function_breakpoints(self, arguments: dict):
 		found = []
 		for wanted in arguments.get("breakpoints") or []:
-			text, message, address, bank = wanted["name"].strip(), "", None, ""
+			text, message, address, bank, watch = wanted["name"].strip(), "", None, "", None
+			# Such as "write guard", "access table 10" or "write guard = 0".
+			of_memory = re.fullmatch(r"(read|write|access)\s+(.+?)(?:\s*=\s*[&$]?([0-9A-Fa-f]{1,2}))?", text, re.IGNORECASE)
 			try:
-				address, bank, message = self.find_address(text)
+				if of_memory:
+					on, what, value = of_memory.groups()
+					address, bank, watch = self.memory_to_watch(what, on.lower(), value and int(value, 16))
+				else:
+					address, bank, message = self.find_address(text)
 			except ValueError as e:
 				message = str(e)
-			found.append(self.new_breakpoint("function", text, address, bank, wanted.get("hitCondition"), message))
+			found.append(self.new_breakpoint("function", text, address, bank, wanted.get("hitCondition"), message, watch=watch))
 		return self.set_breakpoints("function", found)
+
+	def memory_to_watch(self, text: str, on: str, value=None):
+		"""The first address, the bank and the Watch for guard, or for table 10."""
+		what, length = self.split_length(text)
+		address, bank = self.find_memory(what)
+		last = address + (length or 1) - 1
+		if last > 0xFFFF:
+			raise ValueError("That goes past &FFFF")
+		if bank and (not is_sideways(last) or address < 0x9000 <= last):
+			raise ValueError("In a bank, watch &8000 to &8FFF or &9000 to &BFFF, not both")
+		return address, bank, Watch(on, last, value, text)
+
+	def on_data_breakpoint_info(self, arguments: dict):
+		"""Can this be watched? It is known by its name, which is looked up again each time, as
+		it may have moved when the program is next assembled."""
+		name, inside = arguments["name"], arguments.get("variablesReference")
+		if arguments.get("asAddress"):
+			text = "&%04X %X" % (int(name, 0), arguments.get("bytes", 1))
+		elif inside == MEMORY_SCOPE:
+			# A page of it.
+			text = name.split()[0] + " 100"
+		elif inside:
+			view = next((view for view, number in self.views.items() if number == inside), None)
+			if view is None or not re.fullmatch(r"&[0-9A-F]{4}", name):
+				return {"dataId": None, "description": "Only memory can be watched"}
+			first = int(name[1:], 16)
+			text = "%s %X" % (name, max(1, min(16, view[0] + view[1] - first)))
+		else:
+			text = name.strip().lstrip("? ")
+			if self.is_register(text):
+				return {"dataId": None, "description": "Only memory can be watched, not a register"}
+		try:
+			address, bank, watch = self.memory_to_watch(text, "write")
+		except (ValueError, Refused) as e:
+			return {"dataId": None, "description": str(e) or "%s isn't an address" % text}
+		where = "%s&%04X" % (bank + ":" if bank else "", address) + (" to &%04X" % watch.last if watch.last > address else "")
+		return {"dataId": text, "description": where if text.startswith("&") else "%s (%s)" % (text, where), "accessTypes": ["write", "read", "readWrite"], "canPersist": True}
+
+	def on_set_data_breakpoints(self, arguments: dict):
+		found = []
+		for wanted in arguments.get("breakpoints") or []:
+			text, message, address, bank, watch = wanted["dataId"], "", None, "", None
+			on = {"readWrite": "access"}.get(wanted.get("accessType"), wanted.get("accessType") or "write")
+			try:
+				address, bank, watch = self.memory_to_watch(text, on)
+			except (ValueError, Refused) as e:
+				message = str(e)
+			found.append(self.new_breakpoint("data", text, address, bank, wanted.get("hitCondition"), message, watch=watch))
+		return self.set_breakpoints("data", found)
 
 	def on_set_instruction_breakpoints(self, arguments: dict):
 		found = []
@@ -603,10 +681,11 @@ class Session:
 
 	def show(self, samples: bytes, place, b, record: dict, copy: dict):
 		"""Have VS Code show a new recording. copy: what the One ROM knows of the Master's RAM."""
-		recording = Recording(decoded(samples, self.decoder, True), place)
+		recording = Recording(decoded(samples, self.decoder, True), place, record.get("access_interrupt") == "1")
 		if not recording.steps:
 			raise TraceError("there is nothing to show: %s" % ("the Master's clock isn't arriving, so check the PHI2 lead and that the Master is on" if not samples else "the decoder couldn't follow the recording"))
 		self.recording = recording
+		self.recorded_for = b.number if b else None
 		acccon = record.get("acccon", "unknown")
 		self.memory = None
 		self.copy_acccon = int(acccon, 16) if acccon != "unknown" and recording.hit is not None else None
@@ -630,7 +709,11 @@ class Session:
 		with self.lock:
 			self.running = False
 		if b:
-			self.stopped("breakpoint", hitBreakpointIds=[b.number])
+			if b.watch and recording.hit is not None:
+				# The One ROM may know an index that decode6502 doesn't.
+				did = [(write, int(record["access_address"], 16), int(record[key], 16)) for write, key in ((False, "access_read"), (True, "access_written")) if key in record]
+				self.say_access(b, did, memory_at(int(record["access_address"], 16), record))
+			self.at_breakpoint(b, hitBreakpointIds=[b.number])
 		else:
 			self.stopped("entry" if self.replaying else "pause")
 
@@ -662,6 +745,26 @@ class Session:
 
 	def stopped(self, reason: str, **more):
 		self.event("stopped", reason=reason, threadId=THREAD, allThreadsStopped=True, **more)
+
+	def at_breakpoint(self, b, **more):
+		self.stopped("data breakpoint" if b and b.watch else "breakpoint", **more)
+
+	def say_access(self, b, did: list, memory: str = ""):
+		"""What the instruction here is about to do to the memory being watched."""
+		for write, address, value in did:
+			if b.watch.on not in ("write" if write else "read", "access"):
+				continue
+			text = "&%04X%s, %s: this instruction " % (address, memory, b.watch.what)
+			before = self.ram().at(self.recording.position, address) if address < RAM_SIZE and "shadow" not in memory else None
+			if not write:
+				text += "reads &%02X" % value
+			elif before is None:
+				text += "writes &%02X" % value
+			elif before == value:
+				text += "writes &%02X, which it was already" % value
+			else:
+				text += "changes &%02X to &%02X" % (before, value)
+			self.say(text)
 
 	def need_recording(self) -> Recording:
 		if self.recording is None or self.running:
@@ -725,9 +828,11 @@ class Session:
 		return self.step(self.need_recording().back, arguments, False)
 
 	def next_hit(self, forwards: bool):
-		"""The breakpoint in the recording. With a hit count, only the one it was recorded for counts."""
+		"""The breakpoint in the recording. With a hit count, only the one it was recorded for
+		counts, and that one only while its breakpoint is still there."""
 		recording, b = self.need_recording(), self.active()
-		return recording.find(lambda n, step: n == recording.hit or (b is not None and b.count == 1 and b.matches(step)), forwards)
+		hit = recording.hit if self.replaying or (b is not None and b.number == self.recorded_for) else None
+		return recording.find(lambda n, step: n == hit or (b is not None and b.count == 1 and b.matches(step)), forwards)
 
 	def on_continue(self, _):
 		hit = self.next_hit(True)
@@ -742,7 +847,14 @@ class Session:
 			self.recording = None
 			return {"allThreadsContinued": True}, self.go
 		self.recording.move(hit)
-		return {"allThreadsContinued": True}, lambda: self.stopped("breakpoint")
+		return {"allThreadsContinued": True}, self.tell_hit
+
+	def tell_hit(self):
+		"""It has gone to a breakpoint in the recording."""
+		b = self.active()
+		if b and b.watch:
+			self.say_access(b, b.accesses(self.recording.steps[self.recording.position]))
+		self.at_breakpoint(b)
 
 	def on_reverse_continue(self, _):
 		hit = self.next_hit(False)
@@ -751,7 +863,9 @@ class Session:
 		def tell():
 			if hit is None:
 				self.say("This is where the recording begins")
-			self.stopped("breakpoint" if hit is not None else "step")
+				self.stopped("step")
+			else:
+				self.tell_hit()
 		return {}, tell
 
 	# Showing
@@ -891,6 +1005,18 @@ class Session:
 		address, bank, _ = self.find_address(text)
 		return address, bank
 
+	def is_register(self, text: str) -> bool:
+		return text.upper() in ("A", "X", "Y", "S", "SP", "P", "PC")
+
+	def split_length(self, text: str):
+		"""An address or name, and the length in hex after it, or None."""
+		found = re.fullmatch(r"(\S+)\s+[&$]?([0-9A-Fa-f]{1,4})", text)
+		if not found:
+			return text, None
+		if not int(found.group(2), 16):
+			raise Refused("The length must be more than 0")
+		return found.group(1), int(found.group(2), 16)
+
 	def is_code(self, bank: str, address: int) -> bool:
 		"""Is it the start of an instruction in a listing?"""
 		return any(line.is_code and line.address == address for program in self.programs if program.bank_at(address) == bank for line in program.map.lines)
@@ -898,21 +1024,15 @@ class Session:
 	def on_evaluate(self, arguments: dict):
 		text = arguments["expression"].strip()
 		recording = self.need_recording() if self.recording else None
-		if recording and text.upper() in ("A", "X", "Y", "S", "SP", "P", "PC"):
+		if recording and self.is_register(text):
 			name = text.upper().replace("SP", "S").replace("S", "SP")
 			values = recording.registers()
 			if name == "PC":
 				return {"result": "&%04X" % recording.steps[recording.position].pc, "variablesReference": 0}
 			return {"result": self.flags(values) if name == "P" else self.number(values[name]), "variablesReference": 0}
 		context = arguments.get("context", "")
-		length = None
-		# As in BASIC, ? may come before it. A length in hex may come after it.
-		with_length = re.fullmatch(r"\??\s*(\S+)\s+&?([0-9A-Fa-f]{1,4})", text)
-		if with_length:
-			text, length = with_length.group(1), int(with_length.group(2), 16)
-			if not length:
-				raise Refused("The length must be more than 0")
-		text = text.lstrip("? ")
+		# As in BASIC, ? may come before it.
+		text, length = self.split_length(text.lstrip("? "))
 		try:
 			# When the mouse is over a number, that may not be an address.
 			if context in ("", "hover") and re.fullmatch(r"[0-9A-Fa-f]{1,4}", text) and not any(text in names.labels for names in self.names.values()):

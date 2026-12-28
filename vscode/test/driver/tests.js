@@ -67,6 +67,15 @@ async function work() {
 	await move("stepInto", "LDY #4");
 	await move("stepOut", "BIT escape");
 	await move("reverseContinue", "INC faults");
+	// As the menus of the Watch pane and the list of breakpoints do.
+	vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
+	vscode.debug.addBreakpoints([new vscode.FunctionBreakpoint("write guard = 0")]);
+	await until("the new breakpoint", () => messages.some((m) => m.command === "setFunctionBreakpoints" && m.body?.breakpoints[0]?.verified));
+	const info = await session.customRequest("dataBreakpointInfo", { name: "guard" });
+	check("memory can be watched", info.dataId === "guard", info);
+	await move("continue", "STA table, X");
+	const last = messages.filter((m) => m.event === "stopped").pop();
+	check("it stops for memory", last.body.reason === "data breakpoint", last);
 	const answers = messages.filter((m) => m.type === "response" && !m.success);
 	check("nothing was refused", answers.length === 0, answers);
 	await vscode.debug.stopDebugging(session);

@@ -27,14 +27,14 @@ PUSHERS = {"JSR", "BRK", "PHA", "PHP", "PHX", "PHY"}
 
 def pages_written(step) -> tuple:
 	"""The pages that an instruction may have written to, if decode6502 couldn't say where."""
-	if any(write for write, _, _ in step.accesses):
+	if any(write for write, *_ in step.accesses):
 		return ()
 	name, _, operand = step.text.partition(" ")
 	if step.is_interrupt or name in PUSHERS:
 		return (1,)
 	if name not in WRITERS or operand in ("", "A"):
 		return ()
-	pointer = [value for write, _, value in step.accesses if not write]
+	pointer = [value for write, _, value, _ in step.accesses if not write]
 	if re.fullmatch(r"[0-9A-F]{2},[XY]", operand):
 		return (0,)
 	if re.fullmatch(r"[0-9A-F]{4},[XY]", operand):
@@ -73,7 +73,7 @@ class Memory:
 		first = next(n for n, step in enumerate(steps) if step.at >= steps[-1].at - RING)
 		kept = dict(copy)
 		for step in steps[first:]:
-			for write, address, _ in step.accesses:
+			for write, address, *_ in step.accesses:
 				if write:
 					kept.pop(address, None)
 			for page in pages_written(step):
@@ -84,7 +84,7 @@ class Memory:
 	def acccon_at_start(self, steps: list, hit, acccon):
 		"""What ACCCON was when the recording began, if that can be known."""
 		for n, step in enumerate(steps):
-			for write, address, value in step.accesses:
+			for write, address, value, _ in step.accesses:
 				if address == ACCCON:
 					if not write:
 						return value
@@ -116,7 +116,7 @@ class Memory:
 				if address < SIZE and (address < SHADOW or runs_in_shadow is False):
 					self.add(address, n * PLACES + place, value, False)
 				place += 1
-		for write, address, value in step.accesses:
+		for write, address, value, _ in step.accesses:
 			if address < SHADOW or (address < SIZE and shadow is False):
 				self.add(address, n * PLACES + place, value, write)
 			elif address < SIZE and shadow is None and write:

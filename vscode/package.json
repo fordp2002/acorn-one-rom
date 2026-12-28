@@ -2,7 +2,7 @@
 	"name": "onerom-debug",
 	"displayName": "One ROM debugger for the BBC Master",
 	"description": "Debug a program on a real BBC Master, forwards and backwards, through a One ROM with the trace plugin",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"publisher": "fordp2002",
 	"license": "GPL-3.0",
 	"repository": {

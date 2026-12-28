@@ -258,7 +258,7 @@ def main() -> int:
 		with open(bus, "wb") as f:
 			f.write(make_bus(program, 0x2000, 30))
 		line = lines_of(open(source).read())
-		cases = [listing, saved, live, waiting, calls, disassembly, roms, unknown_bank, loading, refusals, truth, doubts, memory, packed]
+		cases = [listing, saved, live, waiting, calls, disassembly, roms, unknown_bank, loading, refusals, truth, doubts, memory, watching, banks_watched, packed]
 		if sys.argv[1:]:
 			cases = [case for case in cases if case.__name__ in sys.argv[1:]]
 		results = {}
@@ -773,7 +773,7 @@ def doubts(folder, bus, source, line):
 	def steps(*those):
 		return [step(n, *one) for n, one in enumerate(those)]
 	nop = (0xD000, "NOP")
-	read, write = (lambda address, value: (False, address, value)), (lambda address, value: (True, address, value))
+	read, write = (lambda address, value: (False, address, value, "")), (lambda address, value: (True, address, value, ""))
 	# Back past a write it isn't known. Back past a read it is.
 	m = Memory(steps(nop, (0xD000, "LDA 70", read(0x70, 1)), nop, (0xD000, "STA 70", write(0x70, 2)), nop, (0xD000, "STA 71", write(0x71, 3)), nop), 6, {0x70: 2, 0x71: 3, 0x72: 4})
 	assert [m.at(n, 0x70) for n in range(7)] == [1, 1, 1, 1, 2, 2, 2]
@@ -854,6 +854,81 @@ def memory(folder, bus, source, line):
 			view = client.ask("evaluate", expression="guard", context="watch")["variablesReference"]
 			assert client.registers(view)["&0080"].startswith("00 .."), client.registers(view)
 			client.close()
+
+
+def watching(folder, bus, source, line):
+	"""Break when memory is written or read, set in each of VS Code's ways."""
+	def start(device):
+		client = Client()
+		client.attach(port=device.port, listing="clear.lst", workspace=folder, cyclesAfter=12000)
+		return client
+
+	def info(client, **arguments):
+		return client.ask("dataBreakpointInfo", **arguments)
+	store, right = line["STA table, X"], line["STA guard"]
+	with Device(bus) as device:
+		client = start(device)
+		# Before it runs, as a function breakpoint. 0 is only ever written there by mistake.
+		got = client.ask("setFunctionBreakpoints", breakpoints=[{"name": "write guard = 0"}])["breakpoints"][0]
+		assert got["verified"] and "instructionReference" not in got, got
+		client.ask("configurationDone")
+		assert client.event("stopped", 60)["reason"] == "data breakpoint"
+		assert client.where() == ("clear", store) and client.registers()["X"] == "&10 (16)", (client.frames(), client.registers())
+		assert "&0080, guard: this instruction changes &2A to &00" in client.said, client.said
+		assert client.ask("evaluate", expression="guard", context="watch")["result"] == "&0080: &2A (42)"
+		client.move("stepIn")
+		assert client.ask("evaluate", expression="guard", context="watch")["result"] == "&0080: &00 (0)"
+		# From the Watch pane. The newest is the one that counts, and works in this recording too.
+		found = info(client, name="guard")
+		assert found["description"] == "guard (&0080)" and found["accessTypes"] == ["write", "read", "readWrite"] and found["canPersist"], found
+		client.ask("setFunctionBreakpoints", breakpoints=[])
+		assert client.ask("setDataBreakpoints", breakpoints=[{"dataId": found["dataId"], "accessType": "read"}])["breakpoints"][0]["verified"]
+		assert client.move("continue", "data breakpoint")[1] == line["LDA guard"]
+		assert "&0080, guard: this instruction reads &00" in client.said, client.said
+		client.ask("setDataBreakpoints", breakpoints=[{"dataId": found["dataId"], "accessType": "write"}])
+		assert client.move("reverseContinue", "data breakpoint")[1] == store
+		assert client.move("reverseContinue", "data breakpoint")[1] == right
+		# Not in what is left of the recording, so a new one.
+		client.ask("setDataBreakpoints", breakpoints=[{"dataId": "faults", "accessType": "readWrite"}])
+		for _ in range(3):
+			assert client.move("continue", "data breakpoint")[1] == line["INC faults"]
+		# From rows and pages of memory.
+		scope = next(s for s in client.ask("scopes", frameId=0)["scopes"] if s["name"].startswith("Memory"))["variablesReference"]
+		page = client.ask("variables", variablesReference=scope)["variables"][0]
+		assert info(client, name=page["name"], variablesReference=scope)["description"] == "&0000 to &00FF"
+		assert info(client, name="&0070", variablesReference=page["variablesReference"])["dataId"] == "&0070 10"
+		# By address, and what can't be watched.
+		assert info(client, name="0x80", bytes=2, asAddress=True)["description"] == "&0080 to &0081"
+		assert info(client, name="0x80", bytes=1, asAddress=True)["description"] == "&0080"
+		for bad in ({"name": "A"}, {"name": "A", "variablesReference": 1}, {"name": "nonsense"}, {"name": "0x12345", "bytes": 1, "asAddress": True}, {"name": "0xFFFF", "bytes": 2, "asAddress": True}, {"name": "guard 0"}):
+			assert info(client, **bad)["dataId"] is None, bad
+		assert not client.ask("setDataBreakpoints", breakpoints=[{"dataId": "nonsense"}])["breakpoints"][0]["verified"]
+		client.close()
+		# A hit count, in a range.
+		client = start(device)
+		client.ask("setFunctionBreakpoints", breakpoints=[{"name": "write table 10", "hitCondition": "16"}])
+		client.ask("configurationDone")
+		client.event("stopped", 60)
+		assert client.where()[1] == store, client.frames()
+		client.close()
+
+
+def banks_watched(folder, bus, source, line):
+	"""Memory in one sideways bank, and not at the same address in another."""
+	where, bus = rom_bus(folder)
+	with Device(bus) as device:
+		client = Client()
+		client.attach(port=device.port, listing="mine.lst", bank="7", workspace=where, cyclesAfter=2000)
+		for text, good in (("read 7:8000", True), ("read start", True), ("read 7:8F00 200", False), ("write &371", True)):
+			assert client.ask("setFunctionBreakpoints", breakpoints=[{"name": text}])["breakpoints"][0]["verified"] == good, text
+		client.ask("configurationDone")
+		assert client.event("stopped", 60)["reason"] == "data breakpoint"
+		assert client.where() == ("count", lines_of(open(os.path.join(where, "mine.6502")).read())["INC &371"]), client.frames()
+		client.close()
+	import onerom_debug
+	b = onerom_debug.Breakpoint(1, 1, "7", 0x8000, 1, watch=onerom_debug.Watch("read", 0x80FF, None, "x"))
+	assert b.command() == "read=8000 to=80ff in=7"
+	assert [b.matches(Step(0, "", 0x2000, "AD", "LDA 8010", "", [(write, 0x8010, 1, bank)])) for write, bank in ((False, "7"), (False, "C"), (False, ""), (True, "7"))] == [True, False, False, False]
 
 
 def packed(folder, bus, source, line):
