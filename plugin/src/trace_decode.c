@@ -601,12 +601,29 @@ static INLINE uint32_t wait_for_slow(Decoder *d, uint32_t shows_phase, uint32_t 
 	return 1u + (d->phase ^ even);
 }
 
-// The same for an instruction with a three-byte address.
-static INLINE uint32_t slow_cycles(Decoder *d, uint32_t opcode, uint32_t address)
+// Do reads of &FC00 to &FEFF come from the MOS ROM? They are at full speed then,
+// and only writes reach the devices.
+static INLINE uint32_t reads_rom(const Decoder *d)
+{
+	return (d->acccon >= 0) && ((uint32_t)d->acccon & ACCCON_TST);
+}
+
+// The same for an instruction with a three-byte address. cycles is how long it
+// takes so far.
+static INLINE uint32_t slow_cycles(Decoder *d, uint32_t opcode, uint32_t op, uint32_t address, uint32_t cycles)
 {
 	uint32_t shows_phase = (opcode == 0x8Cu) || (opcode == 0x8Du) || (opcode == 0x8Eu);
 	uint32_t indexed = (opcode == 0x9Du);
 
+	if (reads_rom(d) && ((op < OP_ASL) || (op > OP_TSB)))
+	{
+		// The dummy read of an indexed store isn't slow, unlike below.
+		if ((op < OP_STA) || (op > OP_STZ) || !is_slow(address, 1))
+		{
+			return 0;
+		}
+		return wait_for_slow(d, 1, cycles - 1u);
+	}
 	if (!is_slow(address, shows_phase || indexed || (opcode == 0x9Cu)))
 	{
 		return 0;
@@ -625,7 +642,7 @@ static INLINE uint32_t slow_indirect(Decoder *d, uint32_t op, uint32_t mode, uin
 	{
 		address = (address + (uint32_t)d->y) & 0xFFFFu;
 	}
-	if (!is_slow(address, op == OP_STA))
+	if (!is_slow(address, op == OP_STA) || ((op != OP_STA) && reads_rom(d)))
 	{
 		return 0;
 	}
@@ -893,7 +910,7 @@ static INLINE void follow_paging(Decoder *d, uint32_t op, uint32_t mode, uint32_
 	}
 	if (op < OP_ASL)
 	{
-		if ((op == OP_NOP) || ((d->acccon >= 0) && ((uint32_t)d->acccon & ACCCON_TST)))
+		if ((op == OP_NOP) || reads_rom(d))
 		{
 			// It read ROM.
 			return;
@@ -1307,7 +1324,7 @@ static INLINE DecodeResult decode_step(Decoder *d)
 	}
 	if (length == 3u)
 	{
-		cycles += slow_cycles(d, opcode, address);
+		cycles += slow_cycles(d, opcode, op, address, cycles);
 	}
 	else if ((mode == INDX) || (mode == INDY) || (mode == IND))
 	{

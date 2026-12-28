@@ -88,7 +88,7 @@ $(BUILD)/test_fast.bin: $(BUILD)/test_fast.elf
 
 test: test-fast test-plugin
 
-RECORDINGS := $(wildcard ../captures/master-mos35*.bin)
+RECORDINGS := $(wildcard ../captures/master-mos35*.bin ../captures/master-first-reset.bin)
 
 # PYTHON needs the package unicorn for this one. It is skipped without.
 test-fast: $(BUILD)/test_fast.bin $(BUILD)/decode_file

@@ -31,6 +31,7 @@ ROM = os.path.join(ONEROM, "rom", "trace_test_rom.bin")
 DECODE = os.path.join(HERE, "..", "build", "decode_file")
 PROMPT = os.path.join(ONEROM, "captures", "master-mos350-prompt.bin")
 ROMS_BIN = os.path.join(ONEROM, "captures", "master-mos353-roms.bin")
+RESET_BIN = os.path.join(ONEROM, "captures", "master-first-reset.bin")
 LOOP_BIN = os.path.join(ONEROM, "captures", "master-mos350-loop.bin")
 DECODE6502 = os.path.join(ONEROM, "..", "6502Decoder", "decode6502")
 LOOP = os.path.join(ONEROM, "tools", "check_loop.py")
@@ -518,6 +519,86 @@ def paging_bus():
 	return p.bus
 
 
+def tst_bus(tst):
+	"""A loop that uses the VIA at &FE40 with ACCCON's TST bit on or off, and how many
+	instructions it has. With it on, reads come from the ROM at full speed."""
+	bus = b""
+	count = 0
+	pc = 0x2000
+	three = (0x8D, 0x9D, 0xAD)			# the others that count towards pc have two bytes
+
+	def add(*data):
+		nonlocal bus, count, pc
+		bus += bytes(data)
+		count += 1
+		pc += 3 if data[0] in three else 1 if data[0] == 0xEA else 2
+
+	def slow(value):
+		"""One access to the VIA: 2 cycles or 3, to end with the 1 MHz clock."""
+		return [value] * (2 + (len(bus) + slow.before) % 2)
+
+	def access(before, *steps):
+		"""An instruction's first bytes, then its reads (False) and writes (True) of the VIA."""
+		data = list(before)
+		for value, write in steps:
+			slow.before = len(data)
+			data += slow(value) if write or not tst else [value]
+		add(*data)
+
+	add(0xA9, 0x40 if tst else 0)
+	add(0x8D, 0x34, 0xFE, 0x40 if tst else 0)
+	add(0xA2, 0x01)
+	add(0xA0, 0x02)
+	add(0xA9, 0x4E)
+	add(0x85, 0x70, 0x4E)
+	add(0xA9, 0xFE)
+	add(0x85, 0x71, 0xFE)
+	for i in range(40):
+		# Not the opcode of the next instruction, which would hide where a store ends.
+		value = 0x11 + i
+		add(0xA9, value)
+		access([0x8D, 0x4E, 0xFE], (value, True))						# STA &FE4E
+		access([0x9D, 0x4D, 0xFE], (0x33, False), (value, True))		# STA &FE4D,X
+		access([0xAD, 0x4E, 0xFE], (0x35, False))						# LDA &FE4E
+		access([0x92, 0x70, 0x4E, 0xFE], (0x35, True))					# STA (&70)
+		access([0xB2, 0x70, 0x4E, 0xFE], (0x37, False))					# LDA (&70)
+		if i & 1:
+			add(0xEA, 0x5A)
+		else:
+			add(0x85, 0x72, 0x37)
+	# Something to prove its place by, then back, ending on an even cycle.
+	back = pc + 2
+	add(0x20, 0x00, 0x5A, back >> 8, back & 0xFF, 0x40)
+	add(0x60, 0x5A, 0x5A, back & 0xFF, back >> 8, 0x5A)
+	if len(bus) % 2 == 0:
+		add(0x85, 0x72, 0x37)
+	add(0x4C, 0x00, 0x20)
+	return bus, count
+
+
+def tst(folder, bus):
+	"""ACCCON's TST bit: which accesses to &FC00 to &FEFF are slow."""
+	# It has to be off to start with. Once the decoder is fairly sure of its place it
+	# forgets what it has learned, ACCCON too, and proves it again.
+	off, off_count = tst_bus(False)
+	on, on_count = tst_bus(True)
+	name = os.path.join(folder, "tst.bin")
+	with open(name, "wb") as f:
+		f.write((off * 4 + on * 4) * 10)
+	want = 40 * (off_count + on_count)
+	status, got = decode_file(name)
+	expect(status == 0 and abs(int(got["instructions"]) - want) <= 12 and got["mismatches"] == "0" and int(got["unsure_cycles"]) < 3000, "%d instructions expected" % want, str(got))
+
+
+def decode_reset(folder, bus):
+	# From a real Master as it starts, which sets TST. decode6502 has no faults in it either.
+	if not os.path.exists(RESET_BIN):
+		print("SKIPPED decode_reset: it needs captures/master-first-reset.bin")
+		return
+	status, got = decode_file(RESET_BIN)
+	expect(status == 0 and got["mismatches"] == "0", RESET_BIN, str(got))
+
+
 PAGING = {"main": (5, 0, {0x4000, 0x4003, 0x4004, 0x4006}), "shadow": (6, 0, {0x4001, 0x4002, 0x4005}), "mos": (3, 0, {0xC123}), "hazel": (4, 0, {0xC124}), "andy": (2, 0, {0x8010})}
 
 
@@ -743,7 +824,7 @@ def trigger_stall(folder, bus):
 	expect(len(got) > 1000 and got in real, "%d bytes, not one piece of the bus" % len(got))
 
 
-CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, no_crc, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc, decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, vdu, trigger, watch, paging, sequence, stack, cache, cache_paging, trigger_no_phi2, trigger_master, trigger_stall]
+CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, no_crc, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc, decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, decode_reset, vdu, trigger, watch, paging, tst, sequence, stack, cache, cache_paging, trigger_no_phi2, trigger_master, trigger_stall]
 
 NEED_RECORDINGS = [decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, trigger_master, trigger_stall]
 

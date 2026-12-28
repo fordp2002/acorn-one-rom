@@ -241,6 +241,7 @@ tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDR
 - **If the Master is busy and you don't know why, record it.** 30 ms of the bus showed the DFS going round &80A0, waiting for a disc that wasn't there and looking at the Escape flag, so Escape was the way out.
 - `break` with `*ROM` in use leaves the Master on tape, not on its discs.
 - **The Master's disc hardware is partly on the 1 MHz bus,** measured on a real one. Any access to the controller, &FE28 to &FE2B, takes 1 or 2 extra cycles, and so does a store to the drive control latch, &FE24 to &FE27. Reading &FE24 to &FE27, &FE2C and &FE2F takes none, nor does &FE20, &FE21, &FE30 or &FE34. A decoder that doesn't know this loses its place in every disc access. The plugin has it from 0.10.1, and `decode6502` needs the same change.
+- **With ACCCON's TST bit (bit 6 of &FE34) set, reads of &FC00 to &FEFF come from the MOS ROM at full speed,** and writes still go to the devices at 1 MHz. MOS 3.50 sets it early in a reset. Then the dummy read of `STA &FE4D,X` takes one cycle, not 2 or 3: in a recording it read the ROM's own bytes. The plugin allows for this from 0.10.3.
 - **A program can reach the 1 MHz bus through a pointer,** as in `STA (&78),Y`, not only with a three-byte address, and it takes 1 or 2 extra cycles in the same way. Which of the two depends on the half of the 1 MHz clock that the access itself falls in, so count from that cycle: it is the fourth in `LDA abs` but the fifth in `LDA (zp),Y`. A decoder that knew only three-byte addresses lost its place 1,501 times in one 42 second tune sent to a serial chip at &FC00. The plugin has it from 0.10.2.
 - **A Gotek's image can be changed from the BBC,** as games menus do. FlashFloppy has Direct Access sectors on track 254 (single density: 512 bytes, IDs C=254 H=0 R=0 to 4) and 255 (double density). `OSWORD` &7F with command &53 reads sector 0, which is the status: `HxCFEDA`, the version, and the image's number at offsets 34 and 35. Command &4B writes it: `HxCFEDA`, 0, 4, then the number, low byte first. Going back below track 254 puts the image in.
   - **Never on a real drive,** which would be driven against its stop.
@@ -391,6 +392,7 @@ Take these, with their tests:
 | 27 December 2026 | A One ROM took a USB hub down: unplug USB before switching the machine off (section 10) |
 | 27 December 2026 | Memory and files up to 6 times faster, straight over USB. Remote control, triggers, both resets, the debugger with its own source, and files up to 12 KB on a disc tried on a real Master |
 | 27 December 2026 | Plugin 0.10.1 keeps its place while the Master uses a disc |
+| 28 December 2026 | First recording from a reset of a real Master, with the RESET lead on PL7 pin 2. Plugin 0.10.3 follows it without a mistake, on a PC |
 | 27 December 2026 | Plugin 0.10.2 keeps its place when a program uses the 1 MHz bus through a pointer: 5,844 writes counted in a 42 second tune, as many as there should be |
 | 27 December 2026 | Remote control is on from the start, in a ROM that has it |
 | 27 December 2026 | `deploy`: from BeebASM to running on the Master. Emulated only |
