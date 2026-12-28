@@ -203,7 +203,7 @@ tools/onerom_files.py deploy build --replace --run '*RUN GAME'
 
 They use whatever filing system, drive and directory the Master is using, so choose those first with `run '*ADFS'` or `run '*DIR WORK'`. `put` doesn't write over a file without `--replace`, and reads every file back to check it.
 
-The PC puts a 610-byte helper (`rom/files.6502`) in free memory and has BASIC `CALL` it. It uses the standard calls, `OSFILE`, `OSFIND`, `OSBGET`, `OSBPUT`, `OSGBPB` and `OSARGS`. Bytes go to the Master as `load` sends them. They come back faster: the helper runs through its buffer in a tight loop, and the PC takes them from a recording of the bus, 256 bytes in 1.2 ms.
+The PC puts a 610-byte helper (`rom/files.6502`) in free memory and has BASIC `CALL` it. It uses the standard calls, `OSFILE`, `OSFIND`, `OSBGET`, `OSBPUT`, `OSGBPB` and `OSARGS`. `put` sends the file to free memory just below that, wherever the program will run, and the Master saves it from there. `--load` and `--exec`, or a `.inf` file, give the addresses that go with it on the disc. So in mode 7, `put HELLO --load 2000 --exec 2000` with a file of &2C bytes does the same as `*SAVE HELLO 7600 +2C 2000 2000`. Bytes go to the Master as `load` sends them. They come back faster: the helper runs through its buffer in a tight loop, and the PC takes them from a recording of the bus, 256 bytes in 1.2 ms.
 
 It needs BASIC's prompt. The program and its variables are left alone, but free memory just below `HIMEM` is used, as much as the file needs. A file bigger than that goes in pieces. `tools/selftest_files.py` tests it all on emulated Masters.
 

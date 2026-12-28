@@ -52,7 +52,7 @@ bbc/
 	hello/              the one you are about to make
 ```
 
-If yours goes somewhere else, change `../acorn-one-rom` in section 5 to suit.
+If yours goes somewhere else, change `../acorn-one-rom` in `tasks.json` (section 3) to suit.
 
 ## 2. The program
 
@@ -170,42 +170,14 @@ It worked the first time only because an emulated Master starts with zeros in it
 
 ## 5. Load it on the Master
 
-Now the program goes from the PC to a real disc in the Master's own drive. (A Gotek counts as one.)
+The One ROM tools copy the program over the USB lead and create the file `HELLO` on the Master's disc. The "send to the Master" task in your `tasks.json` runs them for you.
 
-**What is sent is `HELLO`,** the small program file that Ctrl+Shift+B made in your `hello` folder on the PC. It isn't a disc image: `hello.ssd` was only for the emulator, and isn't used again.
+1. Put a disc in the Master that you don't mind changing. A file called `HELLO` on it will be replaced.
+2. On the Master, get to BASIC's prompt, and choose the disc with `*DISC` or `*ADFS`.
+3. In VS Code, choose **Terminal > Run Task > send to the Master**. It assembles the program first.
+4. On the Master, type `*RUN HELLO`.
 
-**How it gets there:**
-
-1. The PC sends `HELLO` along the USB lead to the One ROM, which is plugged in inside the Master.
-2. The Master copies it from the One ROM into free memory near the top, just below the screen. That is only a stopping place on the way to the disc, not where the program runs.
-3. The Master saves it from there to the disc in its drive, with a file called `HELLO` as the result.
-4. The PC has the Master read the file back, and checks that it's right.
-
-**How does the Master know where the program belongs?** A file on a disc has two addresses with it: where to load it, and where to start running it. The PC can't tell them from `HELLO`, which is only the machine code, so they are in `tasks.json`:
-
-```
-"--load", "2000", "--exec", "2000"
-```
-
-They must match your source: `ORG &2000` is where the program is assembled to go, and `start` is there too. The length comes from the file itself. In mode 7 it is the same as typing this on the Master, with the program waiting at &7600:
-
-```
-*SAVE HELLO 7600 +2C 2000 2000
-```
-
-Later, `*RUN HELLO` loads it from the disc to &2000, and starts it there.
-
-> **If you change `ORG` or where the program starts, change `tasks.json` as well.** Nothing checks that they agree, and with the wrong addresses the program will probably crash.
-
-So there is nothing to carry across, and other files on the disc stay as they are. VS Code does it all with one task, "send to the Master", which is in the `tasks.json` you made.
-
-**Do it:**
-
-1. Put a disc in the Master that you don't mind changing. **If it already has a file called `HELLO`, that will be replaced.**
-2. On the Master, get to BASIC's prompt, `>`. Type `*DISC` to use the disc drive, or `*ADFS` if that's what your disc is.
-3. In VS Code on the PC, choose **Terminal > Run Task > send to the Master**. It assembles the program again first, so what you send is always up to date. Wait for it to finish.
-4. On the Master, type `*CAT`. `HELLO` is in the list.
-5. On the Master, type `*RUN HELLO`. It loads from the disc and prints its message.
+**If you change `ORG` in your source,** change the two addresses in that task to match: `--load` is where the program loads, and `--exec` is where it starts.
 
 ## 6. Debug it
 
