@@ -6,7 +6,7 @@
 
 The flash of the One ROM that serves a Master's MegaROM has room for 99 more ROMs of 16 KB. This tool makes the file that puts them there, and reads them back.
 
-> **Not finished.** All of this works in an emulated Master, but no One ROM has been programmed with a library, or with the Host Control that can use one. [The study](../flash-library-study.md) says what is planned.
+> **Not finished.** One ROM in a real Master has a library, and switching to a collection of ROMs works there. Starting another operating system from it has been tried in an emulator only, and the Master can't save to it yet. [The study](../flash-library-study.md) says what is planned.
 
 ```
 tools/onerom_library.py build LIST.json OUT.bin   make the file to program
@@ -150,4 +150,4 @@ For a program on the Master. Our Host Control (`host_control_master/`) has these
 - **To read the directory,** use the protocol's own `NV_PEEK`. The second copy can't be read from the Master, only from the PC.
 - **To see if the commands are there,** send `GET_LIBRARY_INFO`. The stock Host Control answers that it failed.
 
-**Tried:** the commands passed 11 tests that run the plugin and One ROM's real firmware in its emulator (`make -C host_control_master test`). They haven't run in a One ROM. `MEGALIB` passed `node tools/selftest_megalib.mjs` on emulated Masters, with a stand-in for the One ROM and a library made by the PC tool. That starts MOS 3.20 and OS 1.20, and comes back to MOS 3.53. `tools/selftest_library.py` uses made-up ROMs. A file made from real MegaROMs was read by One ROM's own tool, and everything before the library matched what is in a real One ROM, except for the directory. `show` and `read` have read a real One ROM's flash, which has no library yet.
+**Tried:** the commands passed 11 tests that run the plugin and One ROM's real firmware in its emulator (`make -C host_control_master test`). In a real One ROM, on 28 December 2026, the manager read the directory, identified what was running, and copied, checked and switched ROMs with them. `MEGALIB` passed `node tools/selftest_megalib.mjs` on emulated Masters, with a stand-in for the One ROM and a library made by the PC tool. That starts MOS 3.20 and OS 1.20, and comes back to MOS 3.53. `tools/selftest_library.py` uses made-up ROMs. A file made from real MegaROMs was read by One ROM's own tool, and everything before the library matched what is in a real One ROM, except for the directory. A library of 25 ROMs was programmed into a real One ROM with [`program_megarom.py`](megarom.md#programming-its-one-rom), with the Master on, in 33 seconds. It read back right in every byte.

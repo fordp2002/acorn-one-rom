@@ -4,7 +4,7 @@
 
 [Reference guide](README.md) · **On the Master:** `*MEGAROM`
 
-**Tried on a real Master** with MegaROM 3.53 and DFS, on 28 December 2026: the slots and details, saving ViewSheet, a rehearsal, putting another ROM in its place and putting it back. Every byte of both was right. **Tried on emulated Masters only:** the library, collections, anything that restarts the Master, and MOS 3.20.
+**Tried on a real Master** with MegaROM 3.53 and DFS, on 28 December 2026: the slots and details, saving ViewSheet, a rehearsal, putting another ROM in its place and putting it back. The library's lists too, and switching to a collection with two ROMs changed and back. Every byte of every ROM was right. **Tried on emulated Masters only:** anything that restarts the Master, so other operating systems, and MOS 3.20.
 
 It shows what is in the MegaROM, saves its ROMs as files, and puts other ROMs in: from files, or from the [library](library.md) in the One ROM's flash. Everything it changes lasts until the power goes off, and it never writes to flash.
 

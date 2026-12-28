@@ -81,7 +81,7 @@ It then puts the ROM's type byte in the MOS's table of ROMs, at &2A1 + bank, as 
 
 ## The manager
 
-A [ROM](manager.md) that does the same and more is to take its place, once its library has been tried on a real Master.
+A [ROM](manager.md) that does the same and more is to take its place, once its restarts have been tried on a real Master.
 
 `MEGAMAN` runs on the Master, needs no PC, and works in BASIC 2 or 4. It won't run in a second processor, and says so: `*CONFIGURE NOTUBE` and Ctrl-Break switch that off. `./build.sh` makes `manager/build/megaman.ssd`, with:
 
@@ -148,7 +148,7 @@ tools/program_megarom.py IMAGE.rom --firmware NEW.bin
 
 `IMAGE.rom` is the MegaROM image inside `NEW.bin`. It must be what the Master is running now, and that is checked first. So undo any change to a bank before you start.
 
-The Master waits in RAM with interrupts off until the same MegaROM is back, then carries on without a reset. The program goes at &2000, so save your work first.
+The Master waits in RAM with interrupts off until the same MegaROM is back, then carries on without a reset. The program goes at &2000, so save your work first. **Switch a second processor off first,** with `*CONFIGURE NOTUBE` and Ctrl-Break, as the program must run in the Master itself.
 
 > **If the programming fails, don't press Break.** The Master goes on waiting. Program the One ROM again, with `onerom program`, as this tool can't while the Master is waiting.
 
