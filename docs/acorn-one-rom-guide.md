@@ -109,6 +109,8 @@ The versions used are firmware 0.8.2, USB plugin 0.3.5 and Host Control 0.1.8. T
 
 **Room for more:** seven MegaROMs fit in a Fire 28's 2 MB of flash, as One ROM's format takes 256 KB for each. That is the table it serves from RAM, stored ready made. Plain ROMs would take half, with our own code to load them: see [the study](flash-library-study.md).
 
+**A running One ROM's flash can be read over USB,** at &10000000, with the same PICOBOOT read as the live ROM: `onerom_library.py read` does. It changes nothing.
+
 **Program it with the Master on.** This is proven, and needs no reset or power cycle:
 
 ```
@@ -427,6 +429,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 28 December 2026 | `onerom_library.py` makes a library of ROMs for the MegaROM's One ROM. Not programmed into one yet, and nothing on the Master uses it |
 | 28 December 2026 | `onerom_files.py` works with a second processor on: `ls`, `put`, `get` and `deploy` on a real Master with DFS. ADFS in an emulator only |
 | 28 December 2026 | `manager/megaman.bas` shows what is in a Master's MegaROM, saves ROMs and changes them, from the Master itself. Tried on a real Master with MegaROM 3.53; MOS 3.20 in an emulator only |
 | 28 December 2026 | A real Master ran OS 1.20 and BASIC 2, with remote control, and came back with `*MASTER` |

@@ -103,6 +103,9 @@ No further tests are added until these are proven on hardware.
 | `tools/selftest_mega_wait.mjs` | Tests that on an emulated Master |
 | `tools/change_megarom.py` | Puts a ROM in a bank of a Master's MegaROM with one command |
 | `tools/selftest_change_megarom.py` | Tests that with a made-up Master |
+| `tools/onerom_library.py` | Makes and reads a library of ROMs for the flash of the MegaROM's One ROM: see the [reference](docs/reference/library.md). Nothing on the Master uses it yet |
+| `tools/selftest_library.py` | Tests that with made-up ROMs |
+| `examples/library.json` | An example of a list for it |
 | `rom/mega_put.6502` | Puts a ROM in a bank of a One ROM's MegaROM, from the Master, using its Host Control plugin |
 | `rom/hello_rom.6502` | A small sideways ROM to try that with: `*MEGA` |
 | `tools/selftest_mega_put.mjs` | Tests both on an emulated Master |
@@ -122,7 +125,7 @@ No further tests are added until these are proven on hardware.
 | `docs/user-guide.md` | How to set it up and use it on a Master |
 | `docs/vscode-guide.md` | VS Code from an empty folder: assemble, test, load and debug a program on a Master |
 | `docs/reference/` | The reference guide: every command and option, and how each part works |
-| `docs/flash-library-study.md` | A study, not built: a library of ROMs and operating systems in the flash of the MegaROM's One ROM |
+| `docs/flash-library-study.md` | A study, being built: a library of ROMs in the flash of the MegaROM's One ROM |
 | `docs/revisions-a-and-b.md` | What is different on a One ROM Fire 28 revision A or B. Not recommended |
 | `vscode/` | A debugger for VS Code: its own page has the details |
 | `tools/onerom_usb.py` | Reads and writes the ROM being served, straight over USB |
