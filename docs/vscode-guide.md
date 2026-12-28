@@ -177,9 +177,25 @@ Now the program goes from the PC to a real disc in the Master's own drive. (A Go
 **How it gets there:**
 
 1. The PC sends `HELLO` along the USB lead to the One ROM, which is plugged in inside the Master.
-2. The Master copies it from the One ROM into its own memory.
-3. The Master saves it to the disc in its drive, as if you had typed `*SAVE`. The disc now has a file called `HELLO`.
+2. The Master copies it from the One ROM into free memory near the top, just below the screen. That is only a stopping place on the way to the disc, not where the program runs.
+3. The Master saves it from there to the disc in its drive, with a file called `HELLO` as the result.
 4. The PC has the Master read the file back, and checks that it's right.
+
+**How does the Master know where the program belongs?** A file on a disc has two addresses with it: where to load it, and where to start running it. The PC can't tell them from `HELLO`, which is only the machine code, so they are in `tasks.json`:
+
+```
+"--load", "2000", "--exec", "2000"
+```
+
+They must match your source: `ORG &2000` is where the program is assembled to go, and `start` is there too. The length comes from the file itself. In mode 7 it is the same as typing this on the Master, with the program waiting at &7600:
+
+```
+*SAVE HELLO 7600 +2C 2000 2000
+```
+
+Later, `*RUN HELLO` loads it from the disc to &2000, and starts it there.
+
+> **If you change `ORG` or where the program starts, change `tasks.json` as well.** Nothing checks that they agree, and with the wrong addresses the program will probably crash.
 
 So there is nothing to carry across, and other files on the disc stay as they are. VS Code does it all with one task, "send to the Master", which is in the `tasks.json` you made.
 
