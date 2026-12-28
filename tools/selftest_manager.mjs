@@ -5,7 +5,7 @@
 //
 //   node tools/selftest_manager.mjs [TEST...]
 //
-// Build it first, with ./build.sh. TEST is mos320, mos350, mos353, basic2, modelb,
+// Build it first, with ./build.sh. TEST is mos320, mos350, mos353, basic2, modelb, second320, second350,
 // change320, change353 or refusals.
 // SCREENS=FOLDER saves each screen there, as the 1000 bytes of mode 7.
 // JSBEEB is a checkout of jsbeeb with its packages installed. The MOS images are in
@@ -34,8 +34,8 @@ function check(what, good, detail = "") {
 	say(`${good ? "ok  " : "FAIL"}  ${what}${good ? "" : `: ${detail}`}`);
 }
 
-async function start(mos, model = "Master", change = () => {}) {
-	const m = new TestMachine(model);
+async function start(mos, model = "Master", change = () => {}, tube = false) {
+	const m = new TestMachine(model, { tube });
 	await m.initialise();
 	const cpu = m.processor;
 	if (mos) {
@@ -287,7 +287,27 @@ async function refusals() {
 	said("a locked file", "Locked");
 }
 
+// It won't run in a second processor, but does once that is off, as it says
+async function second(mos) {
+	const t = await start(mos, "Master", () => {}, true);
+	const hardBreak = async () => {
+		t.m.reset(true);
+		await t.m.runFor(8_000_000);
+	};
+	await t.run("*CONFIGURE TUBE", 1);
+	await hardBreak();
+	const said = await t.run('CHAIN "MEGAMAN"', 8);
+	check(`${mos}: refused in a second processor`, t.m.readbyte(0x27a) === 0xff && said.includes("won't run in a second processor"), JSON.stringify(said));
+	check(`${mos}: and leaves BASIC's prompt`, (await t.run("PRINT 6*7", 1)).includes("42"));
+	await t.run("*CONFIGURE NOTUBE", 1);
+	await hardBreak();
+	await t.run('CHAIN "MEGAMAN"', 12);
+	check(`${mos}: runs with the second processor off`, t.rows().join("|").includes("ViewSheet"), t.rows().join("\n"));
+}
+
 const tests = {
+	second320: () => second("mos320"),
+	second350: () => second("mos350"),
 	change320: () => change("mos320"),
 	change353: () => change("mos353"),
 	refusals,
