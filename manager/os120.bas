@@ -5,16 +5,18 @@ REM It needs OSCODE and BACK, and your own copies of OS 1.20 and BASIC 2, as OS1
 REM For discs, also your own Acorn DFS 2.26, as DFS226: PROCdfs changes it, in memory, to
 REM work the Master's disc controller
 A%=0:X%=1:IF ((USR(&FFF4) AND &FF00) DIV 256)<>3 PRINT "This needs a Master 128":END
-REM It writes to the I/O processor's memory
-A%=234:X%=0:Y%=255:IF (USR(&FFF4) AND &FF00)<>0 PRINT "First turn the second processor off:"'"*CONFIGURE NOTUBE, then press Ctrl-Break":END
+REM With a second processor on, this runs in it, and the work is done in the Master itself, in
+REM what it calls &FFFF2000 to &FFFF7000: see FNpeek, PROCpoke and PROCcall
+A%=234:X%=0:Y%=255:on%=(USR(&FFF4) AND &FF00)<>0
 MODE 7
+top%=HIMEM
 HIMEM=&2000
-DIM blk% 17,fn% 20
+DIM blk% 17,fn% 20,io% 4
 PRINT CHR$131;"OS 1.20 on this Master"
 PRINT '"What is in memory is lost. To come back,"'"type *MASTER, or turn the power off, USB"'"too."
 dfs%=FNsize("DFS226")
 IF dfs%=0 THEN PRINT '"There is no file DFS226, so discs won't"'"work in it."
-IF NOT FNyes("Go on?") THEN HIMEM=&7C00:END
+IF NOT FNyes("Go on?") THEN PROCstop
 REM The Master's NOTUBE setting means nothing to OS 1.20
 tube%=FALSE
 IF dfs%>0 THEN tube%=FNyes("Use a second processor?")
@@ -51,22 +53,50 @@ IF (USR(&FFDD) AND 255)<>1 THEN =0
 DEF PROCfile(n$,size%)
 LOCAL s%
 s%=FNsize(n$)
-IF s%=0 THEN PRINT '"There is no file ";n$:HIMEM=&7C00:END
-IF s%<>size% THEN PRINT 'n$;" should be ";size%;" bytes":HIMEM=&7C00:END
+IF s%=0 THEN PRINT '"There is no file ";n$:PROCstop
+IF s%<>size% THEN PRINT 'n$;" should be ";size%;" bytes":PROCstop
+ENDPROC
+
+DEF PROCstop
+HIMEM=top%
+END
+
+REM The Master's own memory
+DEF FNpeek(a%)
+!io%=a% OR &FFFF0000
+A%=5:X%=io%:Y%=io% DIV 256:CALL &FFF1
+=io%?4
+
+DEF PROCpoke(a%,v%)
+!io%=a% OR &FFFF0000:io%?4=v%
+A%=6:X%=io%:Y%=io% DIV 256:CALL &FFF1
+ENDPROC
+
+REM Send what PROCdfs changed
+DEF PROCsend(a%,n%)
+LOCAL i%
+IF on% THEN FOR i%=a% TO a%+n%-1:PROCpoke(i%,?i%):NEXT
 ENDPROC
 
 DEF PROCput(n$,b%)
 PRINT "Loading ";n$
 OSCLI "LOAD "+n$+" FFFF3000"
-IF n$="OS120" AND ?&6FFD<&C0 THEN PRINT "That isn't an operating system":HIMEM=&7C00:END
+IF n$="OS120" AND FNpeek(&6FFD)<&C0 THEN PRINT "That isn't an operating system":PROCstop
+IF n$="DFS226" AND on% THEN OSCLI "LOAD DFS226 3000"
 IF n$="DFS226" THEN PROCdfs
 PRINT "Writing ";n$
 PROCcall(b%)
 ENDPROC
 
 DEF PROCcall(b%)
-?&70=b%:CALL &2000
-IF ?&71>0 THEN PRINT "Nothing was switched":HIMEM=&7C00:END
+LOCAL v%
+PROCpoke(&70,b%)
+REM OSBYTE 136 calls USERV in the Master, wherever this runs
+v%=FNpeek(&200)+256*FNpeek(&201)
+PROCpoke(&200,0):PROCpoke(&201,&20)
+A%=136:X%=0:Y%=0:CALL &FFF4
+PROCpoke(&200,v% AND 255):PROCpoke(&201,v% DIV 256)
+IF FNpeek(&71)>0 THEN PRINT "Nothing was switched":PROCstop
 ENDPROC
 
 REM The ROM is at &3000. A Model B has the controller at &FE84 and the drive select at &FE80,
@@ -81,9 +111,10 @@ REPEAT
 a%=a%+&3000
 ok%=ok% AND (a%?1 AND &F8)=&80 AND a%?2=&FE
 a%?1=a%?1-&5C
+PROCsend(a%+1,1)
 READ a%
 UNTIL a%=0
-IF NOT ok% THEN PRINT "DFS226 isn't Acorn's DFS 2.26":HIMEM=&7C00:END
+IF NOT ok% THEN PRINT "DFS226 isn't Acorn's DFS 2.26":PROCstop
 REM The drive select values
 !&411D=&36352625
 REM RTS at &9115: the check for a controller ends before it wants to see a drive selected,
@@ -153,9 +184,10 @@ LDA #&FF
 RTS
 ]
 NEXT
-IF P%>&C000 THEN PRINT "GO120 has grown too big":HIMEM=&7C00:END
+IF P%>&C000 THEN PRINT "GO120 has grown too big":PROCstop
 REM Not wanted: BRA in place of BCC at &AED9, so it never answers the calls about one
 IF NOT tube% THEN ?&5ED9=&80
+PROCsend(&411D,4):PROCsend(&3CD0,6):PROCsend(&4115,1):PROCsend(&5ED9,1):PROCsend(&5EF8,5):PROCsend(&6FBB,69)
 ENDPROC
 DATA &C27,&C51,&CDB,&DED,&E55,&E7A,&E94,&E9F,&EA5,&EAB,&F17,&F1A,&F2A,&F2D
 DATA &FD3,&FFC,&FFF,&1006,&100B,&1024,&102B,&1033,&1068,&1071,&10FB,&10FE,&1108,&110B,&1115,&13FF,&1578,0

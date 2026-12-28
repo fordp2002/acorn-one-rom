@@ -112,8 +112,7 @@ A Model B's operating system and BASIC 2 can run on the Master until the power g
 
 1. Put your own copies of OS 1.20 and BASIC 2, 16 KB each, on the manager's disc as `OS120` and `BASIC2`. They are Acorn's, so they aren't here.
    For discs, put Acorn's 1770 DFS 2.26 there too, unchanged, as `DFS226`.
-   If a second processor is in use, turn it off first: `*CONFIGURE NOTUBE`, then Ctrl-Break. Back on the Master, `*CONFIGURE TUBE` puts it back.
-   OS 1.20 takes no notice of that setting, so with `DFS226` `GO120` asks if you want to use a second processor. If not, none is used until `*MASTER`.
+   `GO120` works with a second processor on or off. OS 1.20 takes no notice of `*CONFIGURE NOTUBE`, so with `DFS226` `GO120` asks if you want to use one. If not, none is used until `*MASTER`.
 2. `CHAIN "GO120"`, or press f1 in the manager. What is in memory is lost.
 3. To come back, type `*MASTER`. Or turn off all power, USB to the One ROMs too.
 
@@ -121,7 +120,7 @@ A Model B's operating system and BASIC 2 can run on the Master until the power g
 | --- | --- |
 | BASIC, graphics modes, Break, sideways ROMs that suit a Model B, `*ROM` and its files | Joysticks: a Master's analogue converter is at another address |
 | [Remote control](remote-control.md) | A second processor without `DFS226`: the code for it is in the DFS |
-| A 6502 second processor, inside or outside, with `DFS226`. In an emulator only so far | |
+| A 6502 second processor, inside or outside, with `DFS226` | |
 | DFS discs, if `DFS226` is on the disc. `PAGE` is then &1900 | Discs without `DFS226`, and ADFS: the Master's own need its MOS, so they are left out |
 
 Remote control needs a ROM made with this version of `rfs_rom.py --remote`, and `run` needs trace plugin 0.10.4. With an older one, `run` says that it lost track of the BBC. With 0.10.4 it still says so when a command writes to a disc under OS 1.20, and so does `onerom_files.py put`. The files written were right, so check them with `get`.
@@ -135,7 +134,7 @@ Remote control needs a ROM made with this version of `rfs_rom.py --remote`, and 
 
 **If it hangs,** `onerom -s SERIAL control reboot` on the MegaROM's One ROM brings back the stored MegaROM. Then `onerom_remote.py rescue` resets the Master, and `onerom_remote.py power-on` clears what OS 1.20 left in memory: without it, the Master started with ADFS and no BASIC. Done once on a real Master.
 
-**Tried on** a real Master with MegaROM 3.53, with UMI and XTRAROM2 in sideways RAM: there and back, and then the MegaROM, ROMs and CMOS settings were as before. With `DFS226`, on one drive (a Gotek, drive 0): files of 16 KB and a random access file written and read, Break, a power-on reset, and the files read by the Master's own DFS afterwards. Formatting, drive 1, second sides and second processors are tested in an emulator only. From MOS 3.20 in an emulator only: `node tools/selftest_os120.mjs`.
+**Tried on** a real Master with MegaROM 3.53, with UMI and XTRAROM2 in sideways RAM: there and back, and then the MegaROM, ROMs and CMOS settings were as before. With `DFS226`, on one drive (a Gotek, drive 0): files of 16 KB and a random access file written and read, Break, a power-on reset, and the files read by the Master's own DFS afterwards. With an FPGA second processor ("64MHz 65C102", inside): `GO120` started from it, OS 1.20 with and without it, discs, each kind of reset, and back. Once for certain, loads into it went wrong until a reset: see "Open questions" in the [guide](../acorn-one-rom-guide.md). Formatting, drive 1 and second sides are tested in an emulator only. From MOS 3.20 in an emulator only: `node tools/selftest_os120.mjs`.
 
 ## Programming its One ROM
 

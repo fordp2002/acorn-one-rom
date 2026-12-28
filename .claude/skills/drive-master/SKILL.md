@@ -110,7 +110,7 @@ tools/onerom_remote.py type N                      # use a second processor? Onl
 tools/onerom_remote.py type '*MASTER'              # back to the Master's OS. Leave it like that
 ```
 
-With a second processor in use, `*CONFIGURE NOTUBE` and Ctrl-Break come before `GO120`. `break` and `power-on` reset it too, but only with a remote control ROM made since 28 December 2026: an older one hangs the Master's own MOS. Second processors are tested in an emulator only.
+**With a second processor on** (`read 27A` shows FF): `GO120` works. `onerom_files.py` `get`, `put` and `deploy` don't yet, and `run` can lose its place, so use `type` and then `screen`. `read`, `write` and `load` are for the Master's own memory, not the second processor's. To send a file: `load FILE 3000`, then `run '*SAVE NAME FFFF3000+LENGTH EXEC LOAD'`. `break` and `power-on` reset it too, but only with a remote control ROM made since 28 December 2026: an older one hangs the Master's own MOS.
 
 **True of OS 1.20, so expect it on a Model B too:**
 

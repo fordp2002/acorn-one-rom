@@ -259,11 +259,6 @@ async function secondProcessor(mos, where) {
 	await m.runFor(12_000_000);
 	const unparked = await t.remote("PRINT 6*7\r");
 	t.check(`${name}: and after the One ROM is programmed`, banner.test(t.screen()) && unparked.includes("42"), unparked);
-	const refused = await t.remote('CHAIN "GO120"\r', 4);
-	t.check(`${name}: GO120 won't run in it`, refused.includes("NOTUBE") && refused.trimEnd().endsWith(">"), refused);
-	await t.remote("*CONFIGURE NOTUBE\r");
-	m.reset(true);
-	await m.runFor(8_000_000);
 	// Not wanted: it stays away, whatever is reset, and the Master comes back
 	await t.remote('CHAIN "GO120"\r', 4);
 	const asked = await t.remote("Y", 1);
@@ -277,7 +272,15 @@ async function secondProcessor(mos, where) {
 		t.check(`${name}: and still without it after ${reset}`, /1900 +7C00/.test(after) && after.includes("GO120") && !banner.test(t.screen()), after);
 	}
 	await t.remote("*MASTER\r", 1);
-	t.check(`${name}: *MASTER from there`, (await t.until("Acorn 1770 DFS", 20)) && /acorn mos/i.test(t.screen()) && t.live().equals(t.stock));
+	t.check(`${name}: *MASTER from there`, (await t.until("Acorn 1770 DFS", 20)) && /acorn (mos|tube)/i.test(t.screen()) && t.live().equals(t.stock));
+	const back = await t.remote("PRINT 6*7\r");
+	t.check(`${name}: which uses it again`, banner.test(t.screen()) && back.includes("42"), back);
+	// GO120 works with it off, too
+	if (where === "inside") {
+		await t.remote("*CONFIGURE NOTUBE\r");
+		m.reset(true);
+		await m.runFor(8_000_000);
+	}
 	await t.remote('CHAIN "GO120"\r', 4);
 	await t.remote("Y", 1);
 	await t.remote("Y", 1);
@@ -307,7 +310,7 @@ async function secondProcessor(mos, where) {
 	const after = await t.remote("PRINT ~HIMEM\r");
 	t.check(`${name}: and after the Break key`, after.includes("8000"), after);
 	await t.remote("*MASTER\r", 1);
-	t.check(`${name}: *MASTER brings the Master back`, (await t.until("Acorn 1770 DFS", 20)) && /acorn mos/i.test(t.screen()) && t.live().equals(t.stock));
+	t.check(`${name}: *MASTER brings the Master back`, (await t.until("Acorn 1770 DFS", 20)) && /acorn (mos|tube)/i.test(t.screen()) && t.live().equals(t.stock));
 	await t.remote("*CONFIGURE TUBE\r");
 	m.reset(true);
 	await m.runFor(8_000_000);
@@ -321,12 +324,20 @@ async function refusals() {
 		["not an operating system", [["OS120", basic2], ["BASIC2", basic2]], {}, "That isn't an operating system"],
 		["another DFS", [["OS120", os120], ["BASIC2", basic2], ["DFS226", basic2]], {}, "isn't Acorn's DFS 2.26"],
 		["a DFS changed already", [["OS120", os120], ["BASIC2", basic2], ["DFS226", dfs226.map((byte, i) => (i === 0x115 + 0x1000 + 1 ? 0x24 : byte))]], {}, "isn't Acorn's DFS 2.26"],
+		["another DFS, from a second processor", [["OS120", os120], ["BASIC2", basic2], ["DFS226", basic2]], {}, "isn't Acorn's DFS 2.26", "outside"],
+		["a lost byte, from a second processor", [["OS120", os120], ["BASIC2", basic2]], { dropped: 0 }, "It reads back wrong", "inside"],
 		["no Host Control", [["OS120", os120], ["BASIC2", basic2]], { silent: true }, "No answer from the One ROM"],
 		["one slot", [["OS120", os120], ["BASIC2", basic2]], { slots: 1 }, "There is no spare RAM slot"],
 		["a lost byte", [["OS120", os120], ["BASIC2", basic2]], { dropped: 0 }, "It reads back wrong"],
 	];
-	await Promise.all(cases.map(async ([name, files, faults, message]) => {
-		const t = await start("mos353", files, faults);
+	await Promise.all(cases.map(async ([name, files, faults, message, tube]) => {
+		const t = await start("mos353", files, faults, tube);
+		if (tube) {
+			await t.remote("*CONFIGURE TUBE\r");
+			t.m.reset(true);
+			await t.m.runFor(8_000_000);
+			t.check(`it is in use: ${name}`, /Acorn TUBE/i.test(t.screen()));
+		}
 		await t.remote('CHAIN "GO120"\r', 4);
 		await t.remote(files.some(([file]) => file === "DFS226") ? "YN" : "Y", 1);
 		t.check(`refuses: ${name}`, (await t.until(message, 40)) && t.device.active === 0);
