@@ -6,7 +6,7 @@
 
 The flash of the One ROM that serves a Master's MegaROM has room for 99 more ROMs of 16 KB. This tool makes the file that puts them there, and reads them back.
 
-> **Not finished.** One ROM in a real Master has a library, and switching to a collection of ROMs works there. Starting another operating system from it has been tried in an emulator only, and the Master can't save to it yet. [The study](../flash-library-study.md) says what is planned.
+> **Not finished.** One ROM in a real Master has a library, and switching to a collection of ROMs works there, and so does starting MOS 3.20, MOS 3.50 and OS 1.20. The Master can't save to it yet. [The study](../flash-library-study.md) says what is planned.
 
 ```
 tools/onerom_library.py build LIST.json OUT.bin   make the file to program

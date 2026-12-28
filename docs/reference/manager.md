@@ -4,11 +4,11 @@
 
 [Reference guide](README.md) · **On the Master:** `*MEGAROM`
 
-**Tried on a real Master** with MegaROM 3.53 and DFS, on 28 December 2026: the slots and details, saving ViewSheet, a rehearsal, putting another ROM in its place and putting it back. The library's lists too, and switching to a collection with two ROMs changed and back. Every byte of every ROM was right. **Tried on emulated Masters only:** anything that restarts the Master, so other operating systems, and MOS 3.20.
+**Tried on a real Master** with MegaROM 3.53 and DFS, on 28 December 2026: the slots and details, saving ViewSheet, a rehearsal, putting another ROM in its place and putting it back. The library's lists too, and switching to a collection with two ROMs changed and back. Then MOS 3.20, MOS 3.50 and OS 1.20 from the library, and with MOS 3.20 running, a ROM in slot A. Every byte of the ROMs compared was right: all of 9 to 15 for MOS 3.20, 3.50 and 3.53. **Tried on emulated Masters only:** loading files with MOS 3.20, and a second change that puts back a stored ROM.
 
 It shows what is in the MegaROM, saves its ROMs as files, and puts other ROMs in: from files, or from the [library](library.md) in the One ROM's flash. Everything it changes lasts until the power goes off, and it never writes to flash.
 
-One 16 KB sideways ROM does what [`MEGAMAN`](megarom.md#the-manager) and [`MEGALIB`](library.md#on-the-master) do in BASIC. Those stay until all of this has been tried on a real Master.
+One 16 KB sideways ROM does what [`MEGAMAN`](megarom.md#the-manager) and [`MEGALIB`](library.md#on-the-master) do in BASIC. This is to take their place.
 
 ## Starting it
 
