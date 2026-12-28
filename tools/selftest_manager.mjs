@@ -131,9 +131,9 @@ async function master(name, mos, expected, change) {
 	await t.key("Escape");
 	rows = t.rows();
 	check(`${name}: Escape goes back to the list`, rows[8][1] === ">" && rows[24].endsWith("f0 Exit"), rows.join("\n"));
-	await t.key("F4");
+	await t.key("F5");
 	rows = t.rows();
-	check(`${name}: a key for later`, rows[22].includes("Library isn't written yet") && rows[0].includes("ONE ROM"), rows.join("\n"));
+	check(`${name}: a key for later`, rows[22].includes("Profiles isn't written yet") && rows[0].includes("ONE ROM"), rows.join("\n"));
 	await t.key("ArrowDown");
 	check(`${name}: and its message goes`, t.rows()[22] === "", t.rows()[22]);
 	check(`${name}: every ROM is as it was`, roms() === before);

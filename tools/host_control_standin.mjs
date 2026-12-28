@@ -7,14 +7,19 @@
 // A16 goes low: reads of ROMs 9 to 11 and the MOS, and only the first of several with
 // nothing in between.
 
+import zlib from "node:zlib";
+
 const BANK = 0x4000;
+const PLACES = 99;
 const MEGAROM = 8 * BANK;
 const KNOCK = [...Buffer.from("!RBCP!")];
-const ARGS = { "0,0": 0, "0,1": 9, "0,2": 0, "0,3": 0, "0,4": 1, "0,5": 2, "1,3": 0, "1,7": 5, "1,8": 0, "2,0": 5, "2,1": 1, "2,2": 2, "170,170": 0 };
+const ARGS = { "0,0": 0, "0,1": 9, "0,2": 0, "0,3": 0, "0,4": 1, "0,5": 2, "1,3": 0, "1,7": 5, "1,8": 0, "2,0": 5, "2,1": 1, "2,2": 2, "3,1": 3, "129,0": 0, "129,1": 1, "129,2": 2, "129,3": 3, "170,170": 0 };
 
 export class StandIn {
-	// stock is the MegaROM stored in the One ROM.
-	constructor(cpu, stock, faults) {
+	// stock is the MegaROM stored in the One ROM. library is { directory, places } if its Host
+	// Control has the library commands: 4 KB, and all the ROMs one after another.
+	constructor(cpu, stock, faults, library) {
+		this.library = library;
 		this.cpu = cpu;
 		this.faults = { slots: 2, romType: 0x0e, delay: 6, loadDelay: 20000, ...faults };
 		this.slots = Array.from({ length: 4 }, () => Buffer.alloc(MEGAROM, 0x55));
@@ -215,10 +220,35 @@ export class StandIn {
 				return true;
 			case "1,7":
 				return at + (args[0] || 256) <= MEGAROM && data([...this.slots[args[4]].subarray(at, at + (args[0] || 256))]);
+			case "3,1": {
+				const from = args[1] | (args[2] << 8);
+				return from + (args[0] || 256) <= 4096 && data([...this.library.directory.subarray(from, from + (args[0] || 256))]);
+			}
+			case "129,0":
+				return this.library ? data([1, PLACES, this.library.directory.toString("latin1", 0, 8) === "ONEROMLB" ? 1 : 0, 0]) : false;
+			case "129,2":
+				return args[0] < 8 && args[1] < this.faults.slots && data(this.crc(this.slots[args[1]].subarray(args[0] * BANK, (args[0] + 1) * BANK)));
+			case "129,3": {
+				if (args[2] === this.active || args[2] >= this.faults.slots || args[1] > 7 || (args[0] >= PLACES && args[0] !== 0xfe)) {
+					this.errors.push(`COPY_TO_BANK ${args}`);
+					return false;
+				}
+				const rom = Buffer.alloc(BANK, 0xff);
+				if (args[0] !== 0xfe) {
+					this.library.places.copy(rom, 0, args[0] * BANK, (args[0] + 1) * BANK);
+				}
+				this.slots[args[2]].set(rom, args[1] * BANK);
+				return true;
+			}
 			default:
 				this.errors.push(`${name} isn't expected`);
 				return false;
 		}
+	}
+
+	crc(bytes) {
+		const value = zlib.crc32(bytes);
+		return [0, 8, 16, 24].map((shift) => (value >>> shift) & 255);
 	}
 
 	// Hear the Master from now on.

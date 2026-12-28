@@ -141,28 +141,7 @@ ORG CODE_AT
 	JSR write_image
 
 	\ The MOS is at the start of the slot. This is about to run from it.
-	STZ offset
-	STZ offset + 1
-	STZ offset + 2
-	STZ source
-	LDA #HI(MOS)
-	STA source + 1
-
-.check_mos_page
-	JSR peek_page
-	LDX #9						\ "its copy of the MOS is different"
-	JSR compare_page
-
-.next_mos_page
-	INC offset + 1
-	INC source + 1
-	BEQ all_right
-	LDA source + 1
-	CMP #&FC					\ no reading the I/O
-	BCC check_mos_page
-	CMP #&FF
-	BCC next_mos_page
-	BCS check_mos_page
+INCLUDE "check_mos.6502"
 
 .all_right
 	LDX #11						\ "rehearsed"

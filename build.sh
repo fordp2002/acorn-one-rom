@@ -16,6 +16,7 @@ echo "Built rom/megarom_reader.bin ($(wc -c < megarom_reader.bin) bytes)"
 echo "Built rom/mega_put.bin and rom/mega_put_high.bin ($(wc -c < mega_put.bin) bytes)"
 "${BEEBASM:-beebasm}" -i os_switch.6502 -D CODE_AT=8192 -D IMAGE=12288
 "${BEEBASM:-beebasm}" -i os120_back.6502
+"${BEEBASM:-beebasm}" -i library.6502
 echo "Built rom/os_switch.bin ($(wc -c < os_switch.bin) bytes) and rom/os120_back.bin"
 "${BEEBASM:-beebasm}" -i mega_wait.6502
 echo "Built rom/mega_wait.bin ($(wc -c < mega_wait.bin) bytes)"
@@ -32,6 +33,7 @@ cd ../manager
 mkdir -p build
 # As written, it is too big to leave memory for a ROM
 python3 ../tools/crunch_basic.py megaman.bas build/megaman.bas
+python3 ../tools/crunch_basic.py megalib.bas build/megalib.bas
 # This has assembler in it, so only its comments go: it has to fit below &2000
 grep -v -e '^REM' -e '^\\' -e '^$' os120.bas > build/os120.bas
 # The ROM is made from the files on the first disc, and goes on the second with them

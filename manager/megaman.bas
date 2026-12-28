@@ -16,7 +16,7 @@ s$=STRING$(36," "):n$=s$:msg$=s$:t$=LEFT$(s$,20):u$=t$:v$=t$:title$=t$
 FOR I%=0 TO 7:name$(I%)=t$:kind$(I%)=" ":note$(I%)="   ":NEXT
 msg$=""
 OSCLI "LOAD MEGAPUT FFFF3A00"
-sel%=0:quit%=FALSE:go%=FALSE:os$="":seen%=FALSE
+sel%=0:quit%=FALSE:go$="":os$="":seen%=FALSE
 ON ERROR PROCerror
 REM After an error BASIC comes back to here
 IF os$="" THEN OSCLI "FX0"
@@ -28,21 +28,21 @@ k%=GET
 IF k%=138 THEN PROCmove(1)
 IF k%=139 THEN PROCmove(7)
 IF k%=13 THEN PROCdetails:PROCmain
-IF k%=145 THEN PROCos
+IF k%=145 THEN PROCrun("GO120")
 IF k%=146 THEN op%=TRUE:PROCload:op%=FALSE:PROCmain
 IF k%=147 THEN op%=TRUE:PROCsave:op%=FALSE:PROCmain
-IF k%=148 THEN PROCsay("Library isn't written yet")
+IF k%=148 THEN PROCrun("MEGALIB")
 IF k%=149 THEN PROCsay("Profiles isn't written yet")
 IF k%=144 THEN quit%=TRUE
 UNTIL quit%
 PROCtidy
 HIMEM=&7C00
-IF go% THEN CHAIN "GO120"
+IF go$>"" THEN CHAIN go$
 END
 
-REM GO120 asks before it does anything
-DEF PROCos
-IF FNfsno<4 THEN PROCsay("Choose a disc first, with *DISC") ELSE go%=TRUE:quit%=TRUE
+REM Another program. GO120 asks before it does anything
+DEF PROCrun(n$)
+IF FNfsno<4 THEN PROCsay("Choose a disc first, with *DISC") ELSE go$=n$:quit%=TRUE
 ENDPROC
 
 REM *FX0 gives the MOS's version as an error. Escape goes back to the main screen

@@ -17,7 +17,6 @@
 			"name": "OS 1.20",
 			"banks": {
 				"mos": "../roms/OS120.rom",
-				"10": "../roms/DFS226.rom",
 				"12": "../roms/BASIC2.rom",
 				"13": "../rom/os120_back.bin"
 			}

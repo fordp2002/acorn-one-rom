@@ -28,11 +28,6 @@ stack		= &8D
 
 INCLUDE "rbcp_defs.6502"
 
-SYSTEM_VIA_IER	= &FE4E
-USER_VIA_IER	= &FE6E
-TUBE_CONTROL	= &FEE0
-INTERNAL_TUBE	= &10						\ in ACCCON
-RESET_VECTOR	= &FFFC
 RELOAD			= 254
 START			= 255
 
@@ -131,22 +126,7 @@ ORG CODE_AT
 \ takes a reset as power-on.
 .run
 	JSR switch
-	LDA #&7F
-	STA SYSTEM_VIA_IER
-	STA USER_VIA_IER
-	\ Nor does a jump reset a second processor: do that, inside and outside
-	LDA #INTERNAL_TUBE
-
-.reset_tube
-	STA ACCCON
-	LDX #&E0					\ hold its reset, and clear the Tube
-	STX TUBE_CONTROL
-	LDX #&60					\ let go
-	STX TUBE_CONTROL
-	EOR #INTERNAL_TUBE
-	BEQ reset_tube
-	STZ ACCCON
-	JMP (RESET_VECTOR)
+INCLUDE "restart.6502"
 
 INCLUDE "rbcp.6502"
 

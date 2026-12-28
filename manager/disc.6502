@@ -11,5 +11,8 @@ IF RFS
 	\ Starts OS 1.20. Add OS120 and BASIC2 yourself: they are Acorn's
 	PUTBASIC "build/os120.bas", "GO120"
 	PUTFILE "../rom/os_switch.bin", "OSCODE", &2000, &2000
+	\ The library screens
+	PUTBASIC "build/megalib.bas", "MEGALIB"
+	PUTFILE "../rom/library.bin", "LIBCODE", &5000, &5000
 	PUTFILE "../rom/os120_back.bin", "BACK", &8000, &8000
 ENDIF

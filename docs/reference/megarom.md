@@ -95,6 +95,7 @@ It then puts the ROM's type byte in the MOS's table of ROMs, at &2A1 + bank, as 
 | f3 | Save the slot as a 16 KB file, then read it back and compare it |
 | f2 | Load a file into the slot. It says what goes out and what goes in. Then `R` rehearses, `Y` does it, `N` goes back |
 | f1 | Start OS 1.20, below, from the program on the disc |
+| f4 | Use a [library of ROMs](library.md#on-the-master) in the One ROM's flash, from the program on the disc |
 | f0 | Leave |
 
 - `*` commands work where it asks for a file name, such as `*CAT`, `*DISC` or `*DRIVE 1`.

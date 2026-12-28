@@ -103,7 +103,7 @@ No further tests are added until these are proven on hardware.
 | `tools/selftest_mega_wait.mjs` | Tests that on an emulated Master |
 | `tools/change_megarom.py` | Puts a ROM in a bank of a Master's MegaROM with one command |
 | `tools/selftest_change_megarom.py` | Tests that with a made-up Master |
-| `tools/onerom_library.py` | Makes and reads a library of ROMs for the flash of the MegaROM's One ROM: see the [reference](docs/reference/library.md). Nothing on the Master uses it yet |
+| `tools/onerom_library.py` | Makes and reads a library of ROMs for the flash of the MegaROM's One ROM: see the [reference](docs/reference/library.md) |
 | `tools/selftest_library.py` | Tests that with made-up ROMs |
 | `examples/library.json` | An example of a list for it |
 | `rom/mega_put.6502` | Puts a ROM in a bank of a One ROM's MegaROM, from the Master, using its Host Control plugin |
@@ -117,6 +117,8 @@ No further tests are added until these are proven on hardware.
 | `manager/megacode.6502` | Its machine code, with `mega_put` after it |
 | `tools/crunch_basic.py`, `tools/make_manager_rom.py` | Used by `build.sh`: they make the manager small enough, and put it in a ROM |
 | `tools/selftest_manager.mjs` | Tests that on emulated Masters |
+| `manager/megalib.bas`, `rom/library.6502` | The manager's library screens, and their machine code: see the [reference](docs/reference/library.md#on-the-master). Not tried on a real Master |
+| `tools/selftest_megalib.mjs` | Tests them on emulated Masters. `make_test_library.py` makes the library for it |
 | `tools/host_control_standin.mjs` | A stand-in for the MegaROM's One ROM, for the tests |
 | `host_control_master/` | One ROM's Host Control changed for the MegaROM socket. A real Master has changed a ROM with it |
 | `tools/make_rfs_demo.py` | Makes the demo ROM |
