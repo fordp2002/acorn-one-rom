@@ -4,21 +4,21 @@
 
 [Reference guide](README.md) · **On the Master:** `*MEGAROM`
 
-**Tried on emulated Masters only.**
+**Tried on a real Master** with MegaROM 3.53 and DFS, on 28 December 2026: the slots and details, saving ViewSheet, a rehearsal, putting another ROM in its place and putting it back. Every byte of both was right. **Tried on emulated Masters only:** the library, collections, anything that restarts the Master, and MOS 3.20.
 
 It shows what is in the MegaROM, saves its ROMs as files, and puts other ROMs in: from files, or from the [library](library.md) in the One ROM's flash. Everything it changes lasts until the power goes off, and it never writes to flash.
 
-One 16 KB sideways ROM does what [`MEGAMAN`](megarom.md#the-manager) and [`MEGALIB`](library.md#on-the-master) do in BASIC. Those stay until this has been tried on a real Master.
+One 16 KB sideways ROM does what [`MEGAMAN`](megarom.md#the-manager) and [`MEGALIB`](library.md#on-the-master) do in BASIC. Those stay until all of this has been tried on a real Master.
 
 ## Starting it
 
 `./build.sh` makes `manager/build/manager.rom`, and puts it on the disc `manager/build/megaman.ssd` as `MANAGER`.
 
-    *SRLOAD MANAGER 8000 7
+    *SRLOAD MANAGER 8000 4
     (press Ctrl-Break)
     *MEGAROM
 
-With MOS 3.5, `*SRLOAD MANAGER 8000 7 I` needs no Ctrl-Break. Any sideways RAM bank will do, or a ROM socket.
+With MOS 3.5, `*SRLOAD MANAGER 8000 4 I` needs no Ctrl-Break. Any bank that `*ROMS` shows as `RAM` with a `?` will do. Banks 6 and 7 may be a ROM socket.
 
 **MOS 3.5 clears sideways RAM when the manager restarts the Master,** so load it again after that. MOS 3.20 doesn't.
 
@@ -75,6 +75,7 @@ A short BASIC program below &1A00 is still there afterwards, with `OLD`. A longe
 | --- | --- |
 | `This needs a Master 128` | It won't run on a Model B, or with OS 1.20 |
 | `Not with a second processor on` | `*CONFIGURE NOTUBE`, then Ctrl-Break |
+| It hangs, with a second processor on | Another ROM has overwritten the Tube code, and then any error does this: see [section 7 of the guide](../acorn-one-rom-guide.md). Press Break |
 | `PAGE is too high` | A ROM has taken memory above &1A00 |
 | `Choose a disc first, with *DISC` | The filing system now is tape or a ROM. Type it at a file name |
 | `No answer from the One ROM` | There is no One ROM, or it has no Host Control |
@@ -86,4 +87,4 @@ A short BASIC program below &1A00 is still there afterwards, with `OLD`. A longe
 
 ## Tests
 
-`node tools/selftest_manager_rom.mjs` runs 141 checks on emulated Masters with MOS 3.20, 3.50 and 3.53, a stand-in for the One ROM, and a library. It takes about 20 seconds.
+`node tools/selftest_manager_rom.mjs` runs 150 checks on emulated Masters with MOS 3.20, 3.50 and 3.53, a stand-in for the One ROM, and a library. It takes about 20 seconds.

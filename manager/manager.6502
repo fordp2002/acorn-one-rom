@@ -9,7 +9,7 @@
 \ others in until the power goes off: from files, or from the library in the One ROM's
 \ flash. docs/reference/manager.md says how to use it. Nothing is written to flash.
 \
-\ Tested in an emulator only. It does what megaman.bas and megalib.bas did.
+\ manager.md says what was tried on a real Master. It does what megaman.bas and megalib.bas did.
 \
 \ It is a language, so it has &0000 to &008F and &0400 to &07FF, and its screen is mode 7.
 \ It also uses &1A00 to &7BFF, so a BASIC program below that is still there afterwards.
@@ -1337,7 +1337,7 @@ GUARD &C000
 	EQUS "Category", WHITE, END
 	JSR category
 	JSR print
-	EQUS "        ", END
+	EQUS "            ", END			\ what was there may have been longer
 	RTS
 
 \ The kind of bank, and what it means

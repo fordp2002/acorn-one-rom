@@ -30,6 +30,7 @@ const BANK = 0x4000;
 const DIRECTORY = 0x2f000;
 const PLACES_AT = 0x74000;
 const OWN = 7;
+const HAZEL_AT = 0x9000; // in jsbeeb's memory
 const TYPES = 0x2a1;
 const read = (name) => fs.readFileSync(path.join(here, "..", name));
 const image = (name) => fs.readFileSync(path.join(osroms, `${name}.rom`));
@@ -235,6 +236,16 @@ async function slots(name) {
 	await t.key("Escape");
 	rows = t.rows();
 	t.check("Escape goes back to the list", rows[8][1] === ">" && rows[24].endsWith("f0 Exit"));
+	t.check("a shorter category leaves nothing of a longer one", (await t.slot("M"), await t.slot("A"), /\(program\)$/.test(t.rows()[17])), t.rows()[17]);
+	// A filing system can leave its RAM over the MOS, as a real Master's DFS does
+	await t.key("Enter");
+	t.cpu.ramRomOs.fill(0x55, HAZEL_AT, HAZEL_AT + 0x80);
+	t.m.writebyte(0xfe34, t.m.readbyte(0xfe34) | 8);
+	const covered = t.m.readbyte(0xc000) === 0x55;
+	await t.key("Escape");
+	const first = Buffer.from([...Array(128)].map((_, i) => t.m.readbyte(0x400 + i)));
+	t.check("the MOS is read with HAZEL over it", covered && first.equals(image(name).subarray(0, 128)), `${covered} ${first.toString("hex", 0, 16)}`);
+	t.check("and HAZEL is put back", t.m.readbyte(0xfe34) & 8);
 	await t.slot("9");
 	await t.key("Enter");
 	t.save("details9");

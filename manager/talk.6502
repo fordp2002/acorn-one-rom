@@ -576,14 +576,23 @@ INCLUDE "../rom/rbcp.6502"
 	BNE look_back
 
 .unselect
+	LDA was_acccon
+	STA ACCCON
 	LDA was_selected
 	STA ROMSEL_COPY
 	STA ROMSEL
 	RTS
 
+\ The filing systems can leave HAZEL, which is RAM, in place of the MOS at &C000.
 .select
 	LDX ROMSEL_COPY
 	STX was_selected
+	PHA
+	LDA ACCCON
+	STA was_acccon
+	AND #&FF - HAZEL
+	STA ACCCON
+	PLA
 	LDX #&C0
 	CMP #8
 	BEQ rom_or_mos
@@ -644,6 +653,9 @@ INCLUDE "../rom/rbcp.6502"
 	RTS
 
 .was_selected
+	EQUB 0
+
+.was_acccon
 	EQUB 0
 
 .talk_end

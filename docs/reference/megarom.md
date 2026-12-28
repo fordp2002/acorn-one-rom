@@ -81,7 +81,7 @@ It then puts the ROM's type byte in the MOS's table of ROMs, at &2A1 + bank, as 
 
 ## The manager
 
-A [ROM](manager.md) that does the same and more is to take its place, once it has been tried on a real Master.
+A [ROM](manager.md) that does the same and more is to take its place, once its library has been tried on a real Master.
 
 `MEGAMAN` runs on the Master, needs no PC, and works in BASIC 2 or 4. It won't run in a second processor, and says so: `*CONFIGURE NOTUBE` and Ctrl-Break switch that off. `./build.sh` makes `manager/build/megaman.ssd`, with:
 
