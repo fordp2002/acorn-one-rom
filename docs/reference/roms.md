@@ -93,7 +93,7 @@ tools/onerom_remote.py program NEW.bin
 
 - It needs [remote control](remote-control.md) on. It takes about 13 seconds, and **the Master is reset,** so save your work first.
 - `NEW.bin` is a complete image, as in [section 3 of the user guide](../user-guide.md#3-make-the-rom). Keep the trace plugin in it. Its ROM must be from `rfs_rom.py`, with or without remote control, or the Master stays parked until Ctrl-Break.
-- **Revision A only, for now.** It tells `onerom` that the board is a `fire-28-a`. Program any other with the Master switched off and the One ROM out of it.
+- It refuses an image that is for another board, before it parks the Master.
 
 **If it fails,** the Master stays parked until the One ROM is programmed or you press Ctrl-Break. While it is parked, `onerom program` is safe.
 

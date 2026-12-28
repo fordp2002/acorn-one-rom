@@ -26,7 +26,6 @@ from onerom_trace import NoReply, TraceError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WAITER = os.path.join(HERE, "..", "rom", "mega_wait.bin")
-BOARD = "fire-28-a"
 RESULT = 0x70
 SUM = 0x78
 SIZE = 131072
@@ -80,7 +79,7 @@ def program(firmware: str, serial: str):
 
 	def start():
 		print("The Master is waiting in RAM. Programming its One ROM", flush=True)
-		running.append(subprocess.Popen([onerom_remote.ONEROM, "--serial", serial, "program", "--board", BOARD, "--firmware", firmware], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))
+		running.append(subprocess.Popen([onerom_remote.ONEROM, "--serial", serial, "program", "--firmware", firmware], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))
 
 	fault = reply = None
 	try:
@@ -118,6 +117,8 @@ def main() -> int:
 		if args.firmware and not os.path.isfile(args.firmware):
 			raise RemoteError("no such file: %s" % args.firmware)
 		serial = megarom_serial()
+		if args.firmware:
+			onerom_remote.check_board(args.firmware, serial)
 		rehearse(image)
 		if args.firmware:
 			program(args.firmware, serial)

@@ -60,6 +60,7 @@ command line tool.
 import argparse
 import glob
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -154,6 +155,37 @@ def onerom(*args, timeout=30):
 	p = subprocess.run([ONEROM, "--serial", serial_number()] + list(args), capture_output=True, text=True, timeout=timeout)
 	if p.returncode:
 		raise RemoteError("the onerom tool failed: %s" % (p.stderr or p.stdout).strip().split("\n")[0])
+
+
+def ask_onerom(*args) -> str:
+	"""What the onerom tool says, without serial numbers."""
+	p = subprocess.run([ONEROM] + list(args), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+	if p.returncode:
+		raise RemoteError("the onerom tool failed: %s" % (p.stderr or p.stdout).strip().split("\n")[0])
+	return p.stdout
+
+
+def image_board(name: str) -> str:
+	"""The board that a complete One ROM image is for, such as fire-28-d."""
+	found = re.search(r"^Board:\s*(\S+)", ask_onerom("firmware", "inspect", "--firmware", name), re.MULTILINE)
+	if not found:
+		raise RemoteError("nothing was programmed: %s isn't a complete One ROM image" % name)
+	return found.group(1).lower()
+
+
+def connected_board(serial: str) -> str:
+	"""The board of a One ROM on USB, in the same form."""
+	found = re.findall(r"^\s*One ROM (\S+ \S+ \S+) - .*Serial: %s\s*$" % re.escape(serial), ask_onerom("scan"), re.MULTILINE)
+	if len(found) != 1:
+		raise RemoteError("nothing was programmed: the onerom tool can't say which board that One ROM is")
+	return found[0].lower().replace(" ", "-")
+
+
+def check_board(name: str, serial: str):
+	"""Refuse an image for another board, while the BBC is still using its ROMs."""
+	image, board = image_board(name), connected_board(serial)
+	if image != board:
+		raise RemoteError("nothing was programmed: %s is for a %s, and that One ROM is a %s" % (name, image, board))
 
 
 def in_rom(address: int, length: int):
@@ -668,13 +700,14 @@ def run(text: str, quiet: float = 0.5, timeout: float = 60, wait: float = 30, on
 def program(name: str):
 	"""Program the One ROM with the BBC parked, and bring the BBC back."""
 	link = need_trace()
+	check_board(name, serial_number())
 	prompt(link)
 	post(bytes([PARK]), mailbox_end())
 	if wait_state(link, (PARKED,), 3) != PARKED:
 		raise RemoteError("the BBC didn't park, so the One ROM was not programmed")
 	print("The BBC is parked. Programming the One ROM")
 	try:
-		onerom("program", "--board", "fire-28-a", "--firmware", name, timeout=180)
+		onerom("program", "--firmware", name, timeout=180)
 	except (RemoteError, subprocess.TimeoutExpired) as e:
 		raise RemoteError("%s. The BBC stays parked until the One ROM is programmed, or Ctrl-Break" % e)
 	link, now = wait_back(30)

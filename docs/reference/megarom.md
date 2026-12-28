@@ -91,4 +91,4 @@ The Master waits in RAM with interrupts off until the same MegaROM is back, then
 
 > **If the programming fails, don't press Break.** The Master goes on waiting. Program the One ROM again, with `onerom program`, as this tool can't while the Master is waiting.
 
-**Revision A only, for now.** The tool tells `onerom` that the board is a `fire-28-a`. Program any other with the Master switched off and the One ROM out of it.
+It refuses an image that is for another board, before the Master stops using its ROMs.

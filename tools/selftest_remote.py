@@ -32,9 +32,9 @@ def older(rom: bytes) -> bytes:
 class Master:
 	"""Stands in for the BBC and the One ROM."""
 
-	def __init__(self, rom=NEW, on=True, crashed=False, asleep=False, phi2=True, lead="good", stays=False):
+	def __init__(self, rom=NEW, on=True, crashed=False, asleep=False, phi2=True, lead="good", stays=False, board="D"):
 		"""lead is "good", "none" or "stuck". With stays, it crashes again after a reset."""
-		self.lead, self.stays, self.resets = lead, stays, 0
+		self.lead, self.stays, self.resets, self.board = lead, stays, 0, board
 		self.mos, self.pokes, self.cleaned, self.fails_at, self.elsewhere = bytearray(MOS), 0, False, None, False
 		self.rom = bytearray(rom)
 		self.on, self.crashed, self.asleep, self.phi2 = on, crashed, asleep, phi2
@@ -97,6 +97,13 @@ class Master:
 		assert line.startswith("decode ms="), line
 		return {"in_step": "1", "interrupts": "0" if self.crashed else "10"}
 
+	def ask_onerom(self, *args) -> str:
+		"""What the onerom tool says of an image for a revision D, and of what is connected."""
+		assert not self.parked
+		if args[0] == "scan":
+			return "found 2 devices:\n  One ROM Fire 28 A - Firmware: v0.8.2 State: Running Serial: MEGA\n  One ROM Fire 28 %s - Firmware: v0.8.2 State: Running Serial: TRACE\n" % self.board
+		return "(no flash information available)\n" if args[-1].endswith("not_rom") else "Version:  0.8.2\nBoard:    fire-28-d\nMCU:      RP235xB\n"
+
 	def peek(self, address, length):
 		return bytes(self.rom[address:address + length])
 
@@ -114,7 +121,7 @@ class Master:
 
 	def onerom(self, *args, timeout=30):
 		"""Program it: the Master is reset when the ROM is back."""
-		assert args[0] == "program" and self.parked
+		assert args[0] == "program" and self.parked and "--board" not in args
 		self.rom[:] = open(args[-1], "rb").read()
 		self.parked = False
 		version = tool.version_of(self.rom[tool.END:])
@@ -124,10 +131,11 @@ class Master:
 
 def attempt(master, *args):
 	"""Returns the exit status and what was said."""
-	for name in ("look", "peek", "poke", "onerom"):
+	for name in ("look", "peek", "poke", "onerom", "ask_onerom"):
 		setattr(tool, name, getattr(master, name))
 	tool.onerom_usb.peek, tool.onerom_usb.poke = master.mega_peek, master.mega_poke
 	tool.megarom_serial = lambda: "MEGA"
+	tool.serial_number = lambda: "TRACE"
 	tool.open_trace = lambda: master if master.phi2 else None
 	tool.press_return = lambda link, quiet, timeout, on_bytes: b"\r>"
 	tool.time.sleep = lambda seconds: master.poll()
@@ -215,12 +223,17 @@ def main() -> int:
 			("program when off", Master(on=False), ["program", other], 1, OFF_TEXT),
 			("program over an older ROM", Master(older(NEW)), ["program", other], 0, "at BASIC's prompt"),
 			("program an older ROM", Master(), ["program", old], 0, "at BASIC's prompt"),
+			("program an image for another board", Master(board="C"), ["program", other], 1, "is for a fire-28-d, and that One ROM is a fire-28-c"),
+			("program what isn't an image", Master(), ["program", not_rom], 1, "isn't a complete One ROM image"),
 		):
 			got = attempt(master, *args)
 			check(what, got[0] == status and text in got[1], got)
 			if status and "A" in args:
 				check(what + ": nothing was left to take", master.rom[tool.END] in (0, PLAIN[tool.END]))
 
+		master = Master(board="C")
+		attempt(master, "program", other)
+		check("the wrong image leaves the BBC alone", not master.parked and not master.typed and master.rom == NEW, master.typed)
 		master = Master(PLAIN)
 		attempt(master, "rom", mine_file)
 		check("rom is all there", master.rom == mine.ljust(16384, b"\xFF"))

@@ -99,7 +99,7 @@ For revision C, use `fire-28-c`, here and in section 4.
 
 ## 4. Program the One ROM and fit it
 
-> **Never use `onerom program` on a One ROM in a Master that is switched on.** The Master crashes as its ROM disappears. Do the first one on the desk. After that, on a revision A, `tools/onerom_remote.py program` can do it safely in place, with remote control on (section 9). It doesn't do revisions C and D yet: take those out to program them.
+> **Never use `onerom program` on a One ROM in a Master that is switched on.** The Master crashes as its ROM disappears. Do the first one on the desk. After that, `tools/onerom_remote.py program` can do it safely in place, with remote control on (section 9).
 
 **1.** With the One ROM **out of the Master**, connect it to the PC and check the revision:
 
@@ -350,7 +350,7 @@ It holds Shift down for you, so long lists don't stop part way. The others you'l
 | `rescue --clean` | The same, but as at power-on, for a Master that crashes again after `rescue`. It needs a second One ROM, on USB, serving the MegaROM, and MOS 3.50. Programs and anything in sideways RAM banks 4 to 7 are lost |
 | `press ctrl-a f1` | Presses keys by name. Also `shift-f1`, `ctrl-f1`, `left`, `right`, `up`, `down`, `copy`, `tab`, `delete`, `return`, or any one character. Add `--anyway` for a program that looks at the keyboard without stopping to wait |
 | `hold ctrl`, `release` | Hold down `shift`, `ctrl` or both, for a program that checks for them, and let go. Holding both stops the Master printing |
-| `program NEW.bin` | Programs the One ROM in place, in about 13 seconds. Revision A only, for now. The Master is reset, so save your work first |
+| `program NEW.bin` | Programs the One ROM in place, in about 13 seconds. The Master is reset, so save your work first |
 
 ### Another disc in the Gotek
 

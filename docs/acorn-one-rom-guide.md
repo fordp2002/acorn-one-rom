@@ -401,7 +401,7 @@ Take these, with their tests:
 | 27 December 2026 | A One ROM took a USB hub down: unplug USB before switching the machine off (section 10) |
 | 27 December 2026 | Memory and files up to 6 times faster, straight over USB. Remote control, triggers, both resets, the debugger with its own source, and files up to 12 KB on a disc tried on a real Master |
 | 27 December 2026 | Plugin 0.10.1 keeps its place while the Master uses a disc |
-| 28 December 2026 | [Reference guide](reference/README.md) started, in chapters. The details of each command moved there from the README and the plugin's page. `onerom_remote.py program` and `program_megarom.py` name the board as a Fire 28 A whatever it is, so they are for revision A only until that is changed |
+| 28 December 2026 | [Reference guide](reference/README.md) started, in chapters. The details of each command moved there from the README and the plugin's page. `onerom_remote.py program` and `program_megarom.py` no longer say that every board is a Fire 28 A, which would have made `onerom` refuse images for C and D. They compare the image's board with the One ROM's first. Tested with a made-up Master; not yet used to program a real C or D |
 | 28 December 2026 | The debugger can wait for memory to be written or read. Tried on a made-up Master only |
 | 28 December 2026 | The debugger shows main RAM at any place in the recording. Tried on a real Master, by its owner, with `examples/clear.6502` |
 | 28 December 2026 | `rescue --clean` cured a Master that crashed again after every Break |
