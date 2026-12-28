@@ -87,4 +87,4 @@ A short BASIC program below &1A00 is still there afterwards, with `OLD`. A longe
 
 ## Tests
 
-`node tools/selftest_manager_rom.mjs` runs 150 checks on emulated Masters with MOS 3.20, 3.50 and 3.53, a stand-in for the One ROM, and a library. It takes about 20 seconds.
+`node tools/selftest_manager_rom.mjs` runs 177 checks on emulated Masters with MOS 3.20, 3.50 and 3.53, a stand-in for the One ROM, and a library. It takes about 20 seconds.

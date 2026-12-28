@@ -42,7 +42,7 @@ It shows what will change, and asks first. Nothing is written to flash: it all l
 - **The Master restarts,** as at power-on, if the change is to the MOS, ROM 9 or 15, BASIC or a filing system. What is in memory is lost. It says so first.
 - **Slots for a ROM:** A, B, D and E, but not E with MOS 3.20, nor the one that BASIC is running in.
 - **Each ROM's CRC is checked before the switch,** and so is the copy of the MOS if there is no restart.
-- **An OS 1.20 collection has no discs yet.** Acorn's DFS 2.26 must be changed first to work on a Master, and only [`GO120`](megarom.md#os-120-on-a-master) does that. `*MASTER` comes back.
+- **An OS 1.20 collection has discs if DFS 2.26 is in ROM 10,** with the [change](#the-list) that `build` makes to it. It never uses a second processor, even if one is on. For that, use [`GO120`](megarom.md#os-120-on-a-master). `*MASTER` comes back.
 
 A small letter for the kind means that the MOS keeps code of its own in that ROM.
 
@@ -54,10 +54,12 @@ A small letter for the kind means that the MOS keeps code of its own in that ROM
 | --- | --- |
 | `megarom` | The 128 KB MegaROM that starts at power-on. It must be the one the Master is running when the One ROM is programmed |
 | `label` | Its name in the One ROM. Without it, `MOS` and its version |
-| `roms` | ROMs to keep: a file's name, or `{"file": ..., "name": ...}` |
+| `roms` | ROMs to keep: a file's name, or `{"file": ..., "name": ..., "change": ...}` |
 | `collections` | Sets of ROMs to switch to by name: a whole `megarom`, or `banks` |
 
 In `banks`, `mos` and `9` to `15` are each a ROM, `"stored"` or `"hidden"`. A bank that isn't given is as stored. But if the collection has a MOS of its own, it is hidden, as the stored ROMs may not suit that MOS.
+
+**`"change": "dfs-for-master"`** is only for Acorn's DFS 2.26, to use with OS 1.20 on a Master. It puts the disc controller where a Master has it, and switches off the code for a second processor. Your file isn't changed, and any other is refused. See `tools/dfs_for_master.py`.
 
 **A collection** is a set of ROMs for a purpose, such as writing, music or games. One with its own MOS is an operating system to start, and needs a reset.
 
@@ -150,4 +152,4 @@ For a program on the Master. Our Host Control (`host_control_master/`) has these
 - **To read the directory,** use the protocol's own `NV_PEEK`. The second copy can't be read from the Master, only from the PC.
 - **To see if the commands are there,** send `GET_LIBRARY_INFO`. The stock Host Control answers that it failed.
 
-**Tried:** the commands passed 11 tests that run the plugin and One ROM's real firmware in its emulator (`make -C host_control_master test`). In a real One ROM, on 28 December 2026, the manager read the directory, identified what was running, and copied, checked and switched ROMs with them. `MEGALIB` passed `node tools/selftest_megalib.mjs` on emulated Masters, with a stand-in for the One ROM and a library made by the PC tool. That starts MOS 3.20 and OS 1.20, and comes back to MOS 3.53. `tools/selftest_library.py` uses made-up ROMs. A file made from real MegaROMs was read by One ROM's own tool, and everything before the library matched what is in a real One ROM, except for the directory. A library of 25 ROMs was programmed into a real One ROM with [`program_megarom.py`](megarom.md#programming-its-one-rom), with the Master on, in 33 seconds. It read back right in every byte.
+**Tried:** the commands passed 11 tests that run the plugin and One ROM's real firmware in its emulator (`make -C host_control_master test`). In a real One ROM, on 28 December 2026, the manager read the directory, identified what was running, and copied, checked and switched ROMs with them. `MEGALIB` passed `node tools/selftest_megalib.mjs` on emulated Masters, with a stand-in for the One ROM and a library made by the PC tool. That starts MOS 3.20 and OS 1.20, and comes back to MOS 3.53. OS 1.20 with the changed DFS passed `node tools/selftest_manager_rom.mjs discs discsinside discsoutside`, with a second processor fitted and not. That DFS hasn't been in a real Master, but `GO120` makes the same changes there. `tools/selftest_library.py` uses made-up ROMs. A file made from real MegaROMs was read by One ROM's own tool, and everything before the library matched what is in a real One ROM, except for the directory. A library of 25 ROMs was programmed into a real One ROM with [`program_megarom.py`](megarom.md#programming-its-one-rom), with the Master on, in 33 seconds. It read back right in every byte.

@@ -30,6 +30,7 @@ import sys
 import tempfile
 import zlib
 
+import dfs_for_master
 import onerom_remote
 import onerom_usb
 from onerom_remote import RemoteError
@@ -339,8 +340,15 @@ class Builder:
 		"""Put one ROM in the library. It can be just a file's name."""
 		if isinstance(row, str):
 			row = {"file": row}
-		fields(row, ("file", "name"), ("file",), "a ROM")
+		fields(row, ("file", "name", "change"), ("file",), "a ROM")
 		data = read_file(self.path(row["file"]), ROM_SIZE)
+		if "change" in row:
+			if row["change"] != "dfs-for-master":
+				raise LibraryError("the only change there is is dfs-for-master, not %s" % row["change"])
+			try:
+				data = dfs_for_master.change(data)
+			except ValueError as e:
+				raise LibraryError("%s %s" % (row["file"], e))
 		rom = Rom(row.get("name", os.path.splitext(os.path.basename(row["file"]))[0].upper()), data, flags)
 		if not is_rom(rom.data) and not mos_version(rom.data):
 			raise LibraryError("%s isn't a sideways ROM or a MOS" % row["file"])

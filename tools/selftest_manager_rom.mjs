@@ -68,6 +68,7 @@ file("full.rom", full);
 file("os120.rom", jsRom("os.rom"));
 file("basic2.rom", jsRom("BASIC.ROM"));
 file("back.rom", read("rom/os120_back.bin"));
+file("dfs226.rom", jsRom("b1770/dfs1770.rom"));
 file("view.rom", bankOf(stock, 14));
 file(
 	"list.json",
@@ -80,6 +81,7 @@ file(
 			{ name: "Bare", banks: { 10: "hidden", 13: "hidden", 14: "hidden" } },
 			{ name: "MOS 3.20", megarom: "mos320.rom" },
 			{ name: "OS 1.20", banks: { mos: "os120.rom", 12: "basic2.rom", 13: "back.rom" } },
+			{ name: "OS 1.20 DFS", banks: { mos: "os120.rom", 10: { file: "dfs226.rom", name: "DFS226M", change: "dfs-for-master" }, 12: "basic2.rom", 13: "back.rom" } },
 		],
 	}),
 );
@@ -90,6 +92,21 @@ const library = () => ({ directory: Buffer.from(flash.subarray(DIRECTORY, DIRECT
 function check(what, good, detail = "") {
 	failed += good ? 0 : 1;
 	say(`${good ? "ok  " : "FAIL"}  ${what}${good ? "" : `: ${detail}`}`);
+}
+
+// A real Master with a second processor "inside", "outside", or in "neither" place, as OS 1.20
+// sees it: see selftest_os120.mjs
+function fitted(cpu, where) {
+	const chosen = () => (cpu.acccon & 0x10 ? "inside" : "outside") === where;
+	const { read: readTube, write: writeTube } = cpu.tube;
+	let reads = 0;
+	const noise = () => [0x20, 0x31][reads++ % 14 < 12 ? (reads - 1) & 1 : 0];
+	const oldOs = () => cpu.ramRomOs[cpu.osOffset + 0x1b39] === 0x81 && cpu.ramRomOs[cpu.osOffset + 0x1b40] === 0x6a;
+	cpu.tube.read = (addr) => (chosen() ? readTube.call(cpu.tube, addr) : cpu.acccon & 0x10 && oldOs() ? noise() : 0xff);
+	cpu.tube.write = (addr, b) => chosen() && writeTube.call(cpu.tube, addr, b);
+	// Nor does a real one's drive select show a drive when OS 1.20 starts
+	const readDisc = cpu.fdc.read.bind(cpu.fdc);
+	cpu.fdc.read = (addr) => ((addr & ~3) === 0xfe24 ? readDisc(addr) & ~3 : readDisc(addr));
 }
 
 // A Master with this MegaROM, served by a One ROM unless device is false
@@ -104,6 +121,9 @@ async function start(name, { from = stock, faults, lib = library(), device = tru
 	} else if (model === "Master") {
 		cpu.ramRomOs.set(from.subarray(0, BANK), cpu.osOffset);
 		cpu.ramRomOs.set(from.subarray(BANK), cpu.romOffset + 9 * BANK);
+	}
+	if (typeof tube === "string") {
+		fitted(cpu, tube);
 	}
 	prepare(cpu);
 	const disc = Buffer.alloc(200 * 1024);
@@ -472,7 +492,7 @@ async function screens() {
 	await t.key("F1");
 	rows = t.rows();
 	t.save("collections");
-	t.check("f1 shows the collections", t.has("COLLECTIONS") && rows[4].includes("> Stored MegaROM") && /Writing +ROMs only/.test(rows[5]) && /MOS 3.20 +its own OS/.test(rows[8]) && t.has("5 of 32 used"));
+	t.check("f1 shows the collections", t.has("COLLECTIONS") && rows[4].includes("> Stored MegaROM") && /Writing +ROMs only/.test(rows[5]) && /MOS 3.20 +its own OS/.test(rows[8]) && t.has("6 of 32 used"));
 	await t.key("ArrowDown");
 	await t.key("F1");
 	await t.key("F1");
@@ -602,6 +622,43 @@ async function os120() {
 	t.check("and *MASTER comes back", (await t.until("Acorn")) && !t.wrong(stock).length, t.wrong(stock));
 }
 
+// With discs, and never a second processor, fitted or not
+async function os120discs(where) {
+	const t = await start(`os120 discs, second processor ${where}`, { tube: where });
+	const { m, cpu } = t;
+	await t.type("*CONFIGURE NOTUBE", 1);
+	m.reset(true);
+	await m.runFor(8_000_000);
+	t.install();
+	await t.open("F5");
+	await t.pick("OS 1.20 DFS", "Go on?");
+	t.check("nothing is missing", !t.has("no filing system") && !t.has("no language"));
+	await t.key("KeyY", 8);
+	const alone = () => m.readbyte(0x27a) === 0 && !/tube/i.test(t.rows().join());
+	t.check("OS 1.20 starts with a DFS, in the Master itself", (await t.until("BBC Computer 32K")) && t.has("Acorn 1770 DFS") && t.has("BASIC") && alone());
+	const cat = await t.type("*CAT", 4);
+	t.check("*CAT", cat.includes("MANAGER") && cat.includes("MEGAMAN"), cat);
+	const data = Buffer.from(Uint8Array.from({ length: 0x4000 }, (_, i) => (i * 7 + (i >> 8)) & 255));
+	cpu.ramRomOs.set(data, 0x3000);
+	await t.type("*SAVE DATA 3000 7000", 12);
+	cpu.ramRomOs.fill(0, 0x3000, 0x7000);
+	await t.type("*LOAD DATA", 8);
+	t.check("16 KB written and read back", Buffer.from(cpu.ramRomOs.subarray(0x3000, 0x7000)).equals(data));
+	const random = await t.type('X=OPENOUT("RND"):FORI%=0TO999:BPUT#X,I%:NEXT:PTR#X=300:PRINTBGET#X:CLOSE#X', 12);
+	t.check("BPUT, PTR and BGET", / 44\b/.test(random), random);
+	for (const [what, hard] of [["Break", false], ["a power-on reset", true]]) {
+		m.reset(hard);
+		await m.runFor(8_000_000);
+		const after = await t.type("*CAT", 4);
+		t.check(`still with no second processor, and with discs, after ${what}`, alone() && after.includes("RND"), after);
+	}
+	await t.type("*MASTER", 8);
+	t.check("*MASTER comes back", (await t.until("Acorn 1770 DFS")) && !t.wrong(stock).length, t.wrong(stock));
+	cpu.ramRomOs.fill(0, 0x3000, 0x7000);
+	await t.type("*LOAD DATA 3000", 8);
+	t.check("and its own DFS reads the file", Buffer.from(cpu.ramRomOs.subarray(0x3000, 0x7000)).equals(data));
+}
+
 async function damage() {
 	const lib = library();
 	lib.places[100] ^= 1;
@@ -655,6 +712,9 @@ const tests = {
 	collections,
 	systems,
 	os120,
+	discs: () => os120discs("neither"),
+	discsinside: () => os120discs("inside"),
+	discsoutside: () => os120discs("outside"),
 	damage,
 	missing,
 };

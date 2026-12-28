@@ -17,6 +17,11 @@
 			"name": "OS 1.20",
 			"banks": {
 				"mos": "../roms/OS120.rom",
+				"10": {
+					"file": "../roms/DFS226.rom",
+					"name": "DFS226M",
+					"change": "dfs-for-master"
+				},
 				"12": "../roms/BASIC2.rom",
 				"13": "../rom/os120_back.bin"
 			}

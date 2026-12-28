@@ -436,6 +436,7 @@ Take these, with their tests:
 | 28 December 2026 | `onerom_library.py` makes a library of ROMs for the MegaROM's One ROM. Programmed into a real one the same day, and read back right |
 | 28 December 2026 | Host Control has commands that read the library. Tested with One ROM's real firmware in its emulator, and then used in a real One ROM |
 | 28 December 2026 | `MEGALIB` puts ROMs, collections and operating systems from the library in the MegaROM. Emulated Masters only |
+| 28 December 2026 | OS 1.20 from the library can have discs, with a DFS 2.26 that takes no second processor on. Emulated Masters only |
 | 28 December 2026 | `manager/manager.6502` does what `MEGAMAN` and `MEGALIB` do, in one ROM of 9.7 KB. On a real Master with MegaROM 3.53 it loads and saves ROMs, switches collections of ROMs, and starts MOS 3.20, MOS 3.50 and OS 1.20 |
 | 28 December 2026 | `onerom_files.py` works with a second processor on: `ls`, `put`, `get` and `deploy` on a real Master with DFS. ADFS in an emulator only |
 | 28 December 2026 | `manager/megaman.bas` shows what is in a Master's MegaROM, saves ROMs and changes them, from the Master itself. Tried on a real Master with MegaROM 3.53; MOS 3.20 in an emulator only |

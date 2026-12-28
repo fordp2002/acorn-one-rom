@@ -134,6 +134,8 @@ def refusals(f):
 	f.refused("1 to 21 ordinary", roms=[{"file": "view.rom", "name": "caf\u00e9"}])
 	f.refused("two different ROMs are called a", roms=[{"file": "view.rom", "name": "A"}, {"file": "dfs.rom", "name": "a"}])
 	f.refused("may have", roms=[{"file": "view.rom", "bank": 3}])
+	f.refused("isn't Acorn's DFS 2.26", roms=[{"file": "dfs.rom", "change": "dfs-for-master"}])
+	f.refused("the only change", roms=[{"file": "dfs.rom", "change": "other"}])
 	f.refused("isn't a MegaROM", megarom="view.rom")
 	f.refused("two collections are called x", collections=[{"name": "X", "banks": {}}, {"name": "x", "banks": {}}])
 	f.refused("1 to 16 ordinary", collections=[{"name": "x" * 17, "banks": {}}])
