@@ -385,7 +385,7 @@ tools/onerom_files.py put notes.txt NOTES --text
 - With no disc in the drive the DFS waits for one, and `state` says busy. Press Escape with `tools/onerom_remote.py escape`.
 - After a Break with `*ROM` in use the Master is on tape: type `*DISC`.
 - `deploy MAIN` brings the disc up to date with the file `MAIN` that `beebasm -inf` made. Give as many files as you like, or a folder. Only the parts that have changed are sent and written. `--dry-run` shows what they are. Add `--run '*RUN MAIN'` to start it. See [the debugger's page](../vscode/README.md) for doing it all with F5.
-- Your BASIC program is left alone. Free memory just below `HIMEM` is used, so don't have machine code there.
+- Your BASIC program is left alone. Free memory just below `HIMEM` is used, so don't have machine code there. With a second processor on, it is the Master's own memory just below the screen.
 
 **One command at a time.** The One ROM can't watch the Master for you and type on it at once. So to catch something that you start from the PC, have the program wait first, as `BUG` does, and start the trigger while it waits:
 

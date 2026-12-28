@@ -284,8 +284,8 @@ def updates(bbc):
 		files.deploy([built], replace, said.append, dry_run)
 		poked = sum(last - first for first, last in bbc.written) - poked
 		assert words in said[0] and said[-1].split()[-4 if dry_run else 1] == str(sent), said
-		# What went over USB is that and a little to work the helper.
-		assert poked < sent + 700, (poked, sent)
+		# What went over USB is that and a little to work the helper, for which a second processor needs more.
+		assert poked < sent + (900 if files.second else 700), (poked, sent)
 		if not dry_run:
 			got, details = files.get("MAIN")
 			assert got == built.data and files.same_addresses(built, details), details.row()
@@ -393,6 +393,24 @@ def memory(bbc):
 	refused(lambda: tool.Files(bbc), "free memory")
 
 
+def memory_second(bbc):
+	"""The Master's own memory with a second processor: only what is free is written to"""
+	vector = bbc.peek(0x200, 2)
+	for mode, screen in ((7, 0x7C00), (128, 0x8000), (0, 0x3000)):
+		bbc.run("MODE %d" % mode, 5)
+		bbc.written = []
+		tool.Files(bbc).put("M%d" % mode, data_of(3000), replace=True)
+		assert all(0xE00 <= first and last <= screen or (first, last) == (0x200, 0x202) for first, last in bbc.written), (mode, bbc.written)
+		assert bbc.peek(0x200, 2) == vector
+	files = tool.Files(bbc)
+	refused(lambda: files.start(files.base, lambda line: refuse()), "no")
+	assert bbc.peek(0x200, 2) == vector
+
+
+def refuse():
+	raise tool.FileError("no")
+
+
 def rom(bbc):
 	"""The ROM Filing System, which can only be read"""
 	bbc.run("*ROM", 5)
@@ -408,6 +426,7 @@ def rom(bbc):
 
 
 CASES = [(name, kind, mos) for name, kind in (("dfs", "dfs"), ("adfs", "adfs")) for mos in ("", "mos350")] + [("many", "adfs", ""), ("many_dfs", "dfs", ""), ("deploy", "dfs", ""), ("unknown", "dfs", ""), ("deploy_built", "adfs", ""), ("changes", "adfs", ""), ("changes", "adfs", "mos350"), ("changes_dfs", "dfs", ""), ("changes_dfs", "dfs", "mos350"), ("memory", "dfs", ""), ("rom", "rom", "")]
+CASES += [(name, kind, (mos + " tube").strip()) for name, kind, mos in CASES if name != "memory"] + [("memory_second", "dfs", "tube")]
 
 
 def main() -> int:
@@ -416,11 +435,11 @@ def main() -> int:
 
 	def run(case):
 		started = time.monotonic()
-		bbc = Emulated(case[1], *([case[2]] if case[2] else []))
+		bbc = Emulated(case[1], *case[2].split())
 		try:
 			globals()[case[0]](bbc)
 			bbc.close()
-			results[case] = "ok    %s%s  %.0f s" % (globals()[case[0]].__doc__, ", MOS 3.50" if case[2] else "", time.monotonic() - started)
+			results[case] = "ok    %s%s  %.0f s" % (globals()[case[0]].__doc__, (", MOS 3.50" if "mos350" in case[2] else "") + (", second processor" if "tube" in case[2] else ""), time.monotonic() - started)
 		except Exception:
 			bbc.p.kill()
 			results[case] = "FAIL  %s\n%s" % (case, traceback.format_exc())

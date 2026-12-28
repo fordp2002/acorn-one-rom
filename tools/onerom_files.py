@@ -25,6 +25,9 @@ those of the PC to those of the Master or back.
 The Master must be at BASIC's prompt with remote control on: see onerom_remote.py.
 The BASIC program and its variables are left alone. The top of the free memory, just
 below HIMEM, is used: as much as the file needs, or all there is for a big one.
+
+With a second processor in use, BASIC and its memory are left alone altogether. The
+Master's own memory is used instead, between that of its filing systems and its screen.
 """
 
 import argparse
@@ -59,6 +62,11 @@ TAPE = (1, 2)
 LISTS = (4, 5, 8)				# known to list files for a program
 NO_CATALOGUE = (0, 1, 2, 3)
 SHORT_ADDRESS = 0x3FFFF		# DFS and others keep 18 bits
+# Where every MOS from 1.20 keeps things in the Master's own memory
+USER_VECTOR = 0x200				# *CODE calls it
+VDU_STATUS, SHADOW = 0xD0, 0x10
+FREE_FROM, SCREEN_FROM = 0x244, 0x34E		# pages
+SECOND_PROCESSOR = 0x27A		# &FF if one is in use
 
 
 class FileError(Exception):
@@ -83,7 +91,17 @@ class Connection:
 	def __init__(self):
 		self.link = remote.need_trace()
 		remote.need_input(self.link)
-		remote.press_return(self.link, 0.3, 3, None)
+		self.press_return(3)
+
+	def press_return(self, timeout: float) -> bytes:
+		"""Returns what is printed. If the One ROM lost track of some of it, that doesn't matter
+		as long as the prompt is back: whether it worked is read from the Master's memory."""
+		try:
+			return remote.press_return(self.link, 0.3, timeout, None)
+		except remote.LostTrack as e:
+			if e.finished and remote.wait_state(self.link, (remote.INPUT,), 5) == remote.INPUT:
+				return e.reply
+			raise
 
 	def peek(self, address: int, length: int) -> bytes:
 		return remote.read_memory(self.link, address, length)
@@ -95,7 +113,7 @@ class Connection:
 		"""Type a line at BASIC's prompt, and return what is printed."""
 		try:
 			remote.send(line.encode("ascii"), 10, self.link)
-			return remote.press_return(self.link, 0.3, timeout, None)
+			return self.press_return(timeout)
 		except BaseException:
 			remote.prompt(self.link)
 			raise
@@ -161,13 +179,24 @@ def assembled(address: int) -> bytearray:
 class Files:
 	def __init__(self, connection):
 		self.bbc = connection
-		pointers = struct.unpack("<4H", self.bbc.peek(0, 8))
-		variables_end, himem = pointers[1], pointers[3]
-		self.lowest = -(-variables_end // PAGE)
-		self.base = himem // PAGE - STACK_PAGES - HELPER_PAGES
+		self.second = self.bbc.peek(SECOND_PROCESSOR, 1) == b"\xFF"
+		if self.second:
+			# BASIC and its memory are in there, but filing systems run in the Master itself.
+			self.lowest = self.bbc.peek(FREE_FROM, 1)[0]
+			top = 0x80 if self.bbc.peek(VDU_STATUS, 1)[0] & SHADOW else self.bbc.peek(SCREEN_FROM, 1)[0]
+			good = 0x08 <= self.lowest < top <= 0x80
+			advice = "in the Master itself. A smaller mode makes room"
+		else:
+			pointers = struct.unpack("<4H", self.bbc.peek(0, 8))
+			variables_end, himem = pointers[1], pointers[3]
+			self.lowest = pages_for(variables_end)
+			top = himem // PAGE - STACK_PAGES
+			good = 0x800 <= variables_end < himem <= 0x8000
+			advice = "below HIMEM. A smaller mode, or NEW, makes room"
+		self.base = top - HELPER_PAGES
 		self.room = self.base - self.lowest
-		if not 0x800 <= variables_end < himem <= 0x8000 or self.room < 1:
-			raise FileError("there isn't enough free memory below HIMEM. A smaller mode, or NEW, makes room")
+		if not good or self.room < 1:
+			raise FileError("there isn't enough free memory %s" % advice)
 		self.base *= PAGE
 		self.name = None			# the one that is in the helper
 		self.bbc.poke(self.base, bytes(assembled(self.base)))
@@ -178,12 +207,30 @@ class Files:
 	def system_name(self) -> str:
 		return FILING_SYSTEMS.get(self.system, "filing system %d" % self.system)
 
+	def start(self, address: int, how):
+		"""Have the Master run the helper from here. How is given the line to type."""
+		if not self.second:
+			return how("CALL&%04X" % address)
+		# CALL would be to the second processor's memory. *CODE is done by the Master.
+		before = self.bbc.peek(USER_VECTOR, 2)
+		self.bbc.poke(USER_VECTOR, struct.pack("<H", address))
+		try:
+			result = how("*CODE")
+		except BaseException:
+			try:
+				self.bbc.poke(USER_VECTOR, before)
+			except (remote.RemoteError, TraceError, NoReply):
+				pass			# the first error says more
+			raise
+		self.bbc.poke(USER_VECTOR, before)
+		return result
+
 	def call(self, operation: int, value: int = 0, left: int = 0, pages: int = 0, buffer: int = 0, timeout: float = 120):
 		"""Do one thing. Returns what came back in A, and the bytes left to do."""
 		self.bbc.poke(self.base + OPERATION, bytes((operation, 0, value)))
 		if left or pages or buffer:
 			self.bbc.poke(self.base + LEFT, struct.pack("<HBB", left, buffer >> 8, pages))
-		reply = self.bbc.run("CALL&%04X" % self.base, timeout)
+		reply = self.start(self.base, lambda line: self.bbc.run(line, timeout))
 		status, value, _, left = struct.unpack("<BBBH", self.bbc.peek(self.base + STATUS, 5))
 		if status != 1:
 			said = "".join(chr(c) if 32 <= c < 127 else " " if c in (10, 13) else "" for c in reply).strip().rstrip(">").strip()
@@ -217,7 +264,8 @@ class Files:
 			pages = min(DUMP_PAGES, missing[-1] - missing[0] + 1)
 			self.bbc.poke(self.base + BUFFER, bytes((missing[0], pages)))
 			# With time for interrupts between the pages.
-			bus = self.bbc.dump("CALL&%04X" % (self.base + DUMP), self.base + DUMP, 2000 + pages * PAGE * CYCLES_A_BYTE * 5 // 4)
+			cycles = 2000 + pages * PAGE * CYCLES_A_BYTE * 5 // 4
+			bus = self.start(self.base + DUMP, lambda line: self.bbc.dump(line, self.base + DUMP, cycles))
 			for page in missing[:pages]:
 				data = find_page(bus, page)
 				if data is not None:
@@ -235,7 +283,8 @@ class Files:
 		found = []
 		address, room = self.buffer_for(16 * PAGE)
 		self.name = None			# the names go there
-		self.bbc.poke(self.base + LIST_BLOCK, bytes(13))
+		# The names go to the Master's own memory, and it starts with the first.
+		self.bbc.poke(self.base + LIST_BLOCK, bytes(3) + b"\xFF\xFF" + bytes(8))
 		while True:
 			finished, count = self.call(LIST, pages=room, buffer=address)
 			data = self.fetch(address, count * RECORD) if count else b""

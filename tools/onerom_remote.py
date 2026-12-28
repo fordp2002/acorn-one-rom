@@ -122,6 +122,15 @@ class RemoteError(Exception):
 trace_serial = None
 
 
+class LostTrack(RemoteError):
+	"""The decoder missed something, so the reply may be wrong. Finished is whether the
+	prompt was seen to come back."""
+
+	def __init__(self, message: str, reply: bytes, finished: bool):
+		super().__init__(message)
+		self.reply, self.finished = reply, finished
+
+
 def serial_number() -> str:
 	"""The serial number of the One ROM with the trace plugin. There may be another
 	on USB, such as one serving the MegaROM, which must be left alone. It is kept
@@ -660,7 +669,7 @@ def press_return(link, quiet: float, timeout: float, on_bytes) -> bytes:
 		raise
 	faults = [name for name in ("gaps", "mismatches", "vdu_unknown") if record.get(name) != "0"]
 	if faults:
-		raise RemoteError("the One ROM lost track of the BBC (%s), so the reply may be wrong" % ", ".join(faults))
+		raise LostTrack("the One ROM lost track of the BBC (%s), so the reply may be wrong" % ", ".join(faults), bytes(reply), finished)
 	if not finished:
 		raise RemoteError("BASIC's prompt did not come back after %g seconds. The BBC is %s" % (timeout, STATES[state(link)]))
 	return bytes(reply)

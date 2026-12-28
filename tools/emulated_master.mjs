@@ -3,9 +3,10 @@
 //
 // An emulated Master for selftest_files.py, which sends it commands as lines of JSON:
 //
-//   node tools/emulated_master.mjs dfs|adfs|rom [mos350]
+//   node tools/emulated_master.mjs dfs|adfs|rom [mos350] [tube]
 //
-// It has a blank disc, or the RFS demo ROM in bank 7. JSBEEB is a checkout of jsbeeb
+// It has a blank disc, or the RFS demo ROM in bank 7. With tube, a second processor
+// is in use. JSBEEB is a checkout of jsbeeb
 // with its packages installed. MOS350 is a MOS 3.50 image in b-em's layout.
 
 import fs from "node:fs";
@@ -58,8 +59,10 @@ function blankDfs() {
 	return disc;
 }
 
-const [kind, mos] = process.argv.slice(2);
-const m = new TestMachine("Master");
+const [kind, ...options] = process.argv.slice(2);
+const mos = options.includes("mos350");
+const tube = options.includes("tube");
+const m = new TestMachine("Master", { tube });
 await m.initialise();
 const cpu = m.processor;
 if (mos) {
@@ -79,6 +82,12 @@ m.reset(true);
 let text = [];
 m.onVduChar((c) => text.push(c));
 await m.runFor(8_000_000);
+if (tube) {
+	await m.type("*CONFIGURE TUBE");
+	await m.runFor(1_000_000);
+	m.reset(true);
+	await m.runFor(8_000_000);
+}
 
 // What the helper's fast loop puts on the bus
 let bus = null;

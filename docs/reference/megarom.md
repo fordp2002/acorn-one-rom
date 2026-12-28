@@ -123,7 +123,7 @@ A Model B's operating system and BASIC 2 can run on the Master until the power g
 | A 6502 second processor, inside or outside, with `DFS226` | |
 | DFS discs, if `DFS226` is on the disc. `PAGE` is then &1900 | Discs without `DFS226`, and ADFS: the Master's own need its MOS, so they are left out |
 
-Remote control needs a ROM made with this version of `rfs_rom.py --remote`, and `run` needs trace plugin 0.10.4. With an older one, `run` says that it lost track of the BBC. With 0.10.4 it still says so when a command writes to a disc under OS 1.20, and so does `onerom_files.py put`. The files written were right, so check them with `get`.
+Remote control needs a ROM made with this version of `rfs_rom.py --remote`, and `run` needs trace plugin 0.10.4. With an older one, `run` says that it lost track of the BBC. With 0.10.4 it still says so when a command writes to a disc under OS 1.20. The files written were right. `onerom_files.py` isn't affected: it checks what it writes.
 
 **How it works.** `rom/os_switch.6502` copies the stored MegaROM to the One ROM's spare RAM slot, hides ROMs 9, 10, 11, 14 and 15 there, and writes OS 1.20, BASIC 2 as ROM 12, and as ROM 13 a small one with `*MASTER`. With `DFS226`, that is ROM 10. It checks each, switches, and resets as at power-on. `*MASTER` copies the stored MegaROM to the spare slot again and switches to that. Nothing is written to flash.
 

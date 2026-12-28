@@ -60,7 +60,7 @@ tools/onerom_files.py put CODE --load 1900 --exec 1900
 - Names: DFS has 7 characters and a one-letter directory (`W.NAME`). ADFS has 10, and paths (`$.DIR.NAME`).
 - `"the Master says: ..."` is the filing system's own message, such as `Locked` or `Disc full`.
 - It uses only the MOS's file calls, so filing systems that aren't Acorn's should work. Don't add disc sectors or hardware to it.
-- It uses free memory just below `HIMEM`. If the user has machine code there, ask.
+- It uses free memory just below `HIMEM`, or with a second processor on, the Master's own just below the screen. If the user has machine code there, ask.
 - `get` works on the ROM Filing System too, but not `ls` (`run '*CAT'`) or `put`.
 
 **To build and run a program:** use BeebASM's `-inf` (check `beebasm --help` has it), then send the files that `SAVE` made, by name. It works for any filing system, and sends and writes only the 256-byte blocks that have changed. `--dry-run` says what those are:
@@ -110,7 +110,7 @@ tools/onerom_remote.py type N                      # use a second processor? Onl
 tools/onerom_remote.py type '*MASTER'              # back to the Master's OS. Leave it like that
 ```
 
-**With a second processor on** (`read 27A` shows FF): `GO120` works. `onerom_files.py` `get`, `put` and `deploy` don't yet, and `run` can lose its place, so use `type` and then `screen`. `read`, `write` and `load` are for the Master's own memory, not the second processor's. To send a file: `load FILE 3000`, then `run '*SAVE NAME FFFF3000+LENGTH EXEC LOAD'`. `break` and `power-on` reset it too, but only with a remote control ROM made since 28 December 2026: an older one hangs the Master's own MOS.
+**With a second processor on** (`read 27A` shows FF): `GO120` and `onerom_files.py` work. `run` can lose its place: then use `type` and `screen`. `read`, `write` and `load` are for the Master's own memory, not the second processor's. If a filing system's command such as `*ACCESS`, `*DIR` or `*DELETE` hangs it, a sideways ROM may be writing over the Tube code: see `docs/acorn-one-rom-guide.md`, section 7. `break` and `power-on` reset it too, but only with a remote control ROM made since 28 December 2026: an older one hangs the Master's own MOS.
 
 **True of OS 1.20, so expect it on a Model B too:**
 
@@ -123,7 +123,7 @@ tools/onerom_remote.py type '*MASTER'              # back to the Master's OS. Le
 
 **Only on a Master, whatever the OS:** the disc controller at &FE28 and drive select at &FE24 (Model B: &FE84 and &FE80, with other bits), ACCCON at &FE34 (on a Model B a write there changes the ROM), and &FF read from an empty &FEE0 (not measured on a Model B). So a Model B needs DFS 2.26 as Acorn made it, not as `GO120` changes it.
 
-**Known faults:** under OS 1.20 `run` and `put` can say "lost track of the BBC" when a command writes to a disc. Check the file with `get` before writing it again. No tool here has been tried on a real Model B, and the trace plugin can't follow its 6502 live.
+**Known faults:** under OS 1.20 `run` can say "lost track of the BBC" when a command writes to a disc. Look at the file with `get` before writing it again. No tool here has been tried on a real Model B, and the trace plugin can't follow its 6502 live.
 
 **If OS 1.20 hangs,** see "If it hangs" in `docs/reference/megarom.md`. `rescue` alone starts OS 1.20 again. Ask first.
 

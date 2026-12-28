@@ -53,6 +53,7 @@ tools/onerom_files.py put notes.txt NOTES --text
 - `-` in place of the PC's file name shows the file with `get`, and takes what is typed or piped in with `put`.
 - **Names are the filing system's:** DFS has 7 characters and a one-letter directory (`W.NAME`), ADFS has 10 and paths (`$.DIR.NAME`). If you don't give a name, `put` uses the PC's file name, which may be too long.
 - Your BASIC program and its variables are left alone. Free memory just below `HIMEM` is used, so don't have machine code there.
+- **With a second processor on** everything works the same. The memory used is then the Master's own, just below its screen, so don't have machine code there. BASIC's memory isn't touched. If `*ACCESS`, `*DIR` or `*DELETE` stops the Master for ever, a sideways ROM may be the cause: see section 7 of the [guide](../acorn-one-rom-guide.md#7-remote-control).
 
 ## Load and execution addresses
 
@@ -119,6 +120,10 @@ Capitals make no difference to the Master: `GAME` replaces `Game`.
 
 **The helper.** The PC puts a 610-byte program (`rom/files.6502`) in free memory and has BASIC `CALL` it. It uses only `OSFILE`, `OSFIND`, `OSBGET`, `OSBPUT`, `OSGBPB` and `OSARGS`, so the filing system does the rest.
 
+**With a second processor** (&27A is &FF), `CALL` would run code in the second processor. So the PC puts the helper in the Master's own memory, between the page in &244 and the screen (the page in &34E, or &80 with a shadow screen), points USERV (&200) at it, and types `*CODE`, which the Master does itself. USERV is put back after each call, also after an error. That adds about half a second to each. On a real Master 20,000 bytes took 29 seconds with the check, and 55 in pieces in mode 0.
+
+Whether a call worked is read from the Master's memory. So it doesn't matter if the One ROM lost track of what was printed, as it does when DFS 2.26 writes under OS 1.20.
+
 **`put`** sends the file over USB to free memory just below the helper, wherever the program will run in the end, and the Master saves it from there. A file that is too big for that goes in pieces as big as there is room for, each written with one `OSGBPB`. On a real Master with a Gotek, 40,000 bytes took 55 seconds with the check, of which about 31 were writing, in DFS and in ADFS. DFS's own save is as slow there, probably because of the Gotek: see the [open questions](../acorn-one-rom-guide.md#12-open-questions). A filing system that can't do that gets a byte at a time, which is much slower. Don't stop it part of the way: the file is left open, and then the Master says `Can't - File open` until you type `*CLOSE`.
 
 **`get`** has the Master load the file into the same place. A file that is too big is read in pieces, like `put`. The helper then reads through it in a tight loop while the PC records the bus: 256 bytes in 1.2 ms.
@@ -132,7 +137,7 @@ Capitals make no difference to the Master: `GAME` replaces `Game`.
 | Has another length, or more changes | The changed blocks | All of it |
 | Has another length, or more changes, and is too big for free memory | All of it | All of it |
 
-`tools/selftest_files.py` tests all this on emulated Masters.
+`tools/selftest_files.py` tests all this on emulated Masters, with a second processor and without.
 
 ## Messages
 
@@ -143,6 +148,7 @@ Capitals make no difference to the Master: `GAME` replaces `Game`.
 | `... is there already` | Add `--replace` if you do want to write over it |
 | `the Master is using tape` | Choose a filing system with `*DISC` or `*ADFS`. This happens after a Break with `*ROM` in use |
 | `there isn't enough free memory below HIMEM` | Use a smaller mode, or save your program and type `NEW` |
+| `there isn't enough free memory in the Master itself` | Use a smaller mode. You have a second processor on |
 | `... has no .inf file`, or `files` | Assemble with `-inf`, and without `-do` |
 | `....inf doesn't describe ...` | The file and its `.inf` are from different builds. Assemble again |
 | `... would both be ... on the Master` | Two files have the same name in their `.inf`. Give the ones you want by name |
