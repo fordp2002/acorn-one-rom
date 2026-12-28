@@ -6,6 +6,8 @@ Debug a program on a real BBC Master from VS Code, forwards **and backwards**, t
 
 **Nothing stops the Master.** When the program reaches a breakpoint, the One ROM keeps the last 0.2 seconds of what the processor did and 20 ms of what follows. VS Code shows that recording as if the program had stopped there. The Master carries on.
 
+**New to this?** [The VS Code guide](https://github.com/fordp2002/acorn-one-rom/blob/main/docs/vscode-guide.md) starts from one source file in an empty folder. This page has all the details.
+
 ## Set up
 
 You need the trace plugin on a One ROM (see the [user guide](https://github.com/fordp2002/acorn-one-rom/blob/main/docs/user-guide.md)), Python 3, and `decode6502` from [6502Decoder](https://github.com/hoglet67/6502Decoder).
@@ -19,7 +21,8 @@ For breakpoints in the margin, the file must be known as BeebASM or Baron source
 
 ## Use
 
-**1. Assemble with a listing,** which says where each line is in memory. It needs a BeebASM with the `-list` option (1.12rc1 has it):
+**1. Assemble with a listing,** which says where each line is in memory. It needs a BeebASM with the `-list` option, which released versions up to 1.11 don't have: build [this branch](https://github.com/fordp2002/beebasm/tree/Add-List-File-Option).
+
 
 ```
 beebasm -i clear.6502 -list clear.lst
@@ -200,4 +203,4 @@ It stops **before** that instruction, so registers and memory are as it found th
 
 ## Tests
 
-`vscode/test/run_tests.py` plays VS Code's part, with the plugin's own code in a made-up One ROM. Run `make -C plugin test` once first. `vscode/test/in_vscode.py` does the main steps in a real VS Code with its own settings.
+`vscode/test/run_tests.py` plays VS Code's part, with the plugin's own code in a made-up One ROM. Run `make -C plugin test` once first. `vscode/test/in_vscode.py` does the main steps in a real VS Code with its own settings. `vscode/test/guide.py` does what the VS Code guide says, with the program and settings that are in it, so run it after changing that.

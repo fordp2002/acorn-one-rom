@@ -30,6 +30,7 @@ They need a shell on the PC that the One ROM is plugged into. Without one you ca
 ## Where things are
 
 - `docs/user-guide.md`: setting up, wiring, every command, and what error messages mean.
+- `docs/vscode-guide.md`: assembling, testing, loading and debugging a program from VS Code.
 - `docs/acorn-one-rom-guide.md`: hardware facts, how each part works, and what went wrong. Read the part you are changing.
 - `README.md`: what each file is, and what else must be installed.
 - `plugin/README.md`, `vscode/README.md`: the trace plugin and the debugger.

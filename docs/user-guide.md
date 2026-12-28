@@ -465,6 +465,6 @@ Options for `trigger`:
 | `--seconds N` | Give up after this long |
 | `--show N` | List this many instructions before it |
 
-**In VS Code:** if you write in assembler, [the debugger](../vscode/README.md) does much of section 7 from your own source, with breakpoints and stepping both ways. That can be a program in RAM or a sideways ROM.
+**In VS Code:** if you write in assembler, [the VS Code guide](vscode-guide.md) takes you from an empty folder to finding a bug on the Master. [The debugger](../vscode/README.md) does much of section 7 from your own source, with breakpoints and stepping both ways. That can be a program in RAM or a sideways ROM.
 
 **More detail:** the [plugin's page](../plugin/README.md) covers every option, how it works and its limits. The [project guide](acorn-one-rom-guide.md) is for building on this, and for the Master's system ROM, the MegaROM.
