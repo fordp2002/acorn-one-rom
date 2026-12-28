@@ -1,0 +1,725 @@
+diff --git a/plugins/user/host-control/src/host_control_main.c b/plugins/user/host-control/src/host_control_main.c
+index 77ab5f0f..36263828 100644
+--- a/plugins/user/host-control/src/host_control_main.c
++++ b/plugins/user/host-control/src/host_control_main.c
+@@ -135,6 +135,7 @@ const uint8_t protocol_version[4] = {
+ #define GRP_AUX         0x05u
+ #define GRP_LED         0x06u
+ #define GRP_DEVICE_INFO 0x80u
++#define GRP_LIBRARY     0x81u
+ #define GRP_RESET       0xAAu
+ 
+ // Control commands
+@@ -321,6 +322,39 @@ _Static_assert((uint32_t)LED_MAX_HOLD * 100u <= ORA_LED_MAX_HOLD_MS,
+ #define CMD_GET_METADATA_ARRAY          0x04u
+ #define CMD_GET_COMMISSIONING_INSTANCE  0x05u
+ 
++// Library commands: ROMs kept in the flash after the stored image.  Specified in
++// docs/reference/library.md of the acorn-one-rom repository.
++#define CMD_GET_LIBRARY_INFO            0x00u
++#define CMD_GET_PLACE_CRC               0x01u
++#define CMD_GET_BANK_CRC                0x02u
++#define CMD_COPY_TO_BANK                0x03u
++
++// The version of these commands, for GET_LIBRARY_INFO.
++#define LIBRARY_COMMANDS_VERSION        1u
++
++// Where the ROMs are.  It must match tools/onerom_library.py.
++#define LIBRARY_FLASH_OFFSET            0x74000u
++#define LIBRARY_PLACES                  99u
++#define LIBRARY_ROM_SIZE                0x4000u
++_Static_assert(LIBRARY_FLASH_OFFSET + LIBRARY_PLACES * LIBRARY_ROM_SIZE == 0x200000u,
++               "The library must end where a 2MB flash does");
++
++// The place number meaning no ROM, for COPY_TO_BANK.
++#define LIBRARY_PLACE_NONE              0xFEu
++
++// The directory's heading, at the start of NV storage.
++#define LIBRARY_HEADING_VERSION         8u
++#define LIBRARY_HEADING_MARK            31u
++#define LIBRARY_FORMAT_VERSION          1u
++#define LIBRARY_MARK_FINISHED           0x5Au
++
++#if defined(ORA_HOST_TEST)
++const uint8_t *rbcp_host_test_library(void);
++#define LIBRARY_START rbcp_host_test_library()
++#else
++#define LIBRARY_START ((const uint8_t *)(0x10000000u + LIBRARY_FLASH_OFFSET))
++#endif
++
+ // NV Storage size supported by this RBCP implementation
+ #define NV_STORAGE_SIZE 4096u
+ _Static_assert(NV_STORAGE_SIZE <= 32768u, "Max NV_STORAGE_SIZE is 32KB per the RBCP specification");
+@@ -3099,6 +3133,156 @@ static bool __attribute__((noinline)) exec_get_metadata_array(void) {
+     return true;
+ }
+ 
++// ---------------------------------------------------------------------------
++// Command handlers - Library group (0x81)
++// ---------------------------------------------------------------------------
++
++static const uint8_t *library_place(uint8_t place) {
++    return LIBRARY_START + ((uint32_t)place * LIBRARY_ROM_SIZE);
++}
++
++// Add one byte to a CRC-32, the one that zip files use.
++static uint32_t crc32_add(uint32_t crc, uint8_t byte) {
++    crc ^= byte;
++    for (uint8_t bit = 0u; bit < 8u; bit++) {
++        crc = (crc >> 1u) ^ (0xEDB88320u & (0u - (crc & 1u)));
++    }
++    return crc;
++}
++
++// Whether a RAM slot is one the host may name, with a chip that has this bank.
++static bool library_bank_valid(uint8_t bank, uint8_t slot) {
++    uint32_t rom_type = 0xFFu;
++    if ((slot == 0xAAu) || !host_slot_valid(slot) ||
++        (s_get_ram_slot_info(slot, NULL, NULL, &rom_type) != ORA_RESULT_OK)) {
++        s_log("LIBRARY failed: RAM slot %u", (unsigned)slot);
++        return false;
++    }
++    if (bank >= s_get_chip_size(rom_type) / LIBRARY_ROM_SIZE) {
++        s_log("LIBRARY failed: bank %u", (unsigned)bank);
++        return false;
++    }
++    return true;
++}
++
++static bool library_crc_write(uint32_t crc) {
++    uint8_t resp[4];
++    for (uint8_t i = 0u; i < sizeof(resp); i++) {
++        resp[i] = (uint8_t)(crc >> (8u * i));
++    }
++    data_write(s_state.active_slot, 0u, resp, sizeof(resp));
++    return true;
++}
++
++static bool library_room_for_response(void) {
++    if (s_state.cfg.data_size < 4u) {
++        s_log("LIBRARY failed: data section too small");
++        return false;
++    }
++    return true;
++}
++
++static bool __attribute__((noinline)) exec_get_library_info(void) {
++    static const uint8_t name[8] = { 'O', 'N', 'E', 'R', 'O', 'M', 'L', 'B' };
++    if (!library_room_for_response()) {
++        return false;
++    }
++    bool there = (__nv_storage_start[LIBRARY_HEADING_VERSION] == LIBRARY_FORMAT_VERSION) &&
++                 (__nv_storage_start[LIBRARY_HEADING_MARK] == LIBRARY_MARK_FINISHED);
++    for (uint8_t i = 0u; i < sizeof(name); i++) {
++        there = there && (__nv_storage_start[i] == name[i]);
++    }
++    uint8_t resp[4] = { LIBRARY_COMMANDS_VERSION, LIBRARY_PLACES, there ? 1u : 0u, 0u };
++    data_write(s_state.active_slot, 0u, resp, sizeof(resp));
++    return true;
++}
++
++static bool __attribute__((noinline)) exec_get_place_crc(void) {
++    uint8_t place = ring_read_byte();
++
++    if (!library_room_for_response()) {
++        return false;
++    }
++    // 0xAA is above the last place, so this rejects it too.
++    if (place >= LIBRARY_PLACES) {
++        s_log("GET_PLACE_CRC failed: place %u", (unsigned)place);
++        return false;
++    }
++
++    const uint8_t *rom = library_place(place);
++    uint32_t crc = 0xFFFFFFFFu;
++    for (uint32_t i = 0u; i < LIBRARY_ROM_SIZE; i++) {
++        crc = crc32_add(crc, rom[i]);
++    }
++    return library_crc_write(~crc);
++}
++
++// The slot may be the one being served.  A CRC of the bank that holds the
++// back-channel is then of little use, as this command's own response is in it.
++static bool __attribute__((noinline)) exec_get_bank_crc(void) {
++    uint8_t bank = ring_read_byte();
++    uint8_t slot = ring_read_byte();
++
++    if (!library_room_for_response() || !library_bank_valid(bank, slot)) {
++        return false;
++    }
++    uint32_t slot_base;
++    if (s_get_ram_slot_info(slot, &slot_base, NULL, NULL) != ORA_RESULT_OK) {
++        return false;
++    }
++
++    const uint8_t *image = ORA_SRAM_PTR(slot_base);
++    uint32_t start = (uint32_t)bank * LIBRARY_ROM_SIZE;
++    uint32_t crc = 0xFFFFFFFFu;
++    for (uint32_t i = 0u; i < LIBRARY_ROM_SIZE; i++) {
++        uint8_t byte;
++        if (s_demangle_data(image[s_map_addr_to_phys(start + i)], &byte) != ORA_RESULT_OK) {
++            s_log("GET_BANK_CRC failed: demangle error");
++            return false;
++        }
++        crc = crc32_add(crc, byte);
++    }
++    return library_crc_write(~crc);
++}
++
++// Copy a ROM from flash to a bank of a RAM slot that isn't being served, or fill
++// the bank with 0xFF.  The ROM isn't checked: the host does that with
++// GET_BANK_CRC, which checks the copy as well.
++static bool __attribute__((noinline)) exec_copy_to_bank(void) {
++    uint8_t place = ring_read_byte();
++    uint8_t bank  = ring_read_byte();
++    uint8_t slot  = ring_read_byte();
++
++    s_log("COPY_TO_BANK: place=%u bank=%u slot=%u",
++          (unsigned)place, (unsigned)bank, (unsigned)slot);
++
++    if ((place >= LIBRARY_PLACES) && (place != LIBRARY_PLACE_NONE)) {
++        s_log("COPY_TO_BANK failed: place %u", (unsigned)place);
++        return false;
++    }
++    if (!library_bank_valid(bank, slot)) {
++        return false;
++    }
++    if (slot == active_ram_slot()) {
++        s_log("COPY_TO_BANK failed: slot %u is being served", (unsigned)slot);
++        return false;
++    }
++
++    uint32_t start = (uint32_t)bank * LIBRARY_ROM_SIZE;
++    bool ok = true;
++    if (place == LIBRARY_PLACE_NONE) {
++        const uint8_t blank = 0xFFu;
++        for (uint32_t i = 0u; ok && (i < LIBRARY_ROM_SIZE); i++) {
++            ok = (s_reprogram(slot, start + i, &blank, 1u, 0u) == ORA_RESULT_OK);
++        }
++    } else {
++        ok = (s_reprogram(slot, start, library_place(place), LIBRARY_ROM_SIZE, 0u)
++              == ORA_RESULT_OK);
++    }
++    ram_slot_changed(slot);
++    return ok;
++}
++
+ // ---------------------------------------------------------------------------
+ // Command dispatch
+ // ---------------------------------------------------------------------------
+@@ -3169,6 +3353,14 @@ static uint8_t cmd_arg_count(uint8_t group, uint8_t cmd) {
+             default:                             return 0u;
+         }
+     }
++    if (group == GRP_LIBRARY) {
++        switch (cmd) {
++            case CMD_GET_PLACE_CRC: return 1u;
++            case CMD_GET_BANK_CRC:  return 2u;
++            case CMD_COPY_TO_BANK:  return 3u;
++            default:                return 0u;
++        }
++    }
+     return 0u;
+ }
+ 
+@@ -3503,6 +3695,32 @@ static bool dispatch(
+             }
+             break;
+ 
++        case GRP_LIBRARY:
++            // As GRP_DEVICE_INFO: command-response mode only.
++            if (!s_state.active) {
++                discard_args(cmd_arg_count(group, cmd));
++                ok = false;
++                break;
++            }
++            switch (cmd) {
++                case CMD_GET_LIBRARY_INFO:
++                    ok = exec_get_library_info();
++                    break;
++                case CMD_GET_PLACE_CRC:
++                    ok = exec_get_place_crc();
++                    break;
++                case CMD_GET_BANK_CRC:
++                    ok = exec_get_bank_crc();
++                    break;
++                case CMD_COPY_TO_BANK:
++                    ok = exec_copy_to_bank();
++                    break;
++                default:
++                    ok = false;
++                    break;
++            }
++            break;
++
+         case GRP_RESET:
+             switch (cmd) {
+                 case CMD_RBCP_RESET:
+diff --git a/rust/rbcp-tester/csrc/host_shim.c b/rust/rbcp-tester/csrc/host_shim.c
+index 90bbb3f7..76212917 100644
+--- a/rust/rbcp-tester/csrc/host_shim.c
++++ b/rust/rbcp-tester/csrc/host_shim.c
+@@ -482,6 +482,27 @@ uint32_t ora_host_test_nv_storage_size(void) {
+     return SHIM_NV_STORAGE_SIZE;
+ }
+ 
++// The flash that holds the library's ROMs.  The plugin only reads it.
++#define SHIM_LIBRARY_SIZE (99u * 0x4000u)
++
++static uint8_t s_library[SHIM_LIBRARY_SIZE];
++
++const uint8_t *rbcp_host_test_library(void) {
++    return s_library;
++}
++
++void rbcp_host_test_erase_library(void) {
++    memset(s_library, 0xFF, sizeof(s_library));
++}
++
++void rbcp_host_test_seed_library(uint32_t offset, const uint8_t *data, uint32_t len) {
++    if ((offset > SHIM_LIBRARY_SIZE) || (len > SHIM_LIBRARY_SIZE - offset)) {
++        fprintf(stderr, "seeding past the end of the library\n");
++        abort();
++    }
++    memcpy(&s_library[offset], data, len);
++}
++
+ // ---------------------------------------------------------------------------
+ // Metadata stand-in
+ // ---------------------------------------------------------------------------
+diff --git a/rust/rbcp-tester/src/main.rs b/rust/rbcp-tester/src/main.rs
+index 0060edde..aab20ea7 100644
+--- a/rust/rbcp-tester/src/main.rs
++++ b/rust/rbcp-tester/src/main.rs
+@@ -586,6 +586,7 @@ fn run_scenario(
+     let nv_size = unsafe { ffi::ora_host_test_nv_storage_size() };
+     // SAFETY: the shim's region is `nv_size` bytes and outlives the scenario.
+     unsafe { std::ptr::write_bytes(ffi::ora_host_test_nv_storage(), 0xFF, nv_size as usize) };
++    suites::extensions::library::erase();
+     // The shim's record of what the plugin asked the flash hardware to do is
+     // process-global for the same reason, so it starts each scenario empty.
+     // SAFETY: as above.
+diff --git a/rust/rbcp-tester/src/suites/extensions/library.rs b/rust/rbcp-tester/src/suites/extensions/library.rs
+new file mode 100644
+index 00000000..5dcecbbe
+--- /dev/null
++++ b/rust/rbcp-tester/src/suites/extensions/library.rs
+@@ -0,0 +1,346 @@
++//! The library group, 0x81: ROMs kept in flash after the stored image.
++//!
++//! Specified in docs/reference/library.md of the acorn-one-rom repository.
++//! The CRCs expected here were worked out with Python's zlib, so they don't
++//! depend on any code under test.
++
++use crate::driver::{Bus, HDR_SIZE, Session, control, group, modify};
++use crate::{Ctx, Outcome};
++
++const GROUP: u8 = 0x81;
++const GET_LIBRARY_INFO: u8 = 0x00;
++const GET_PLACE_CRC: u8 = 0x01;
++const GET_BANK_CRC: u8 = 0x02;
++const COPY_TO_BANK: u8 = 0x03;
++
++const PLACES: u8 = 99;
++const NO_ROM: u8 = 0xFE;
++const ROM_SIZE: usize = 0x4000;
++const BANKS: u8 = 8;
++
++/// Places the scenarios fill, with the CRC-32 of [`rom`] for each.
++const FILLED: [(u8, u32); 3] = [(0, 0x22D3CFE1), (7, 0x6A432FD8), (98, 0xF8D06290)];
++/// The CRC-32 of 16 KB of 0xFF.
++const BLANK_CRC: u32 = 0x690B37D3;
++
++unsafe extern "C" {
++    fn rbcp_host_test_erase_library();
++    fn rbcp_host_test_seed_library(offset: u32, data: *const u8, len: u32);
++}
++
++/// Erase the library's flash, as `main` does before each scenario.
++pub fn erase() {
++    // SAFETY: the plugin is parked at a yield, so nothing else is reading it.
++    unsafe { rbcp_host_test_erase_library() }
++}
++
++fn rom(place: u8) -> Vec<u8> {
++    (0..ROM_SIZE)
++        .map(|i| (i * 7 + (i >> 8) * 13 + usize::from(place) * 31 + 5) as u8)
++        .collect()
++}
++
++fn fill_places() {
++    for (place, _) in FILLED {
++        let data = rom(place);
++        let offset = u32::from(place) * ROM_SIZE as u32;
++        // SAFETY: as `erase`, and the shim checks the range.
++        unsafe { rbcp_host_test_seed_library(offset, data.as_ptr(), data.len() as u32) }
++    }
++}
++
++/// A session, and the RAM slot that isn't served, loaded with the stored image.
++///
++/// `Err(Ok(..))` is a reason to skip.
++fn prepare(bus: &mut Bus, ctx: &Ctx) -> Result<(Session, u8), Result<Outcome, String>> {
++    let size = ctx.chip_type.size_bytes();
++    if size != usize::from(BANKS) * ROM_SIZE {
++        return Err(Ok(Outcome::Skip(format!(
++            "the scenario is for a 128 KB ROM, not {size} bytes"
++        ))));
++    }
++    let Some(spare) = ctx.inactive_ram_slot() else {
++        return Err(Ok(Outcome::Skip("there is only one RAM slot".into())));
++    };
++    fill_places();
++    let s = ctx.session();
++    bus.enter_cmd_resp(&s)
++        .map_err(|e| Err(format!("ENTER_CMD_RESP: {e}")))?;
++    bus.issue_cmd(&s, group::MODIFY, modify::LOAD_SLOT, &[spare, 0])
++        .map_err(|e| Err(format!("LOAD_SLOT: {e}")))?;
++    Ok((s, spare))
++}
++
++macro_rules! prepare {
++    ($bus:expr, $ctx:expr) => {
++        match prepare($bus, $ctx) {
++            Ok(ready) => ready,
++            Err(outcome) => return outcome,
++        }
++    };
++}
++
++fn image(bus: &Bus, slot: u8) -> Vec<u8> {
++    bus.api_slot_bytes(slot, 0, usize::from(BANKS) * ROM_SIZE)
++}
++
++fn bank_range(bank: u8) -> std::ops::Range<usize> {
++    let start = usize::from(bank) * ROM_SIZE;
++    start..start + ROM_SIZE
++}
++
++fn copy(bus: &mut Bus, s: &Session, place: u8, bank: u8, slot: u8) -> Result<(), String> {
++    bus.issue_cmd(s, GROUP, COPY_TO_BANK, &[place, bank, slot])
++        .map_err(|e| format!("COPY_TO_BANK of place {place} to bank {bank}: {e}"))
++}
++
++fn expect_crc(
++    bus: &mut Bus,
++    s: &Session,
++    cmd: u8,
++    args: &[u8],
++    want: u32,
++    what: &str,
++) -> Result<(), String> {
++    bus.issue_cmd(s, GROUP, cmd, args)
++        .map_err(|e| format!("{what}: {e}"))?;
++    bus.expect_data(s, 0, &want.to_le_bytes(), what)
++}
++
++/// Compare two images, and say where they first differ.
++fn expect_image(got: &[u8], want: &[u8], what: &str) -> Result<(), String> {
++    match (0..want.len()).find(|&i| got[i] != want[i]) {
++        None => Ok(()),
++        Some(i) => Err(format!(
++            "{what}: 0x{i:05X} holds 0x{:02X}, expected 0x{:02X}",
++            got[i], want[i]
++        )),
++    }
++}
++
++/// The heading must have the name, the version and the finished mark.
++pub fn info_says_whether_there_is_a_library(
++    bus: &mut Bus,
++    ctx: &Ctx,
++) -> Result<Outcome, String> {
++    let s = ctx.session();
++    bus.enter_cmd_resp(&s)
++        .map_err(|e| format!("ENTER_CMD_RESP: {e}"))?;
++    let mut heading = [0xFFu8; 32];
++    heading[..8].copy_from_slice(b"ONEROMLB");
++    heading[8] = 1;
++    heading[31] = 0x5A;
++
++    let mut spoilt = Vec::new();
++    for i in (0..9).chain([31]) {
++        let mut h = heading;
++        h[i] ^= 0x01;
++        spoilt.push((h, 0u8));
++    }
++    for (h, there) in [([0xFFu8; 32], 0u8), (heading, 1)].into_iter().chain(spoilt) {
++        bus.seed_nv(0, &h);
++        bus.issue_cmd(&s, GROUP, GET_LIBRARY_INFO, &[])
++            .map_err(|e| format!("GET_LIBRARY_INFO: {e}"))?;
++        bus.expect_data(&s, 0, &[1, PLACES, there, 0], "GET_LIBRARY_INFO response")
++            .map_err(|e| format!("{e} (heading {h:02X?})"))?;
++    }
++    Ok(Outcome::Pass)
++}
++
++pub fn place_crc_is_the_zip_crc(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, _) = prepare!(bus, ctx);
++    for (place, want) in FILLED.into_iter().chain([(1, BLANK_CRC), (97, BLANK_CRC)]) {
++        let what = format!("GET_PLACE_CRC of place {place}");
++        expect_crc(bus, &s, GET_PLACE_CRC, &[place], want, &what)?;
++    }
++    Ok(Outcome::Pass)
++}
++
++pub fn bank_crc_is_of_that_bank(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, spare) = prepare!(bus, ctx);
++    let filled = [(0u8, FILLED[0]), (3, FILLED[1]), (7, FILLED[2])];
++    for (bank, (place, _)) in filled {
++        copy(bus, &s, place, bank, spare)?;
++    }
++    for (bank, (_, want)) in filled {
++        let what = format!("GET_BANK_CRC of bank {bank}");
++        expect_crc(bus, &s, GET_BANK_CRC, &[bank, spare], want, &what)?;
++    }
++    // One changed byte must change it, at each end of the bank.
++    for at in [bank_range(3).start, bank_range(3).end - 1] {
++        copy(bus, &s, FILLED[1].0, 3, spare)?;
++        let byte = rom(FILLED[1].0)[at - bank_range(3).start];
++        bus.poke_slot(&s, spare, at as u32, byte ^ 0x01)?;
++        if expect_crc(bus, &s, GET_BANK_CRC, &[3, spare], FILLED[1].1, "").is_ok() {
++            return Err(format!("a changed byte at 0x{at:05X} left the CRC the same"));
++        }
++    }
++    // The slot being served can be asked about too.
++    bus.issue_cmd(&s, GROUP, GET_BANK_CRC, &[5, ctx.active_ram_slot])
++        .map_err(|e| format!("GET_BANK_CRC of the slot being served: {e}"))?;
++    Ok(Outcome::Pass)
++}
++
++/// Every bank in turn, with the rest of the slot and the served slot unchanged.
++pub fn copy_changes_only_that_bank(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, spare) = prepare!(bus, ctx);
++    let mut want = image(bus, spare);
++    // Bank 0 of the served slot has the back-channel in it.
++    let served = image(bus, ctx.active_ram_slot);
++    for bank in 0..BANKS {
++        let (place, _) = FILLED[usize::from(bank) % FILLED.len()];
++        copy(bus, &s, place, bank, spare)?;
++        want[bank_range(bank)].copy_from_slice(&rom(place));
++        expect_image(&image(bus, spare), &want, &format!("after a copy to bank {bank}"))?;
++    }
++    let after = image(bus, ctx.active_ram_slot);
++    expect_image(&after[ROM_SIZE..], &served[ROM_SIZE..], "the served slot")?;
++    Ok(Outcome::Pass)
++}
++
++/// The whole of a change of ROMs, as the host sees it on the bus.
++pub fn copied_roms_are_served_after_a_switch(
++    bus: &mut Bus,
++    ctx: &Ctx,
++) -> Result<Outcome, String> {
++    let (s, spare) = prepare!(bus, ctx);
++    let stored = image(bus, spare);
++    for (bank, (place, _)) in [(1u8, FILLED[1]), (6, FILLED[2])] {
++        copy(bus, &s, place, bank, spare)?;
++    }
++    bus.issue_cmd(&s, group::MODIFY, modify::SWITCH_SLOT, &[spare])
++        .map_err(|e| format!("SWITCH_SLOT: {e}"))?;
++    for i in (0..ROM_SIZE).step_by(97).chain([ROM_SIZE - 1]) {
++        for (bank, want) in [
++            (1u8, rom(FILLED[1].0)[i]),
++            (6, rom(FILLED[2].0)[i]),
++            (2, stored[bank_range(2).start + i]),
++            (7, stored[bank_range(7).start + i]),
++        ] {
++            bus.expect_byte((bank_range(bank).start + i) as u32, want)
++                .map_err(|e| format!("bank {bank}: {e}"))?;
++        }
++    }
++    Ok(Outcome::Pass)
++}
++
++pub fn no_rom_blanks_the_bank(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, spare) = prepare!(bus, ctx);
++    let mut want = image(bus, spare);
++    copy(bus, &s, NO_ROM, 4, spare)?;
++    want[bank_range(4)].fill(0xFF);
++    expect_image(&image(bus, spare), &want, "after blanking bank 4")?;
++    expect_crc(bus, &s, GET_BANK_CRC, &[4, spare], BLANK_CRC, "GET_BANK_CRC")?;
++    Ok(Outcome::Pass)
++}
++
++/// Each is rejected, and leaves the spare slot as it was.
++pub fn bad_arguments_are_rejected(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, spare) = prepare!(bus, ctx);
++    let absent = ctx.ram_slot_count;
++    let before = image(bus, spare);
++    let cases: [(u8, &[u8]); 15] = [
++        (GET_PLACE_CRC, &[PLACES]),
++        (GET_PLACE_CRC, &[0xAA]),
++        (GET_PLACE_CRC, &[NO_ROM]),
++        (GET_PLACE_CRC, &[0xFF]),
++        (GET_BANK_CRC, &[BANKS, spare]),
++        (GET_BANK_CRC, &[0xFF, spare]),
++        (GET_BANK_CRC, &[0, absent]),
++        (GET_BANK_CRC, &[0, 0xAA]),
++        (COPY_TO_BANK, &[PLACES, 1, spare]),
++        (COPY_TO_BANK, &[0xFF, 1, spare]),
++        (COPY_TO_BANK, &[0, BANKS, spare]),
++        (COPY_TO_BANK, &[NO_ROM, BANKS, spare]),
++        (COPY_TO_BANK, &[0, 0xFF, spare]),
++        (COPY_TO_BANK, &[0, 1, absent]),
++        (COPY_TO_BANK, &[0, 1, 0xAA]),
++    ];
++    for (cmd, args) in cases {
++        bus.expect_rejected(&s, GROUP, cmd, args)
++            .map_err(|e| format!("arguments {args:02X?}: {e}"))?;
++    }
++    expect_image(&image(bus, spare), &before, "after the rejected commands")?;
++    Ok(Outcome::Pass)
++}
++
++/// The machine is running from that slot.
++pub fn served_slot_is_refused(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, _) = prepare!(bus, ctx);
++    let before = image(bus, ctx.active_ram_slot);
++    for place in [0, NO_ROM] {
++        bus.expect_rejected(&s, GROUP, COPY_TO_BANK, &[place, 1, ctx.active_ram_slot])?;
++    }
++    let after = image(bus, ctx.active_ram_slot);
++    expect_image(&after[ROM_SIZE..], &before[ROM_SIZE..], "the served slot")?;
++    Ok(Outcome::Pass)
++}
++
++pub fn crcs_fail_without_room_for_the_response(
++    bus: &mut Bus,
++    ctx: &Ctx,
++) -> Result<Outcome, String> {
++    fill_places();
++    for (size, ok) in [(3u32, false), (4, true)] {
++        let s = bus.enter_sized(ctx, (HDR_SIZE + size) as u16)?;
++        let cases: [(u8, &[u8]); 3] = [
++            (GET_LIBRARY_INFO, &[]),
++            (GET_PLACE_CRC, &[0]),
++            (GET_BANK_CRC, &[0, ctx.active_ram_slot]),
++        ];
++        for (cmd, args) in cases {
++            if ok {
++                bus.issue_cmd(&s, GROUP, cmd, args)
++                    .map_err(|e| format!("0x{cmd:02X} with room: {e}"))?;
++            } else {
++                bus.expect_rejected(&s, GROUP, cmd, args)?;
++            }
++        }
++        bus.issue_cmd(&s, group::CONTROL, control::EXIT_CMD_RESP_ACK, &[])
++            .map_err(|e| format!("EXIT_CMD_RESP_ACK: {e}"))?;
++    }
++    Ok(Outcome::Pass)
++}
++
++fn every_command(spare: u8) -> [(u8, Vec<u8>); 4] {
++    [
++        (GET_LIBRARY_INFO, vec![]),
++        (GET_PLACE_CRC, vec![0]),
++        (GET_BANK_CRC, vec![1, spare]),
++        (COPY_TO_BANK, vec![0, 1, spare]),
++    ]
++}
++
++/// Outside command-response mode they do nothing.
++pub fn not_valid_in_command_mode(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, spare) = prepare!(bus, ctx);
++    bus.issue_cmd(&s, group::CONTROL, control::EXIT_CMD_RESP_ACK, &[])
++        .map_err(|e| format!("EXIT_CMD_RESP_ACK: {e}"))?;
++    let before = image(bus, spare);
++    let dst = s.bch_start + HDR_SIZE;
++    let armed = bus.read(dst)? ^ 0xFF;
++    bus.poke_verified(ctx, dst, armed)
++        .map_err(|e| format!("setting the response data section: {e}"))?;
++    for (cmd, args) in every_command(spare) {
++        bus.knock(s.command_page)?;
++        bus.send_cmd(s.command_page, GROUP, cmd, &args)?;
++    }
++    // This is lost if a command took more bytes than its arguments. Taking too
++    // few has no effect here, as the device then waits for a knock.
++    bus.poke_verified(ctx, ctx.probe_addr(), 0x5A)
++        .map_err(|e| format!("a poke after the commands: {e}"))?;
++    bus.expect_byte(dst, armed)?;
++    expect_image(&image(bus, spare), &before, "the spare slot")?;
++    Ok(Outcome::Pass)
++}
++
++pub fn argument_counts_are_consumed_exactly(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, spare) = prepare!(bus, ctx);
++    for (cmd, args) in every_command(spare) {
++        bus.issue_cmd(&s, GROUP, cmd, &args)
++            .map_err(|e| format!("0x81/0x{cmd:02X}: {e}"))?;
++        bus.issue_cmd(&s, group::CONTROL, control::NOP, &[])
++            .map_err(|e| format!("the NOP after 0x81/0x{cmd:02X}: {e}"))?;
++    }
++    Ok(Outcome::Pass)
++}
+diff --git a/rust/rbcp-tester/src/suites/extensions/mod.rs b/rust/rbcp-tester/src/suites/extensions/mod.rs
+index c7c35a2f..7940b4db 100644
+--- a/rust/rbcp-tester/src/suites/extensions/mod.rs
++++ b/rust/rbcp-tester/src/suites/extensions/mod.rs
+@@ -11,6 +11,7 @@
+ use crate::Scenario;
+ 
+ pub mod device_info;
++pub mod library;
+ 
+ pub static SCENARIOS: &[Scenario] = &[
+     Scenario {
+@@ -123,4 +124,59 @@ pub static SCENARIOS: &[Scenario] = &[
+         spec_ref: "EXTENSIONS.md: Group 0x80 — Device Info",
+         run: device_info::argument_counts_are_consumed_exactly,
+     },
++    Scenario {
++        name: "extensions.library.info_says_whether_there_is_a_library",
++        spec_ref: "library.md: Commands",
++        run: library::info_says_whether_there_is_a_library,
++    },
++    Scenario {
++        name: "extensions.library.place_crc_is_the_zip_crc",
++        spec_ref: "library.md: Commands",
++        run: library::place_crc_is_the_zip_crc,
++    },
++    Scenario {
++        name: "extensions.library.bank_crc_is_of_that_bank",
++        spec_ref: "library.md: Commands",
++        run: library::bank_crc_is_of_that_bank,
++    },
++    Scenario {
++        name: "extensions.library.copy_changes_only_that_bank",
++        spec_ref: "library.md: Commands",
++        run: library::copy_changes_only_that_bank,
++    },
++    Scenario {
++        name: "extensions.library.copied_roms_are_served_after_a_switch",
++        spec_ref: "library.md: Commands",
++        run: library::copied_roms_are_served_after_a_switch,
++    },
++    Scenario {
++        name: "extensions.library.no_rom_blanks_the_bank",
++        spec_ref: "library.md: Commands",
++        run: library::no_rom_blanks_the_bank,
++    },
++    Scenario {
++        name: "extensions.library.bad_arguments_are_rejected",
++        spec_ref: "library.md: Commands",
++        run: library::bad_arguments_are_rejected,
++    },
++    Scenario {
++        name: "extensions.library.served_slot_is_refused",
++        spec_ref: "library.md: Commands",
++        run: library::served_slot_is_refused,
++    },
++    Scenario {
++        name: "extensions.library.crcs_fail_without_room_for_the_response",
++        spec_ref: "library.md: Commands",
++        run: library::crcs_fail_without_room_for_the_response,
++    },
++    Scenario {
++        name: "extensions.library.not_valid_in_command_mode",
++        spec_ref: "library.md: Commands",
++        run: library::not_valid_in_command_mode,
++    },
++    Scenario {
++        name: "extensions.library.argument_counts_are_consumed_exactly",
++        spec_ref: "library.md: Commands",
++        run: library::argument_counts_are_consumed_exactly,
++    },
+ ];

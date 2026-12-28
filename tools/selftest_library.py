@@ -10,6 +10,7 @@ import io
 import json
 import os
 import random
+import re
 import sys
 import tempfile
 import zlib
@@ -256,10 +257,19 @@ def one_rom(f):
 	assert code == 0 and "no library" in said and f.read("blank.bin") == flash, said
 
 
+def plugin(f: Folder):
+	"""Host Control looks for the library where the tool puts it"""
+	patch = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "host_control_master", "library.patch")
+	with open(patch) as file:
+		defined = dict(re.findall(r"^\+#define (LIBRARY_\w+)\s+(\w+)u$", file.read(), re.M))
+	for name, want in (("FLASH_OFFSET", tool.PLACES_AT), ("PLACES", tool.PLACES), ("ROM_SIZE", 0x4000)):
+		assert int(defined["LIBRARY_" + name], 0) == want, name
+
+
 def main() -> int:
 	tool.firmware = lambda megarom, label, board: BASE
 	failed = 0
-	for case in (layout, collections, refusals, power_cuts, keeping, one_rom):
+	for case in (layout, collections, refusals, power_cuts, keeping, one_rom, plugin):
 		with tempfile.TemporaryDirectory() as folder:
 			try:
 				case(Folder(folder))

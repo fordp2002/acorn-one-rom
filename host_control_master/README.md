@@ -4,9 +4,9 @@
 
 One ROM's stock Host Control plugin lets a computer change the ROMs in the One ROM it is running from. It can't do that in a BBC Master 128's MegaROM socket. It captures one address each time the chip select becomes active, and there the select is wired to 0V.
 
-This is Host Control 0.1.8 with one change: its address monitor watches an **address line** instead of the chip select. On the Master that is A16 (pin 22). For a program running from RAM, A16 looks to be high except when it reads the MOS or ROMs 9 to 11. Serving the ROM is unchanged, and so is One ROM's firmware.
+This is Host Control 0.1.8 with two changes. It has [commands for a library of ROMs](../docs/reference/library.md#commands) in the flash, and its address monitor watches an **address line** instead of the chip select. On the Master that is A16 (pin 22). For a program running from RAM, A16 looks to be high except when it reads the MOS or ROMs 9 to 11. Serving the ROM is unchanged, and so is One ROM's firmware.
 
-**Status: it hears a real Master.** With it in a Master 128's MegaROM One ROM (Fire 28 A, 150 ns setting), each read of ROMs 9 to 11 and the MOS was captured exactly once. The Master has also changed one of its own ROMs through it.
+**Status: it hears a real Master.** With it in a Master 128's MegaROM One ROM (Fire 28 A, 150 ns setting), each read of ROMs 9 to 11 and the MOS was captured exactly once. The Master has also changed one of its own ROMs through it. **The library commands have only been run on the PC,** with One ROM's real firmware in its emulator.
 
 ## Build and test
 
@@ -15,7 +15,7 @@ make            # build/host_control_master.bin
 make test       # about 2 minutes
 ```
 
-`Makefile` says what these need. The patch is applied to a copy, so the One ROM checkout isn't touched.
+`Makefile` says what these need. The patches are applied to a copy, so the One ROM checkout isn't touched.
 
 A complete image for the MegaROM socket:
 
@@ -35,7 +35,9 @@ onerom firmware build --board BOARD --plugin usb --plugin file=build/host_contro
 
 `../rom/mega_put.6502` does all of this. It works on a real Master.
 
-## The change
+## The changes
+
+`library.patch` goes on after the other. It adds group &81 to the plugin, and 11 tests of it to One ROM's tester. The commands only read flash.
 
 `always-selected.patch` has two parts:
 
@@ -52,6 +54,8 @@ These run the real plugin and firmware code against an emulated chip.
 | --- | --- | --- |
 | Ordinary bus | 228 passed | Not for use there |
 | Always selected | 5 passed, 233 failed | 226 passed, 2 failed |
+
+That was before the library commands. With them it is 236 passed and the same 2 failed, on the always-selected bus with some skew and noise.
 
 Those 2, and the 2 in `make test`, can't pass: they put commands where A16 is high, or drive the chip select in a way of their own.
 
@@ -77,4 +81,4 @@ Selecting a bank by writing to &FE30 isn't captured.
 
 ## Licence
 
-The patch changes One ROM's files, which are MIT licensed, copyright Piers Finlayson. It is offered under the same licence.
+The patches change One ROM's files, which are MIT licensed, copyright Piers Finlayson. They are offered under the same licence.

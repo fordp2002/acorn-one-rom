@@ -6,7 +6,7 @@
 
 The flash of the One ROM that serves a Master's MegaROM has room for 99 more ROMs of 16 KB. This tool makes the file that puts them there, and reads them back.
 
-> **Not finished.** Nothing on the Master can use a library yet, and no One ROM has been programmed with one. [The study](../flash-library-study.md) says what is planned.
+> **Not finished.** Our Host Control has commands to use a library, but no program on the Master sends them yet, and no One ROM has been programmed with a library or with those commands. [The study](../flash-library-study.md) says what is planned.
 
 ```
 tools/onerom_library.py build LIST.json OUT.bin   make the file to program
@@ -104,4 +104,24 @@ Each ROM has its place, kind, name, size, CRC and title. A small letter for the 
 | Not used | 9 | |
 | Check, mark | 3 | As above |
 
-**Tried:** `tools/selftest_library.py` uses made-up ROMs. A file made from real MegaROMs was read by One ROM's own tool, and everything before the library matched what is in a real One ROM, except for the directory. `show` and `read` have read a real One ROM's flash, which has no library yet.
+## Commands
+
+For a program on the Master. Our Host Control (`host_control_master/`) has these in group &81 of the [ROM Bus Control Protocol](https://github.com/piersfinlayson/rom-bus-control-protocol). They work only in command-response mode, and **none of them writes to flash.**
+
+| Command | Arguments | Does |
+| --- | --- | --- |
+| &00 `GET_LIBRARY_INFO` | None | Replies with 4 bytes: the version of these commands (1), the number of places (99), 1 if there is a library or 0 if not, and 0 |
+| &01 `GET_PLACE_CRC` | Place | Replies with the CRC-32 of that place's 16 KB, low byte first |
+| &02 `GET_BANK_CRC` | Bank, RAM slot | The same, of a bank in a RAM slot |
+| &03 `COPY_TO_BANK` | Place, bank, RAM slot | Copies the ROM to that bank. Place &FE fills the bank with &FF, for no ROM |
+
+- **A place** is 0 to 98. **A bank** is 0 to 7, as in a collection: the MOS, then 9 to 15.
+- **`COPY_TO_BANK` refuses the slot being served.** Fill the other one with `LOAD_SLOT` first, then copy, check and switch.
+- **The copy isn't checked against the directory.** Compare `GET_BANK_CRC` with the CRC in the ROM's entry before switching. That finds a ROM that is damaged in flash as well as a bad copy.
+- **`GET_LIBRARY_INFO` looks only for a finished heading of a version it knows.** It doesn't work out the check.
+- **The CRC of the served bank that holds the replies** is of no use, as the reply is part of it.
+- **They fail** for a place, bank or slot that doesn't exist, or with less than 4 bytes of room for a reply.
+- **To read the directory,** use the protocol's own `NV_PEEK`. The second copy can't be read from the Master, only from the PC.
+- **To see if the commands are there,** send `GET_LIBRARY_INFO`. The stock Host Control answers that it failed.
+
+**Tried:** the commands passed 11 tests that run the plugin and One ROM's real firmware in its emulator (`make -C host_control_master test`). They haven't run in a One ROM. `tools/selftest_library.py` uses made-up ROMs. A file made from real MegaROMs was read by One ROM's own tool, and everything before the library matched what is in a real One ROM, except for the directory. `show` and `read` have read a real One ROM's flash, which has no library yet.

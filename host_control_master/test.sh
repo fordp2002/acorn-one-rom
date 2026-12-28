@@ -5,7 +5,7 @@
 # Run One ROM's own Host Control tests on a bus like that of a BBC Master 128's
 # MegaROM socket. "make test" runs this.
 #
-#   test.sh COPY        COPY is One ROM with always-selected.patch
+#   test.sh COPY        COPY is One ROM with both patches
 #
 # BUS_ALWAYS_SELECTED is skew,ram_cycles,glitch, in clocks of 6.7 ns:
 #   how far A16 is behind the other address lines, or ahead if negative
@@ -52,6 +52,14 @@ then
 	report "ok   " "whole suite: $passed passed, and only the 2 that can't pass failed"
 else
 	report "FAIL " "whole suite: $passed passed, failed: $found"
+fi
+
+library=$(grep "extensions\.library\." ../suite.log | grep -c "^PASS" || true)
+if [ "$library" = 11 ]
+then
+	report "ok   " "library commands: all $library tests passed"
+else
+	report "FAIL " "library commands: $library of 11 tests passed"
 fi
 
 flow() {

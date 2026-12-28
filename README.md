@@ -52,7 +52,7 @@ Acorn's ROMs aren't here, as they are copyright. The tests that need a MegaROM i
 
 ## Licence
 
-GNU GPL v3: see `LICENSE.txt`. 6502Decoder, which it began as part of, has the same licence. `host_control_master/always-selected.patch` changes One ROM's own files, so it is under One ROM's MIT licence.
+GNU GPL v3: see `LICENSE.txt`. 6502Decoder, which it began as part of, has the same licence. The patches in `host_control_master/` change One ROM's own files, so they are under One ROM's MIT licence.
 
 ## First test ROM (BBC Model B)
 
