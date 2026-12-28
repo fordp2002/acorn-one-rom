@@ -99,6 +99,14 @@ tools/onerom_trace.py trigger 70 NAME --on write --value 0     # what wrote 0 to
 
 ## 6. OS 1.20, and a Model B later
 
+**The library:** if the MegaROM's One ROM has one, the manager on the Master starts OS 1.20, MOS 3.20 and others from it, and puts single ROMs in. `docs/reference/manager.md` has its keys, and `tools/onerom_library.py show` says what is in the library.
+
+- It needs the second processor off: `run '*CONFIGURE NOTUBE'`, then `break`. Put the setting back when you finish.
+- To load the manager with no disc, where `*ROMS` shows `RAM 4 ?`: `load manager/build/manager.rom 3000`, `run '*SRWRITE 3000 7000 8000 4'`, `write 2A5 C2`. Then `type '*MEGAROM'`, and look at `screen` before you press any key.
+- Work it with `press f5`, `press down`, `press return`, reading `screen` each time. Another OS restarts the Master and clears its memory: ask first. MOS 3.5 clears the manager too.
+- OS 1.20 from the library never uses a second processor. `*MASTER` comes back.
+- `program_megarom.py` needs the second processor off too, and doesn't check. **Programming needs the user's permission each time.**
+
 A Master with a One ROM in its MegaROM socket can run a Model B's OS 1.20 and BASIC 2, with DFS 2.26. `docs/reference/megarom.md` has the files it needs and what works.
 
 ```

@@ -187,6 +187,7 @@ The MOS keeps a table at **&2A1 + bank**, with a copy of each ROM's type byte (&
 | Ctrl-Break, power-on | Makes it again, leaving out unplugged banks |
 | `*UNPLUG n`, `*INSERT n` | None. They change the setting in battery-backed memory, for next time |
 | `*SRLOAD ... I`, MOS 3.50 | Checks the ROM is valid, then writes its entry |
+| `*SRWRITE`, MOS 3.50 | Left the entry as &02, so the ROM's commands weren't seen until its type was written there. Ctrl-Break also does that |
 
 So **a new ROM needs no Break: check it, then store its type byte at &2A1 + bank**, as the `I` option does. It is proven on MOS 3.50, even with the bank unplugged, and works on MOS 3.20 in emulation. Two exceptions:
 
@@ -196,6 +197,8 @@ So **a new ROM needs no Break: check it, then store its type byte at &2A1 + bank
 Also:
 
 - A valid ROM has its copyright pointer at &8007, pointing at a zero byte followed by `(C)`.
+- **See which banks are RAM with `*ROMS`.** On the Master used here, 4 and 5 are, and 6 and 7 are a ROM socket. MOS 3.20 calls them all `ROM`.
+- `*SRREAD` says `Bad id` for a ROM. To read one, select it from code in RAM.
 - Look at `*ROMS` before trying a new ROM's command. The MOS passes a command that no ROM knows to the filing system, and with no disc in the drive the DFS can wait for ever.
 - **MOS 3.50 clears sideways RAM banks 4 to 7 at power-on,** within the first 0.4 seconds. Break doesn't, and nor does MOS 3.20. A One ROM serving as sideways RAM there would have to ignore those writes, or put its contents back.
 
@@ -436,7 +439,7 @@ Take these, with their tests:
 | 28 December 2026 | `onerom_library.py` makes a library of ROMs for the MegaROM's One ROM. Programmed into a real one the same day, and read back right |
 | 28 December 2026 | Host Control has commands that read the library. Tested with One ROM's real firmware in its emulator, and then used in a real One ROM |
 | 28 December 2026 | `MEGALIB` puts ROMs, collections and operating systems from the library in the MegaROM. Emulated Masters only |
-| 28 December 2026 | OS 1.20 from the library can have discs, with a DFS 2.26 that takes no second processor on. Emulated Masters only |
+| 28 December 2026 | OS 1.20 from the library can have discs, with a DFS 2.26 that takes no second processor on. Tried on a real Master |
 | 28 December 2026 | `manager/manager.6502` does what `MEGAMAN` and `MEGALIB` do, in one ROM of 9.7 KB. On a real Master with MegaROM 3.53 it loads and saves ROMs, switches collections of ROMs, and starts MOS 3.20, MOS 3.50 and OS 1.20 |
 | 28 December 2026 | `onerom_files.py` works with a second processor on: `ls`, `put`, `get` and `deploy` on a real Master with DFS. ADFS in an emulator only |
 | 28 December 2026 | `manager/megaman.bas` shows what is in a Master's MegaROM, saves ROMs and changes them, from the Master itself. Tried on a real Master with MegaROM 3.53; MOS 3.20 in an emulator only |

@@ -8,6 +8,8 @@ captures/
 build/
 __pycache__/
 .env
+# Your own library: it names your files, and its images hold ROMs
+/library/
 # What the example assembles to
 examples/CLEAR
 examples/LETTERS

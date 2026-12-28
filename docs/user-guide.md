@@ -394,6 +394,44 @@ tools/onerom_remote.py type RUN
 tools/onerom_trace.py trigger 80 who --on write --value 0
 ```
 
+### A library of ROMs and operating systems
+
+For a Master 128 with a second One ROM, a Fire 28 A, in its MegaROM socket. Its flash has room for 99 more ROMs. Choose them on the Master, by name, until the power goes off.
+
+1. Copy what is in that One ROM now, in case you want it back:
+
+   ```
+   tools/onerom_library.py read BEFORE.bin
+   ```
+
+2. Make a list of your ROMs from `examples/library.json`. [The list](reference/library.md#the-list) says what can go in it. Put `manager/build/manager.rom`, from `./build.sh`, in slot 10 of each collection of ROMs, so that it is always there.
+3. Make the file:
+
+   ```
+   make -C host_control_master
+   tools/onerom_library.py build LIST.json NEW.bin
+   ```
+
+4. On the Master, type `*CONFIGURE NOTUBE` if it has a second processor, and press Ctrl-Break. Then rehearse, and program it. `MEGAROM.rom` is the one that the Master is running now, and is in your list:
+
+   ```
+   tools/program_megarom.py MEGAROM.rom
+   tools/program_megarom.py MEGAROM.rom --firmware NEW.bin
+   ```
+
+   **If it fails, don't press Break.** Program it again: see [the reference](reference/megarom.md#programming-its-one-rom).
+5. Load the manager on the Master, from the disc `manager/build/megaman.ssd`:
+
+   ```
+   *SRLOAD MANAGER 8000 4
+   (press Ctrl-Break)
+   *MEGAROM
+   ```
+
+6. Press f5, choose a collection, and press RETURN. It says what will change, and asks first.
+
+`Stored MegaROM`, at the top of the list, goes back. From OS 1.20, type `*MASTER`. [More about the manager](reference/manager.md).
+
 ## 10. When it goes wrong
 
 | What you see | What to do |
