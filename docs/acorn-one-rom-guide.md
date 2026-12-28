@@ -85,7 +85,15 @@ The Master's 128 KB system ROM. As a One ROM image it is chip type `231024`, `cs
 
 Bank *n* starts at (*n* − 8) × &4000. This order is proven.
 
-- **Don't replace banks 9 or 15.** Parts of the MOS live there; `*INSERT` and `*SRLOAD` run from bank 15. VIEW's bank is also said to hold MOS code in some versions, which hasn't been checked.
+- **The MOS keeps code of its own in two sideways banks.** One is bank 15, with Terminal: `*INSERT` and `*SRLOAD` run from there. The other depends on the version. Don't replace either, unless the new ROM keeps the MOS's part:
+
+  | MOS | Second bank | Where | What |
+  | --- | --- | --- | --- |
+  | 3.20 | 14, with VIEW | &BA00–&BFF4 | Ellipses, and moving and copying rectangles |
+  | 3.50 (MegaROMs 3.50 and 3.53) | 9, with DFS | &AF00–&B7FF | The same, and sound |
+
+  This is from Tom Seddon's [disassembly of the MOS](https://github.com/tom-seddon/acorn_mos_disassembly), and an emulated Master ran code there in each version. The MOS uses the code even if the ROM is unplugged with `*UNPLUG`. The disassembly's "NT" builds of the MOS need only bank 15.
+- **Some ROMs of MOS 3.50 need each other,** by the same source; not tried here. ADFS 2.03 needs DFS 2.45, in banks 13 and 9. With a 6502 second processor, BASIC (bank 12) and Edit (bank 11) need VIEW in bank 14, which holds the tables for relocating them.
 - **There is no MOS 3.53.** 3.53 is a version of the MegaROM, and the operating system in it is MOS 3.50. It differs from the 3.50 MegaROM in only 80 bytes: 55 in the DFS bank, 12 in the MOS's, 7 in BASIC's and 6 in Terminal's. So a Master with MOS 3.50 may have either: read the MegaROM if it matters which.
 
 **Build an image with Host Control:**
@@ -388,7 +396,6 @@ Take these, with their tests:
 ## 12. Open questions
 
 - One ROM hears the Master in the MegaROM socket by watching A16. Can the live decoder keep its place when a byte changes as it is read (section 8)? Does Host Control work in the Master's ordinary ROM sockets?
-- Which MOS versions keep code in VIEW's bank?
 - Can several operating systems be stored and chosen from the Master, with a way back if one won't start?
 - Can a One ROM serve as sideways RAM that survives the power-on clear?
 - Live decoding for the Model B.
@@ -399,6 +406,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 28 December 2026 | `manager/megaman.bas` shows a Master what is in its MegaROM. Tried on a real Master with MegaROM 3.53; MOS 3.20 in an emulator only |
 | 27 December 2026 | A One ROM took a USB hub down: unplug USB before switching the machine off (section 10) |
 | 27 December 2026 | Memory and files up to 6 times faster, straight over USB. Remote control, triggers, both resets, the debugger with its own source, and files up to 12 KB on a disc tried on a real Master |
 | 27 December 2026 | Plugin 0.10.1 keeps its place while the Master uses a disc |

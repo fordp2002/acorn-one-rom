@@ -106,6 +106,8 @@ No further tests are added until these are proven on hardware.
 | `rom/mega_put.6502` | Puts a ROM in a bank of a One ROM's MegaROM, from the Master, using its Host Control plugin |
 | `rom/hello_rom.6502` | A small sideways ROM to try that with: `*MEGA` |
 | `tools/selftest_mega_put.mjs` | Tests both on an emulated Master |
+| `manager/megaman.bas` | A program for the Master that shows what is in the MegaROM. It is to change and save ROMs too, but so far it only looks. `./build.sh` puts it on `manager/build/megaman.ssd` |
+| `tools/selftest_manager.mjs` | Tests that on emulated Masters |
 | `host_control_master/` | One ROM's Host Control changed for the MegaROM socket. A real Master has changed a ROM with it |
 | `tools/make_rfs_demo.py` | Makes the demo ROM |
 | `tools/check_loop.py` | Checks a capture of the demo ROM's `LOOP` program |

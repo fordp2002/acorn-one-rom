@@ -44,7 +44,7 @@ tools/change_megarom.py NEW.rom 13               put it in bank 13
 
 It takes about 30 seconds, needs no Break, and lasts until that One ROM loses power.
 
-- **The bank** is 10 to 14. 9 and 15 hold parts of the MOS in some versions.
+- **The bank** is 10 to 14. 9 and 15 hold parts of the MOS in some versions. On MOS 3.20 don't change bank 14 either, though the tool allows it: the MOS's code for ellipses and for moving rectangles is there, from &BA00 to &BFF4.
 - **The MegaROM's One ROM needs** the Host Control plugin in [`host_control_master/`](../../host_control_master/README.md). One ROM's stock plugin can't do this: it counts chip select pulses, and the Master wires the MegaROM's select to 0 V.
 - **Each run starts from the MegaROM stored in the One ROM,** so it undoes a change made earlier to another bank.
 - It uses &2000 to &6FFF. It refuses to overwrite a BASIC program, or to replace the language that is running.
