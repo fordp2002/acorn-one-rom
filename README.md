@@ -30,7 +30,9 @@ This is a separate project, not part of either. Please report problems with thes
 
 **To use it, start with [the user guide](docs/user-guide.md):** setting up, wiring, and finding a bug in a program on a Master.
 
-**To build on it, see [the project guide](docs/acorn-one-rom-guide.md).** It has the hardware facts, how each part works and what went wrong on the way. This page describes the tools.
+**To look something up, use [the reference guide](docs/reference/README.md):** every command and option, in chapters.
+
+**To build on it, see [the project guide](docs/acorn-one-rom-guide.md).** It has the hardware facts, how each part works and what went wrong on the way. This page says what each file is, and describes the test ROM.
 
 **Take care with a real machine.** Reprogramming a One ROM that a running computer is using crashes it, unless the computer is waiting in RAM. The guide's section 10 has the rules.
 
@@ -110,6 +112,7 @@ No further tests are added until these are proven on hardware.
 | `tools/selftest_rfs.mjs` | Runs the demo ROM on emulated machines |
 | `docs/user-guide.md` | How to set it up and use it on a Master |
 | `docs/vscode-guide.md` | VS Code from an empty folder: assemble, test, load and debug a program on a Master |
+| `docs/reference/` | The reference guide: every command and option, and how each part works |
 | `docs/revisions-a-and-b.md` | What is different on a One ROM Fire 28 revision A or B. Not recommended |
 | `vscode/` | A debugger for VS Code: its own page has the details |
 | `tools/onerom_usb.py` | Reads and writes the ROM being served, straight over USB |
@@ -124,180 +127,22 @@ No further tests are added until these are proven on hardware.
 | `docs/acorn-one-rom-guide.md` | What we know about One ROM on Acorn machines, for new projects. Keep it up to date |
 | `build.sh` | Builds the ROMs |
 
-## Files in a ROM (ROM Filing System)
+## How to use each part
 
-`tools/rfs_rom.py` packs files into a 16 KB sideways ROM. It needs no plugin and no leads. Run `./build.sh` once first.
+The [reference guide](docs/reference/README.md) has every command and option, in chapters:
 
-```
-tools/rfs_rom.py [--remote] OUT.rom FILE[,NAME[,LOAD[,EXEC]]] ...
-```
-
-Names are 1 to 10 characters, addresses are hex. The largest single file is about 15,600 bytes, or 14,800 with `--remote`; files that don't fit are refused.
-
-With `rom/rfs_demo.rom` in a sideways ROM socket (not the OS socket), type:
-
-| Command | Expect |
+| Chapter | What it is for |
 | --- | --- |
-| `*ROM` | Selects the ROM Filing System |
-| `*CAT` | `*ONEROM*`, `HELLO`, `SPEED`, `BIG`, `KEYS`, `LOOP` |
-| `CHAIN "HELLO"` | `Hello from a One ROM` |
-| `CHAIN "SPEED"` | Times loading 8 KB and checks it: about 1,300 bytes/s, `0 errors` |
-| `*RUN LOOP` | Nothing: it runs until Ctrl-Break, for `plugin/README.md`'s test without RESET |
-| `*EXEC KEYS` | Types a `PRINT` line; shows `Typed by *EXEC` and `42` |
+| [Trace](docs/reference/trace.md) | Recording the bus, waiting for an address or a change in memory, live text |
+| [Remote control](docs/reference/remote-control.md) | Typing on a Master from the PC, and resetting it |
+| [Memory](docs/reference/memory.md) | Reading and writing its memory, and seeing its screen |
+| [File transfer](docs/reference/file-transfer.md) | Copying files to and from its discs |
+| [ROMs in the One ROM](docs/reference/roms.md) | Files with no disc, and your own sideways ROMs |
+| [Gotek](docs/reference/gotek.md) | Changing the disc image |
+| [MegaROM](docs/reference/megarom.md) | Reading the system ROM, and changing it |
+| [Debugger](vscode/README.md) | Debugging from VS Code |
 
-`node tools/selftest_rfs.mjs` checks all this in jsbeeb on a Model B (OS 1.20) and a Master (MOS 3.20 and 3.50). On a real Master with MOS 3.50, with the ROM in a Fire 28 A, `*CAT` lists the files and `SPEED` loads 8 KB in 5.67 s (1,444 bytes/s) with 0 errors.
-
-## Remote control of a Master
-
-A ROM made by `rfs_rom.py --remote` also lets the PC control a Master over USB. It needs no RESET lead. Without `--remote` the ROM has none of this in it, and tracing works just the same.
-
-**It is on from when the Master starts,** and after every reset. `*REMOTE OFF` stops it until the next reset, or `*REMOTE ON`. Tracing never needs it. `files` and `rom` can change a running Master from one kind of ROM to another: if remote control is on, they type `*REMOTE OFF` first, as the ROM can't be changed while the Master is using it. Tested in an emulator with MOS 3.20 and 3.50.
-
-```
-tools/onerom_remote.py state               # what is the BBC doing?
-tools/onerom_remote.py prompt              # get back to BASIC's prompt, and check it is there
-tools/onerom_remote.py type 'CHAIN "HELLO"'
-tools/onerom_remote.py run '*ROMS'         # type it and show the reply
-tools/onerom_remote.py shift               # show the next page of paged output
-tools/onerom_remote.py read 2FF0 30        # show &30 bytes of the BBC's memory from &2FF0
-tools/onerom_remote.py write 2FFE 11 22    # write bytes to the BBC's memory
-tools/onerom_remote.py load FILE 3000      # put a file in the BBC's memory
-tools/onerom_remote.py screen              # show the text on the BBC's screen, in mode 7
-tools/onerom_remote.py press ctrl-a f1     # keys by name; also shift-f1, left, copy, tab and so on
-tools/onerom_remote.py hold ctrl           # hold down shift, ctrl or both, until "release"
-tools/onerom_remote.py escape
-tools/onerom_remote.py break               # as the Break key; power-on is the harsher kind
-tools/onerom_remote.py files NEW.rom       # swap in other files, until the One ROM restarts
-tools/onerom_remote.py rom MYROM           # or any sideways ROM of your own
-tools/onerom_remote.py program NEW.bin     # program the One ROM, keeping the BBC safe meanwhile
-```
-
-### Another disc in the Gotek
-
-```
-tools/onerom_gotek.py status               # which image is in
-tools/onerom_gotek.py select 3             # put in image 3
-```
-
-**Only for a Gotek with FlashFloppy.** It steps the drive to track 254, and would drive a real one against its stop. DFS only, for now.
-
-### Files on the Master's own discs
-
-```
-tools/onerom_files.py ls                   # the current directory. --json is for programs
-tools/onerom_files.py get PROG             # from the Master to the PC
-tools/onerom_files.py put notes.txt NOTES --text
-```
-
-`deploy` brings the Master up to date with a build, much as rsync does:
-
-```
-beebasm -i game.6502 -fo build             # -fo is new: not in a released BeebASM yet
-tools/onerom_files.py deploy build --replace --run '*RUN GAME'
-```
-
-- The Master reads each file, and the PC compares it with the new one in blocks of 256 bytes. A file that is the same isn't written.
-- Only the blocks that are different go over USB. If the file is still the same length, only those are written to the disc. If not, or if it has changed in more than 8 places, the Master saves all of it again.
-- A file whose length has changed and that is too big for the Master's free memory is sent whole.
-- `--dry-run` says what would be sent. Locked files are never changed. Files that are no longer in the build are left there.
-
-They use whatever filing system, drive and directory the Master is using, so choose those first with `run '*ADFS'` or `run '*DIR WORK'`. `put` doesn't write over a file without `--replace`, and reads every file back to check it.
-
-The PC puts a 610-byte helper (`rom/files.6502`) in free memory and has BASIC `CALL` it. It uses the standard calls, `OSFILE`, `OSFIND`, `OSBGET`, `OSBPUT`, `OSGBPB` and `OSARGS`. `put` sends the file to free memory just below that, wherever the program will run, and the Master saves it from there. `--load` and `--exec`, or a `.inf` file, give the addresses that go with it on the disc. So in mode 7, `put HELLO --load 2000 --exec 2000` with a file of &2C bytes does the same as `*SAVE HELLO 7600 +2C 2000 2000`. Bytes go to the Master as `load` sends them. They come back faster: the helper runs through its buffer in a tight loop, and the PC takes them from a recording of the bus, 256 bytes in 1.2 ms.
-
-It needs BASIC's prompt. The program and its variables are left alone, but free memory just below `HIMEM` is used, as much as the file needs. A file bigger than that goes in pieces. `tools/selftest_files.py` tests it all on emulated Masters.
-
-### How it works
-
-The PC writes to a mailbox in the One ROM's copy of the ROM, and while remote control is on the MOS polls the ROM 100 times a second. With the trace plugin and its PHI2 lead, the PC also watches the bus to see that the BBC took each byte.
-
-`run` needs the plugin and PHI2. It types a line, collects what the Master prints through live decoding, and stops when BASIC's prompt comes back. It holds Shift down meanwhile, so paged output such as `*HELP MOS` doesn't stop. If the line never finishes, it is stopped with Escape.
-
-`press ctrl-a` sends what Ctrl-A puts in the keyboard buffer. `hold` is for programs that look at the keys themselves, with `INKEY(-1)`, `INKEY(-2)` or `OSBYTE` 118, 121 and 129: the ROM answers for the keyboard, and gives the same answers as the real keys in an emulator with MOS 3.20 and 3.50. A real Master with MOS 3.50 gives them too. The Shift that `run` holds is only for paged output, and programs don't see that one. As at the keyboard, Shift and Ctrl held together stop the MOS printing, and `state` then says it is waiting for Shift. `release`, `prompt` and any `run` let go of both. A game that reads the keyboard's hardware itself won't see them, and other keys can't be held.
-
-`run`, `type` and `press` send nothing unless the Master is waiting for input. `state` tells these apart from the bus: waiting for input, waiting for Shift, busy, parked, running with remote control off, or crashed.
-
-`read` works while a program runs, at about 3,500 bytes a second. The ROM reads the bytes on each poll, and the PC takes them from the bus, with their addresses to check them by. It refuses &FC00 to &FEFF, where reading can change the hardware, and &8000 to &BFFF, where it would only see its own ROM. 7 KB of the MOS read this way from a real Master was right in every byte.
-
-`screen` shows what is on a mode 7 screen now, whoever put it there, and works while the Master is waiting for Shift. Graphics and the other modes aren't shown yet.
-
-`write` and `load` change &0000 to &7FFF only, and read it back. They refuse the stack and the bytes the MOS and this ROM are using. Each write is done once. 16 KB takes under 3 seconds. Whole pages go by way of the part of the ROM that holds the files, which is put back afterwards, so don't load a file from the ROM at the same time. If the PC is stopped part way, send the files again with `files`. To run a BASIC program put at `PAGE` this way, type `OLD` first.
-
-`program` first parks the Master in a loop in its own RAM. Without that, the MOS goes on polling a ROM that isn't there and runs whatever it finds. When the new ROM is back the Master is reset. On a real Master it took 13 seconds, with nobody touching the machine (26 December 2026). The new image must also hold a ROM from `rfs_rom.py`, of either kind, or the Master stays parked until Ctrl-Break.
-
-It needs the MOS's interrupts, so it can't recover a crashed machine; that needs the RESET lead. OS 1.20 has no such polling, so it doesn't work on a Model B. Proven on a real Master with MOS 3.50 (26 December 2026): typing, Escape, both resets, and loading a file after swapping the ROM with no Break. Just after a reset the BBC can take over 10 seconds to start reading its keyboard; what was sent waits for it.
-
-## Live text from a Master
-
-With the plugin and its PHI2 lead, the One ROM decodes the Master's instructions as they run and sends the PC what it prints:
-
-```
-tools/onerom_trace.py vdu
-```
-
-It is off unless this is running, and Ctrl-C stops it. It needs nothing from the ROM. See "Live decoding" in `plugin/README.md`.
-
-## Reading a Master's MegaROM
-
-```
-tools/read_megarom.py OUT.rom
-tools/read_megarom.py OUT.rom --compare OTHER.rom
-```
-
-This reads the whole 128 KB system ROM with nobody at the Master. It puts a small program in the One ROM's files, runs it by remote control and collects the hex it prints. Each page has check bytes, and damaged ones are asked for again. On a real Master it took 44 seconds, and the result was the same, byte for byte, as an existing image of MegaROM 3.53.
-
-`node tools/selftest_megarom.mjs IMAGE.rom` tests it on an emulated Master. The images are Acorn's copyright, so don't put them in this repository.
-
-## Programming the MegaROM's One ROM with the Master on
-
-This needs two One ROMs on USB: the one with the trace plugin, and the one in the MegaROM socket.
-
-```
-tools/program_megarom.py IMAGE.rom              rehearse: programs nothing
-tools/program_megarom.py IMAGE.rom --firmware NEW.bin
-```
-
-`IMAGE.rom` is the MegaROM image inside `NEW.bin`. It must be what the Master is running now, and that is checked first. The Master then waits in RAM with interrupts off until the same MegaROM is back, and carries on without a reset. If the programming fails, it goes on waiting: don't press Break, but program the One ROM again.
-
-## Changing a ROM in a Master's MegaROM
-
-```
-tools/change_megarom.py --ask                    can the One ROM do it?
-tools/change_megarom.py NEW.rom 13 --rehearse    everything but the switch
-tools/change_megarom.py NEW.rom 13               put it in bank 13
-```
-
-This needs two One ROMs on USB: the one with the trace plugin, and the MegaROM's, with the Host Control in `host_control_master/`. It loads the ROM and `rom/mega_put.bin` into the Master, has the Master make the change, and checks the MegaROM over USB. It takes about 30 seconds. The Master must be at BASIC's prompt. It refuses to overwrite a BASIC program, or to replace the language that is running.
-
-The rest of this section is how it works, and how to do it by hand.
-
-**From the PC** this works: write the bank over USB, then put the ROM's type in the MOS's table. See section 4 of `docs/acorn-one-rom-guide.md`.
-
-**From the Master** this works too, proven with MOS 3.50. The program below needs the changed Host Control plugin in `host_control_master/`, which has heard every read of a real Master. One ROM's stock plugin can't: it counts chip select pulses, and the Master wires the MegaROM's select to 0V.
-
-`rom/mega_put.bin` loads at &2000 and the new 16 KB ROM at &3000:
-
-```
-?&70=13
-CALL &2000
-```
-
-&70 holds the bank, 10 to 14. Two safer values to start with:
-
-- **0 only asks** the One ROM what it is serving. No ROM is needed at &3000. ?&71 is then 10.
-- **The bank + 128 rehearses:** everything but the switch. ?&71 is then 11.
-
-The program copies the MegaROM to the One ROM's spare RAM slot, puts the new ROM in the copy, and reads that ROM back. It also compares the copy's MOS with the running one, and switches to the copy only if both are right. ?&71 is then 0; otherwise there was no switch, and the message says why.
-
-It talks to the One ROM through ROM 11, or ROM 9 on MOS 3.20, and the replies replace the last 264 bytes there. Nothing uses them in those versions. After a switch the ROM is whole again; otherwise the replies stay until the One ROM loses power.
-
-Each run starts from the MegaROM in flash, so it undoes a change made earlier to another bank.
-
-The ROM's commands work at once, without a Break. The program puts the ROM's type byte in the MOS's table of ROMs, at &2A1 + bank, which is what the `I` option of `*SRLOAD` does in MOS 3.50. A ROM that sets itself up at a reset, such as a filing system, may still need a Break.
-
-The MOS makes that table again at Ctrl-Break. If the bank is unplugged, `*INSERT 13` keeps the ROM after that.
-
-The change lasts until the One ROM loses power. `node tools/selftest_mega_put.mjs IMAGE.rom` tests it on an emulated Master.
+The rest of this page is about the test ROM for a Model B.
 
 ## How the ROM keeps the trace predictable
 

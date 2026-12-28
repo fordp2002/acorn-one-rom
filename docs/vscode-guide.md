@@ -170,7 +170,7 @@ It worked the first time only because an emulated Master starts with zeros in it
 
 ## 5. Load it on the Master
 
-The One ROM tools copy the program over the USB lead and create the file `HELLO` on the Master's disc. The "send to the Master" task in your `tasks.json` runs them for you.
+The One ROM tools copy the program over the USB lead and create the file `HELLO` on the Master's disc. The "send to the Master" task in your `tasks.json` runs them for you. [File transfer](reference/file-transfer.md) in the reference guide says how that works.
 
 1. Put a disc in the Master that you don't mind changing. A file called `HELLO` on it will be replaced.
 2. On the Master, get to BASIC's prompt, and choose the disc with `*DISC` or `*ADFS`.
@@ -276,7 +276,7 @@ If the program has more than one file, add a "send" task for each, and list them
 
 Set your breakpoint and press F5. Then on the Master type `*ROM` and `*RUN HELLO`.
 
-**There is more it can do:** watch a range of memory, wait for the 17th time, look at the Master's RAM and the call stack, and debug a sideways ROM. [The debugger's own page](../vscode/README.md) has all of it.
+**There is more it can do:** watch a range of memory, wait for the 17th time, look at the Master's RAM and the call stack, and debug a sideways ROM. [The debugger's own page](../vscode/README.md) has all of it, and the [reference guide](reference/README.md) covers the other tools.
 
 ## 10. When it goes wrong
 

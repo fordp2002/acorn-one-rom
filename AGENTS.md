@@ -20,7 +20,7 @@ They need a shell on the PC that the One ROM is plugged into. Without one you ca
 
 `docs/acorn-one-rom-guide.md` section 10 has the full list, with reasons. At the least:
 
-1. **Never use `onerom program` on a One ROM in a computer that is switched on.** The computer crashes. Use `tools/onerom_remote.py program`, or `tools/program_megarom.py` for the MegaROM's.
+1. **Never use `onerom program` on a One ROM in a computer that is switched on.** The computer crashes. Use `tools/onerom_remote.py program`, or `tools/program_megarom.py` for the MegaROM's. Both are for revision A boards only, for now.
 2. **Ask the user before** you program a One ROM, reset the machine, or first write to a disc. Never format or delete without asking.
 3. **Look first:** `tools/onerom_remote.py state`. If a program is running that isn't yours, leave it alone.
 4. **One small change at a time,** checked before the next, and one tool at a time. Leave the Master at BASIC's prompt.
@@ -29,7 +29,8 @@ They need a shell on the PC that the One ROM is plugged into. Without one you ca
 
 ## Where things are
 
-- `docs/user-guide.md`: setting up, wiring, every command, and what error messages mean.
+- `docs/user-guide.md`: setting up, wiring, finding a bug, and what to do when it goes wrong.
+- `docs/reference/`: every command and option, its limits and its messages, one file for each subject. Start at its `README.md`.
 - `docs/vscode-guide.md`: assembling, testing, loading and debugging a program from VS Code.
 - `docs/acorn-one-rom-guide.md`: hardware facts, how each part works, and what went wrong. Read the part you are changing.
 - `README.md`: what each file is, and what else must be installed.
@@ -42,4 +43,5 @@ Every tool in `tools/` that is run from the command line has `--help`.
 - Try it without the real machine first. These need no hardware: `tools/selftest_remote.py`, `tools/selftest_files.py`, `tools/selftest_gotek.py`, `tools/selftest_change_megarom.py`, and `make -C plugin test`. Code that runs on the Acorn is tested in jsbeeb with `tools/selftest_*.mjs`.
 - **Never commit** Acorn's ROMs, recordings of a machine (they contain parts of them), or One ROM serial numbers. This repository is public.
 - Say what was tested on a real machine and what only in an emulator.
-- Add what you learn to `docs/acorn-one-rom-guide.md`.
+- Add what you learn to `docs/acorn-one-rom-guide.md`. If you change what a command does, change its page in `docs/reference/` too.
+- The user guides say what to do, in few words. How a thing works belongs in `docs/reference/`.

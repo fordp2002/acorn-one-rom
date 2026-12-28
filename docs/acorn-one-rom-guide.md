@@ -308,7 +308,7 @@ tools/onerom_trace.py trigger 70 NAME --on write --first OSWORD --count 3  # the
 - **A byte that changes as it is read makes it lose its place.** `mega_put` polls replies that the other One ROM changes at any moment, and the CPU and the trace One ROM don't read the bus at quite the same instant. Recordings of a real run, covering about a third of it, have two mismatches, both the same: the trace One ROM saw the new value, the CPU went round its loop again as if it hadn't, and the decoder took the other branch. The decoder finds its place again in under a thousand cycles. The same loops run wholly in RAM gave no mismatches in 10 million instructions. If a program must poll such a byte, take its result from memory, not from what it prints.
 - Live decoding is for the Master's 65C12 only. The Model B's NMOS 6502 isn't done.
 
-`plugin/README.md` has the wiring, the serial protocol, the tests and the limits.
+[The reference guide](reference/trace.md) has every command and option. `plugin/README.md` has the wiring, the serial protocol, the tests and the limits.
 
 ## 9. Testing in an emulator
 
@@ -401,6 +401,7 @@ Take these, with their tests:
 | 27 December 2026 | A One ROM took a USB hub down: unplug USB before switching the machine off (section 10) |
 | 27 December 2026 | Memory and files up to 6 times faster, straight over USB. Remote control, triggers, both resets, the debugger with its own source, and files up to 12 KB on a disc tried on a real Master |
 | 27 December 2026 | Plugin 0.10.1 keeps its place while the Master uses a disc |
+| 28 December 2026 | [Reference guide](reference/README.md) started, in chapters. The details of each command moved there from the README and the plugin's page. `onerom_remote.py program` and `program_megarom.py` name the board as a Fire 28 A whatever it is, so they are for revision A only until that is changed |
 | 28 December 2026 | The debugger can wait for memory to be written or read. Tried on a made-up Master only |
 | 28 December 2026 | The debugger shows main RAM at any place in the recording. Tried on a real Master, by its owner, with `examples/clear.6502` |
 | 28 December 2026 | `rescue --clean` cured a Master that crashed again after every Break |

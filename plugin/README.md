@@ -4,7 +4,7 @@
 
 A One ROM user plugin that resets a 6502 host and records its data bus, one byte per PHI2 cycle, until the buffer is full. One ROM keeps serving its ROM. `../tools/onerom_trace.py` runs it from the PC.
 
-**Status:** version 0.10.3 (its change since 0.10.2, for ACCCON's TST bit, is proven on a real Master through a Break), which records what leads up to an address being run, read or written, in a chosen bank if wanted, the Nth time or after other things have happened, with a copy of the machine's RAM (see "Recording up to an address" below). That and live decoding are proven on a real Master. On a real One ROM (Fire 28 A, firmware 0.8.2, no leads) version 0.1.0 started, talked over USB and loaded ROM images. Version 0.2.0, which adds revisions A and B, ran on a Fire 28 A in a running Master (MOS 3.50) with no leads fitted: its serial port and ROM loading work, and a capture ends cleanly with no samples. **Version 0.4.0 made the first real recording on 26 December 2026,** from that Master with only PHI2 connected: 393,212 cycles of the MOS at the BASIC prompt. PHI2 was a steady 2 MHz. `decode6502` gave 107,503 lines with no failed predictions (started 5 bytes in), and all 106,868 instructions it placed in the MOS match the MOS 3.50 ROM. Ten recordings of `LOOP` (3,932,120 cycles) then had every byte right. A capture from a reset was proven on a Master on 28 December 2026, with the RESET lead on PL7 pin 2 (see "The RESET lead on a Master" below).
+**Status:** version 0.10.3 (its change since 0.10.2, for ACCCON's TST bit, is proven on a real Master through a Break), which records what leads up to an address being run, read or written, in a chosen bank if wanted, the Nth time or after other things have happened, with a copy of the machine's RAM. That and live decoding are proven on a real Master. On a real One ROM (Fire 28 A, firmware 0.8.2, no leads) version 0.1.0 started, talked over USB and loaded ROM images. Version 0.2.0, which adds revisions A and B, ran on a Fire 28 A in a running Master (MOS 3.50) with no leads fitted: its serial port and ROM loading work, and a capture ends cleanly with no samples. **Version 0.4.0 made the first real recording on 26 December 2026,** from that Master with only PHI2 connected: 393,212 cycles of the MOS at the BASIC prompt. PHI2 was a steady 2 MHz. `decode6502` gave 107,503 lines with no failed predictions (started 5 bytes in), and all 106,868 instructions it placed in the MOS match the MOS 3.50 ROM. Ten recordings of `LOOP` (3,932,120 cycles) then had every byte right. A capture from a reset was proven on a Master on 28 December 2026, with the RESET lead on PL7 pin 2 (see "The RESET lead on a Master" below).
 
 The Master in all these tests has MOS 3.50, in a 3.53 MegaROM.
 
@@ -71,36 +71,19 @@ onerom firmware build --board fire-28-d --plugin usb --plugin file=build/trace_p
 
 ## Use
 
+The [reference guide](../docs/reference/trace.md) has every command and option. To see that it works:
+
 ```
 ../tools/onerom_trace.py status
-../tools/onerom_trace.py capture first
-../tools/check_capture.py first.bin
+../tools/onerom_trace.py decode --seconds 10     with PHI2, on a Master
+../tools/onerom_trace.py capture first           with the RESET lead: this resets the machine
 ```
 
-`--rom FILE` serves another image from the reset onwards. If it is smaller than the ROM being served, `--pad low`, `high` or `mirror` says how to fill the rest. `--slot N` serves a stored ROM. `--help` lists the rest.
-
-### Without the RESET lead
-
-`capture NAME --no-reset` records the host as it runs, for up to about 0.2 seconds, and never touches RESET. Only PHI2 need be wired. To check the whole path, run the loop in the RFS demo ROM, whose every bus byte is known:
-
-```
-*RUN LOOP                                     on the BBC, after *ROM
-../tools/onerom_trace.py capture loop --no-reset
-../tools/check_loop.py loop.bin
-```
-
-Ctrl-Break ends the loop. `decode6502` can start in the middle of a program, but may guess a register wrongly at first and then report false errors, so don't judge such a capture by its error count.
+`../tools/check_capture.py first.bin` checks a capture of the Model B's test ROM.
 
 ## Live decoding
 
-The One ROM can decode a Master's instructions as they run. It needs only PHI2.
-
-```
-../tools/onerom_trace.py vdu                  show what the Master prints, until Ctrl-C
-../tools/onerom_trace.py decode --seconds 10  check that it keeps up
-```
-
-`vdu` sends the PC each byte that goes through OSWRCH's `JMP (&020E)`, with the character in A. `--codes` shows VDU codes as numbers and `--raw` writes the bytes themselves. It can't see text a program writes straight into screen memory.
+The One ROM decodes a Master's instructions as they run. It needs only PHI2. `vdu`, `decode` and `trigger` use it: see [Trace](../docs/reference/trace.md) in the reference guide. `vdu` sends the PC each byte that goes through OSWRCH's `JMP (&020E)`, with the character in A.
 
 **How it works.** DMA puts the bus in a 32 KB ring. The decoder has only the data, so it follows the registers and flags to know how long each instruction takes. It checks every value the CPU writes that it can predict. If one is wrong it forgets everything and finds its place again, which takes up to about 15,000 cycles (7.5 ms) in normal use.
 
@@ -131,126 +114,9 @@ The C alone, from flash, took 55 at the prompt.
 
 ## Recording up to an address
 
-```
-../tools/onerom_trace.py trigger 5007 crash                 wait for &5007, keep what led to it
-../tools/onerom_trace.py trigger E568 irq --before 100000   record 100,000 cycles first, then look
-```
+This is how `trigger` works and what has been measured. How to use it is in the reference guide, under [Trace](../docs/reference/trace.md#waiting-for-an-address), and [Memory](../docs/reference/memory.md#the-traces-copy-of-ram) for the copy of RAM.
 
-The Master runs on: nothing stops it. When its program reaches the address, the One ROM records 1,024 more cycles (`--after`) and sends everything it holds, up to about 0.2 seconds of the bus from before. The tool writes `NAME.bin` and `NAME.txt`, and shows the last instructions before the address if `decode6502` is there to decode them:
-
-```
-Reached &5007
-400367 cycles before it and 1025 from it on are in once.bin
-Registers before that instruction: PC=5007 A=41 X=00 Y=00 S=?? nvdiZc
-Cycles from there, address, instruction, and the registers after it:
-        -7 : 5005 : D0 FD    : BNE 5004       : A=41 X=01 Y=00 SP=?? N=0 V=0 D=0 I=0 Z=0 C=0
-        -4 : 5004 : CA       : DEX            : A=41 X=00 Y=00 SP=?? N=0 V=0 D=0 I=0 Z=1 C=0
-        -2 : 5005 : D0 FD    : BNE 5004       : A=41 X=00 Y=00 SP=?? N=0 V=0 D=0 I=0 Z=1 C=0
->       +0 : 5007 : 85 70    : STA 70         : A=41 X=00 Y=00 SP=?? N=0 V=0 D=0 I=0 Z=1 C=0
-```
-
-In the flags, a capital is set, a small letter clear and `?` not known. Ctrl-C, or the end of `--seconds`, keeps what came just before that instead, and so does a clock that stops.
-
-- **It must be the first byte of an instruction** that runs, unless you watch memory (below). An interrupt that comes just before the instruction there doesn't count.
-- An address from &8000 to &BFFF is in all the sideways banks. Use `--in` to choose one (below).
-- **It doesn't look until it is sure of its place,** at most about 7.5 ms after it starts in normal use, nor until it has the cycles `--before` asks for. An address passed only in that time is missed.
-- `--before` and `--after` can add up to 356,336 cycles on a Fire 28 A. Without `--before` it looks at once and keeps what there is.
-
-### Watching memory
-
-```
-../tools/onerom_trace.py trigger 70 NAME --on write               the next write to &70
-../tools/onerom_trace.py trigger 70 NAME --on write --value 9C    ... of the byte &9C
-../tools/onerom_trace.py trigger FE30 NAME --on write             the next change of ROM bank
-../tools/onerom_trace.py trigger 7C00 NAME --on access --to 7FFF  any use of the mode 7 screen
-```
-
-`--on` can be `read`, `write` or `access`, which is either. It names the instruction, with the byte:
-
-```
-&0070: the instruction at &B382 wrote &9C
-```
-
-- **Reading a pointer counts as a read:** `LDA (&70),Y` reads &70 and &71 as well, and `JMP (&020E)` reads &020E and &020F.
-- **Pushes and pulls count once S is known,** and so do what an interrupt pushes and `JSR`, `RTS` and `RTI`. The One ROM learns S only when the program runs `TXS` with a known X, after recording has started. BASIC and the MOS seldom do. If S isn't known at the end, the tool says so. An instruction that pushes several bytes counts once.
-- **These don't count:** fetching instructions; what an interrupt reads; and reads that the CPU makes but doesn't use.
-- **An index it doesn't know yet** hides the address, so it can miss an access soon after it starts.
-- A write to a ROM's address is reported with the byte on the bus, which may be the ROM's.
-- With `--value`, many accesses near that byte but not of it can make it fall behind. It says so if it does.
-
-### A copy of the Master's RAM
-
-```
-../tools/onerom_trace.py trigger 5007 NAME --cache 256       zero page, as it was when &5007 was reached
-../tools/onerom_trace.py trigger 5007 NAME --cache "&8000"   all of main RAM
-```
-
-`--cache` is one past the highest address to keep: 0 is off, which is the default, 256 is zero page, 512 adds the stack, and 32768 or `&8000` is the most. Unlike the other addresses it is decimal, or hex after `&` or `0x`. The One ROM can't read the Master's memory, so it puts the copy together from what it sees the program read and write while it waits. `NAME.ram` has it as it was just before the instruction, with `..` for a byte that hasn't been seen:
-
-```
-RAM before that instruction: 59 of the 256 bytes from &0000 to &00FF are known, from the last 4.98 seconds. They are in NAME.ram
-  0070  40 .. .. .. .. .. .. .. .. .. .. .. .. .. .. ..  @...............
-```
-
-- **It never guesses.** If the decoder falls behind or loses its place, it may have missed writes, so it forgets everything and starts again: that is why it says how many seconds the copy covers. A write with an index that it doesn't know makes it forget the 256 bytes that could have changed.
-- **Only main RAM.** Shadow RAM, which has the same addresses from &3000, is left out, and so is a screen in it. Until the program has used ACCCON it can't tell them apart, and keeps nothing from &3000 up: give it `--acccon`.
-- **The stack's page needs S,** as for watching pushes and pulls above. If S isn't known at the end, that page isn't shown.
-- Bytes that were only run as instructions aren't in it, nor the vector that an interrupt reads.
-- It takes 2 bytes of the recording's room for each address, so all of main RAM leaves about 0.16 seconds instead of 0.2.
-- It takes about 7 clocks more for each cycle. With `--cache 0` it takes none.
-
-### The Nth time, and one thing after another
-
-```
-../tools/onerom_trace.py trigger E7EE NAME --count 3                               the third character printed
-../tools/onerom_trace.py trigger 70 NAME --on write --first 5007                   the first write to &70 after &5007 runs
-../tools/onerom_trace.py trigger E7EE NAME --first OSWORD --first 'E7EE --count 4'  the fifth character after an OSWORD call
-```
-
-`--first` is something that must happen before it starts looking. It takes an address and any of `--on`, `--to`, `--value`, `--in` and `--count`, in quotes. Give up to three, which must happen in that order. Each starts to count only after the one before, and one instruction can't be two of them. The tool says how long before the end each came:
-
-```
-17 cycles before it came the instruction at &5018
-12 cycles before it came a write to &01BF
-```
-
-If time runs out, it says which had happened and how many times the next one did. If that count is lower than you expected, look for a warning that it fell behind.
-
-### Names
-
-An address can be one of the MOS's names, such as `OSWRCH`, `WRCHV` or `ROMSEL`, with `+N` or `-N` in hex after it if you like. `--labels FILE` adds your own, from what `beebasm -d` prints or lines like `name = &1234`. A label wins over a hex number that looks the same, and `&` in front always means hex. The list of instructions shows the names too:
-
-```
-        -6 : C:9056 : 20 EE FF : JSR FFEE       : ...  ; OSWRCH
-```
-
-BASIC prints through WRCHV without calling `OSWRCH`, so to catch every character use the address that WRCHV holds: &E7EE in MOS 3.50.
-
-### Sideways banks, shadow RAM and the MOS's own RAM
-
-The Master has several memories at some addresses. `--in` chooses one, whether you wait for an address to be run or watch memory:
-
-```
-../tools/onerom_trace.py trigger 8000 NAME --in 9                              &8000 in bank 9
-../tools/onerom_trace.py trigger 3000 NAME --on write --to 7FFF --in shadow    the shadow screen
-```
-
-| `--in` | Addresses | Paged in by |
-| --- | --- | --- |
-| `0` to `F` | &8000-&BFFF | ROMSEL (&FE30) bits 0 to 3: a sideways ROM or RAM |
-| `andy` | &8000-&8FFF | ROMSEL bit 7. It hides that part of the bank |
-| `mos`, `hazel` | &C000-&DFFF | ACCCON (&FE34) bit 3, Y: clear is the MOS, set is HAZEL |
-| `main`, `shadow` | &3000-&7FFF | ACCCON bit 2, X. For the VDU drivers, which are instructions at &C000-&DFFF in the MOS, bit 1, E, instead |
-
-Shadow RAM is also called LYNNE. With or without `--in`, the tool says which memory it was: `&7E31 in shadow RAM: the instruction at &CE50 wrote &5A`. In the list of instructions, `9:` before an address is the bank, `R:` ANDY and `H:` HAZEL.
-
-- **It learns the registers from the program,** when that writes or reads them with absolute addressing. Until then nothing matches `--in`. A Master with MOS 3.50 was seen to use both at the prompt within seconds. If ACCCON isn't used, find it with `PRINT ~?&FE34` and give it with `--acccon`.
-- It forgets them if it loses its place or falls behind, until they are used again.
-- In a bank, do &8000 to &8FFF and &9000 to &BFFF separately, because ANDY can hide the first.
-- The registers are in `NAME.txt` as `romsel` and `acccon`.
-- Following them takes no more time, as the C already did those instructions.
-
-**Tried on a real Master with MOS 3.50 (26 December 2026):** BASIC's `?&4000=165` in main RAM and not in shadow; a letter printed by the VDU drivers in shadow RAM; a function key's text in ANDY; `*SRREAD` from bank 4; `*CAT` in HAZEL; and MOS polling of bank 9, which wasn't found when looking in bank C. The tests agree with `decode6502` on the bank for 26,000 instructions of a recording, and try each rule above on a program written for it. The rules are also those of b-em and jsbeeb.
+**Banks and memories, tried on a real Master with MOS 3.50 (26 December 2026):** BASIC's `?&4000=165` in main RAM and not in shadow; a letter printed by the VDU drivers in shadow RAM; a function key's text in ANDY; `*SRREAD` from bank 4; `*CAT` in HAZEL; and MOS polling of bank 9, which wasn't found when looking in bank C. The tests agree with `decode6502` on the bank for 26,000 instructions of a recording, and try each rule above on a program written for it. The rules are also those of b-em and jsbeeb.
 
 **How it works.** Live decoding knows the address of every instruction, so no address leads are needed. The ring holds only 16 ms, so all that comes into it is copied to a bigger one in the spare RAM. Before each instruction the assembler compares its address with the wanted one, and if they match leaves it to the C, which checks that it isn't an interrupt. This takes 1 clock more for each cycle: 12.5 at the BASIC prompt. To watch memory it uses another table of routines, which look at the address first for the opcodes that might match, and leave a match to the C. For `--value` they first look for the byte in all the instruction's cycles, four at a time. To count, the assembler takes one off a number each time and goes on, so a loop of two instructions counted a million times took 17 clocks for each cycle. A count with `--value` is done by the C, which is slower.
 
@@ -261,6 +127,8 @@ Shadow RAM is also called LYNNE. With or without `--in`, the tool says which mem
 Watching memory, on the same day: the MOS's writes to &FE30, and the one &9C among 256 bytes that BASIC wrote to &70. With a busy BASIC program it took 15 to 21 clocks for each cycle, even looking for one byte in the whole of RAM, and nothing was lost. The tests compare every access in three recordings, 106,472 of them, with those that `decode6502` finds.
 
 Counts, sequences and the stack, on the same day: the third character of `HELLO`; the sixth of `AHELLO` as a sequence of three; 1,092,481 passes of a loop in 3 seconds with nothing lost; and a program's push, `JSR` and pull with S known.
+
+Following ROMSEL and ACCCON takes no more time, as the C already did those instructions. The copy of RAM takes about 7 clocks more for each cycle, and none when it is off.
 
 The copy of RAM, on the same day: 512 bytes that a BASIC loop wrote were all known, and all the same as `onerom_remote.py read` then showed. With all of main RAM kept, the prompt took 21 clocks for each cycle, printing numbers 23, a loop that copies memory 19, and one that pushes and pulls 19. The worst found was 48, in a tight loop of `LDA (&74,X)`, which the assembler leaves to the C. Nothing was lost. The tests compare the assembler's copy with the C's, and the C's with the last access that `decode6502` has for each address below &3000.
 

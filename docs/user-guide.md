@@ -99,7 +99,7 @@ For revision C, use `fire-28-c`, here and in section 4.
 
 ## 4. Program the One ROM and fit it
 
-> **Never use `onerom program` on a One ROM in a Master that is switched on.** The Master crashes as its ROM disappears. Do the first one on the desk. After that, `tools/onerom_remote.py program` can do it safely in place, with remote control on (section 9).
+> **Never use `onerom program` on a One ROM in a Master that is switched on.** The Master crashes as its ROM disappears. Do the first one on the desk. After that, on a revision A, `tools/onerom_remote.py program` can do it safely in place, with remote control on (section 9). It doesn't do revisions C and D yet: take those out to program them.
 
 **1.** With the One ROM **out of the Master**, connect it to the PC and check the revision:
 
@@ -350,7 +350,7 @@ It holds Shift down for you, so long lists don't stop part way. The others you'l
 | `rescue --clean` | The same, but as at power-on, for a Master that crashes again after `rescue`. It needs a second One ROM, on USB, serving the MegaROM, and MOS 3.50. Programs and anything in sideways RAM banks 4 to 7 are lost |
 | `press ctrl-a f1` | Presses keys by name. Also `shift-f1`, `ctrl-f1`, `left`, `right`, `up`, `down`, `copy`, `tab`, `delete`, `return`, or any one character. Add `--anyway` for a program that looks at the keyboard without stopping to wait |
 | `hold ctrl`, `release` | Hold down `shift`, `ctrl` or both, for a program that checks for them, and let go. Holding both stops the Master printing |
-| `program NEW.bin` | Programs the One ROM in place, in about 13 seconds. The Master is reset, so save your work first |
+| `program NEW.bin` | Programs the One ROM in place, in about 13 seconds. Revision A only, for now. The Master is reset, so save your work first |
 
 ### Another disc in the Gotek
 
@@ -437,15 +437,15 @@ tools/onerom_remote.py state                 what is the Master doing?
                        read ADDR LEN         show memory
                        write ADDR BYTE ...   change memory
                        load FILE ADDR        put a file in memory
+                       shift | escape | break | rescue
+                       press KEY ...         such as ctrl-a, shift-f1, left
+                       hold shift|ctrl       until: release
+                       program NEW.bin       program the One ROM in place
 
 tools/onerom_files.py  ls                    the files in the Master's current directory
                        get NAME [FILE]       copy one to the PC
                        put FILE [NAME]       copy one to the Master
                        deploy FOLDER         send what beebasm -fo FOLDER built
-                       shift | escape | break | rescue
-                       press KEY ...         such as ctrl-a, shift-f1, left
-                       hold shift|ctrl       until: release
-                       program NEW.bin       program the One ROM in place
 ```
 
 Changing the Gotek's image: `tools/onerom_gotek.py status` and `select N`.
@@ -467,4 +467,4 @@ Options for `trigger`:
 
 **In VS Code:** if you write in assembler, [the VS Code guide](vscode-guide.md) takes you from an empty folder to finding a bug on the Master. [The debugger](../vscode/README.md) does much of section 7 from your own source, with breakpoints and stepping both ways. That can be a program in RAM or a sideways ROM.
 
-**More detail:** the [plugin's page](../plugin/README.md) covers every option, how it works and its limits. The [project guide](acorn-one-rom-guide.md) is for building on this, and for the Master's system ROM, the MegaROM.
+**More detail:** the [reference guide](reference/README.md) covers every command and option, how each part works and its limits. The [project guide](acorn-one-rom-guide.md) is for building on this, and for the Master's system ROM, the MegaROM.
