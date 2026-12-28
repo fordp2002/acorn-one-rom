@@ -393,6 +393,7 @@ Take these, with their tests:
 - Can a One ROM serve as sideways RAM that survives the power-on clear?
 - Live decoding for the Model B.
 - Waiting for several breakpoints at once, for the debugger.
+- **To revisit: why is writing to the Gotek so slow?** A track should take one or two turns of the disc. On the real Master it takes about 7 in DFS and 14 in ADFS, where an emulated Master takes 1.8 and 2.7, with the same ADFS ROM. Loading is as fast as it should be. FlashFloppy 2.14 saves each write to the USB stick before it goes back to reading, so the Master probably misses the next sector. That is from its source, and not proven. To try: a faster USB stick, a newer FlashFloppy if the Gotek can run it, and a real disc drive to compare. Time 27,648 bytes with `OSFILE`: 17 s to save and 4 s to load in DFS, on 28 December 2026.
 
 ## 13. Changes
 
@@ -403,7 +404,7 @@ Take these, with their tests:
 | 27 December 2026 | Plugin 0.10.1 keeps its place while the Master uses a disc |
 | 28 December 2026 | [Reference guide](reference/README.md) started, in chapters. The details of each command moved there from the README and the plugin's page. `onerom_remote.py program` and `program_megarom.py` no longer say that every board is a Fire 28 A, which would have made `onerom` refuse images for C and D. They compare the image's board with the One ROM's first. Tested with a made-up Master; not yet used to program a real C or D |
 | 28 December 2026 | `deploy` takes files made by BeebASM's `-inf`, in place of a folder made by `-fo`, which never got into a published BeebASM. Tried on a real Master with DFS: new, unchanged and changed files, and a change in place. The same with ADFS 2.03, with paths such as `PROGS.HELLOWORLD`, on a 640 KB `.adl` image in a Gotek |
-| 28 December 2026 | Files too big for the free memory are written and read many sectors at a time, not a byte at a time. In emulation, writing 40,000 bytes takes 11.5 s, where it took 102 s (DFS) or 72 s (ADFS). On a real Master with ADFS, `put` went from 129 s to 57 s, with its check. A Gotek there takes about one turn of the disc to write each sector, in DFS and ADFS, and for `OSFILE` in DFS too |
+| 28 December 2026 | Files too big for the free memory are written and read many sectors at a time, not a byte at a time. In emulation, writing 40,000 bytes takes 11.5 s, where it took 102 s (DFS) or 72 s (ADFS). On a real Master with ADFS, `put` went from 129 s to 57 s, with its check. A Gotek there takes about one turn of the disc to write each sector, in DFS and ADFS, and for `OSFILE` in DFS too. That is probably the Gotek (section 12) |
 | 28 December 2026 | ADFS needs a power-on reset, not a plain Break, after its ROM is switched on (section 5) |
 | 28 December 2026 | Sections 5 to 8 of the VS Code guide, and breaking on a read, tried on a real Master with a test program in place of VS Code's window |
 | 28 December 2026 | The debugger can wait for memory to be written or read. Breaking on a write tried on a real Master, by its owner |
