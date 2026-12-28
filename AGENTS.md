@@ -24,7 +24,7 @@ They need a shell on the PC that the One ROM is plugged into. Without one you ca
 2. **Ask the user before** you program a One ROM, reset the machine, or first write to a disc. Never format or delete without asking.
 3. **Look first:** `tools/onerom_remote.py state`. If a program is running that isn't yours, leave it alone.
 4. **One small change at a time,** checked before the next, and one tool at a time. Leave the Master at BASIC's prompt.
-5. **Don't ask for a power cycle.** If the Master has crashed, `tools/onerom_remote.py rescue` resets it if the One ROM has a RESET lead. Otherwise ask the user to press Ctrl-Break.
+5. **Don't ask for a power cycle.** If the Master has crashed, `tools/onerom_remote.py rescue` resets it if the One ROM has a RESET lead (ask first). Otherwise ask the user to press Ctrl-Break.
 6. **Select a disc image only on a Gotek,** never on a real disc drive, which it could damage.
 
 ## Where things are

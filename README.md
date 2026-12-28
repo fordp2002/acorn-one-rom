@@ -23,7 +23,7 @@ This is a separate project, not part of either. Please report problems with thes
 | Program the One ROM that serves the MegaROM, with the Master on | Works on a real Master |
 | Change one ROM in the MegaROM from the PC, and use it without a Break | Works on a real Master |
 | Change one ROM in the MegaROM from the Master itself | Works on a real Master with MOS 3.53. 3.20 and 3.50 are tested in an emulator only |
-| Record and decode what a Master's 6502 does | Works on a real Master. Recording from a reset is tested in an emulator only |
+| Record and decode what a Master's 6502 does | Works on a real Master. Recording from a reset needs the RESET lead |
 | Read and write files on a Master's own discs, from the PC | Works on a real Master with DFS. ADFS is tested on emulated Masters only |
 | Debug a Master's program from VS Code, forwards and backwards | Works on a real Master, in its MOS, in a program in RAM and in a sideways ROM, with their own source |
 | Test ROM to diagnose a broken Model B | Tested on made-up captures only |
