@@ -349,15 +349,16 @@ def add_names(line: str, names: Names) -> str:
 	return line.rstrip() + "  ; " + ", ".join(found) if found else line
 
 
-def decoded(samples: bytes, decoder: str) -> list:
+def decoded(samples: bytes, decoder: str, accesses: bool = False) -> list:
 	"""What decode6502 says of a Master's bus: a line for each instruction, starting
 	with the number of its first cycle, from 1 in 8 hex digits, and lines about faults.
+	With accesses, before it come lines such as "Wr:   0070 = 9C" for its data, pointers and stack.
 
 	Using the slow 1 MHz hardware takes a cycle more or less depending on which half of
 	its clock that begins in, and nothing in a recording says which half it starts in. A
 	wrong guess makes the decoder lose its place, so try both, and keep the better one."""
 	def is_fault(line: str) -> bool:
-		return re.match(r"[0-9A-F]{8} : ", line) is None
+		return re.match(r"[0-9A-F]{8} : |(Rd|Wr): ", line) is None
 
 	best = None
 	for dropped in (0, 1):
@@ -365,7 +366,7 @@ def decoded(samples: bytes, decoder: str) -> list:
 		# cycles wrong.
 		words = bytearray(2 * len(samples[dropped:]))
 		words[::2] = samples[dropped:]
-		command = [decoder, "--machine=master", "-a", "-h", "-i", "-r", "-s", "-Y", "--phi2=", "--rnw=", "--sync=", "--rdy=", "--rst="]
+		command = [decoder, "--machine=master", "-a", "-h", "-i", "-r", "-s", "-Y", "--phi2=", "--rnw=", "--sync=", "--rdy=", "--rst="] + (["--mem=EEC"] if accesses else [])
 		p = subprocess.run(command, input=bytes(words), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
 		lines = p.stdout.decode("ascii", "replace").splitlines()
 		faults = sum(map(is_fault, lines))
@@ -374,7 +375,7 @@ def decoded(samples: bytes, decoder: str) -> list:
 		if not faults:
 			break
 	_, dropped, lines = best
-	return [line if is_fault(line) else "%08X%s" % (int(line[:8], 16) + dropped, line[8:]) for line in lines] if dropped else lines
+	return [line if is_fault(line) or line[2] == ":" else "%08X%s" % (int(line[:8], 16) + dropped, line[8:]) for line in lines] if dropped else lines
 
 
 def listing(samples: bytes, place: int, show: int, decoder: str) -> list:

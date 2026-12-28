@@ -25,6 +25,10 @@ DEVICE = os.path.join(PROJECT, "plugin", "build", "fake_device")
 SOURCE = os.path.join(PROJECT, "examples", "clear.6502")
 sys.path[:0] = [os.path.join(PROJECT, "tools"), os.path.join(HERE, "..", "adapter")]
 import source_map
+from memory import Memory
+from onerom_trace import decoded
+from recording import Recording, Step
+from vdu_text import DECODER
 
 BEEBASM = os.environ.get("BEEBASM", "beebasm")
 IRQ = 0xE000
@@ -254,7 +258,7 @@ def main() -> int:
 		with open(bus, "wb") as f:
 			f.write(make_bus(program, 0x2000, 30))
 		line = lines_of(open(source).read())
-		cases = [listing, saved, live, waiting, calls, disassembly, roms, unknown_bank, loading, refusals]
+		cases = [listing, saved, live, waiting, calls, disassembly, roms, unknown_bank, loading, refusals, truth, doubts, memory, packed]
 		if sys.argv[1:]:
 			cases = [case for case in cases if case.__name__ in sys.argv[1:]]
 		results = {}
@@ -312,6 +316,11 @@ def listing(folder, bus, source, line):
 	assert m.at(0x2004, b"\xE8").number == 7 and m.at(0x2004, b"\xEA") is None and m.at(0x2006, b"\x9D\x11\x22").number == 10
 	assert [one.address for one in m.breakpoint(os.path.join(where, "m.6502"), 8)] == [0x2005, 0x200A, 0x200F]
 	assert m.breakpoint(os.path.join(where, "m.6502"), 21) is None
+	# Names with values, but only those it can be sure of.
+	with open(os.path.join(where, "c.6502"), "w") as f:
+		f.write("ptr = &70\t\\ here\nnext = ptr+2: more = next - 1\nodd = ptr * 2\nIF 0\ntwo = 1\nELSE\ntwo = 2\nENDIF\nORG &2000\n.start RTS\nafter = start + 16\n")
+	subprocess.run([BEEBASM, "-i", "c.6502", "-list", "c.lst"], cwd=where, check=True, capture_output=True)
+	assert source_map.SourceMap(os.path.join(where, "c.lst")).constants == {"ptr": 0x70, "next": 0x72, "after": 0x2010}
 
 
 def saved(folder, bus, source, line):
@@ -706,7 +715,7 @@ def refusals(folder, bus, source, line):
 	with open(os.path.join(folder, "rom.6502"), "w") as f:
 		f.write(MINE)
 	subprocess.run([BEEBASM, "-i", "rom.6502", "-list", "rom.lst"], cwd=folder, check=True, capture_output=True)
-	for config, words in (({"listing": "none.lst"}, "none.lst"), ({"listing": "clear.6502"}, "isn't a listing"), ({"port": folder + "-none"}, "-none"), ({"bank": "G"}, "bank must be"), ({"roms": [{"bank": "7"}]}, "needs a"), ({"listing": "rom.lst"}, "Set \"bank\""), ({"cyclesAfter": 0}, "cyclesAfter"), ({"decoder": "nowhere"}, "no decoder")):
+	for config, words in (({"listing": "none.lst"}, "none.lst"), ({"listing": "clear.6502"}, "isn't a listing"), ({"port": folder + "-none"}, "-none"), ({"bank": "G"}, "bank must be"), ({"roms": [{"bank": "7"}]}, "needs a"), ({"listing": "rom.lst"}, "Set \"bank\""), ({"cyclesAfter": 0}, "cyclesAfter"), ({"memory": 40000}, "memory must"), ({"cyclesAfter": 300000}, "at most"), ({"decoder": "nowhere"}, "no decoder")):
 		client = Client()
 		client.ask("initialize")
 		said = client.ask("attach", False, workspace=folder, **config)
@@ -716,6 +725,150 @@ def refusals(folder, bus, source, line):
 	client.attach(recording="bus.bin", workspace=folder)
 	got = client.ask("setBreakpoints", source={"path": source}, breakpoints=[{"line": 20}])["breakpoints"][0]
 	assert not got["verified"] and "listing" in got["message"], got
+	client.close()
+
+
+def truth(folder, bus, source, line):
+	"""At every place, each byte of RAM that the debugger knows is what was really there."""
+	with open(os.path.join(folder, "CLEAR"), "rb") as f:
+		program = f.read()
+	m = Machine(program, 0x2000)
+	m.memory[0x72] = 0x99
+	real = {}
+	while len(m.bus) < 30000:
+		real[len(m.bus)] = bytes(m.memory[:0x3000])
+		m.step()
+		if len(real) % 701 == 0 and not m.p & 4 and m.pc != 0x2000:
+			real[len(m.bus)] = bytes(m.memory[:0x3000])
+			m.interrupt()
+	begins = [at for at in real if m.bus[at:at + 2] == b"\xA9\x2A"][2]
+	lines = decoded(bytes(m.bus[begins:]), DECODER, True)
+	place = sorted(at for at in real if at > begins)[4000] - begins
+	recording = Recording(lines, place)
+	assert recording.hit is not None and not recording.faults
+	copy = {address: real[place + begins][address] for address in (0x60, 0x70, 0x72, 0x80, 0x90, 0x2040)}
+	most = 0
+	for hit, given in ((None, {}), (recording.hit, copy)):
+		memory = Memory(recording.steps, hit, given)
+		addresses = [address for address in set(memory.times)]
+		seen = 0
+		for n in range(0, len(recording.steps), 7):
+			was = real[recording.steps[n].at + begins]
+			for address in addresses:
+				value = memory.at(n, address)
+				seen += value is not None
+				assert value in (None, was[address]), (hit, n, hex(address), value, was[address])
+		assert seen > most, (seen, most)
+		most = seen
+	# Only the copy knows this one, which nothing uses.
+	assert memory.at(recording.hit, 0x90) == memory.at(0, 0x90) == copy[0x90]
+	assert memory.at(recording.position, 0x91) is None
+
+
+def doubts(folder, bus, source, line):
+	"""What the debugger must not claim to know of RAM."""
+	def step(n, pc, text, *accesses, data="EA", after=""):
+		return Step(n * 4, "", pc, data, text, after, accesses)
+
+	def steps(*those):
+		return [step(n, *one) for n, one in enumerate(those)]
+	nop = (0xD000, "NOP")
+	read, write = (lambda address, value: (False, address, value)), (lambda address, value: (True, address, value))
+	# Back past a write it isn't known. Back past a read it is.
+	m = Memory(steps(nop, (0xD000, "LDA 70", read(0x70, 1)), nop, (0xD000, "STA 70", write(0x70, 2)), nop, (0xD000, "STA 71", write(0x71, 3)), nop), 6, {0x70: 2, 0x71: 3, 0x72: 4})
+	assert [m.at(n, 0x70) for n in range(7)] == [1, 1, 1, 1, 2, 2, 2]
+	assert [m.at(n, 0x71) for n in (0, 5, 6)] == [None, None, 3] and m.at(0, 0x72) == 4
+	assert m.known_in_pages(0) == {0: 2} and m.read(6, 0x70, 4) == [2, 3, 4, None]
+	# Writes to somewhere unknown, forwards and backwards from the copy.
+	for text, accesses, doubtful, still in (
+		("STA 70,X", (), (0x00, 0xFF), (0x100, 0x2000)),
+		("INC 1FF0,X", (), (0x1F00, 0x20FF), (0x1EFF, 0x2100)),
+		("STA (80),Y", (read(0x80, 0xF0), read(0x81, 0x1F)), (0x1FF0, 0x20EF), (0x1EFF, 0x2100)),
+		("PHA", (), (0x100, 0x1FF), (0x00, 0x200)),
+		("JSR 1234", (), (0x100, 0x1FF), (0x00, 0x200)),
+		("ASL A", (), (), (0x00, 0x100, 0x2000)),
+		("LDA 70,X", (), (), (0x70, 0x100)),
+	):
+		copy = {address: 9 for address in doubtful + still}
+		for hit in (0, 2):
+			m = Memory(steps(nop, (0xD000, text) + accesses, nop), hit, copy)
+			for address in doubtful:
+				assert m.at(hit, address) == 9 and m.at(2 - hit, address) is None, (text, hit, hex(address))
+			for address in still:
+				assert m.at(2 - hit, address) == 9, (text, hit, hex(address))
+	# The decoder guessed wrong, so nothing crosses that.
+	m = Memory([step(0, 0xD000, "NOP"), step(1, 0xD000, "PLA", after="A=00 prediction failed"), step(2, 0xD000, "NOP")], 0, {0x70: 9})
+	assert m.at(1, 0x70) == 9 and m.at(2, 0x70) is None
+	# Shadow RAM isn't main RAM. X is for programs, E for the VDU drivers.
+	for acccon, pc, main in ((0, 0x9000, True), (4, 0x9000, False), (2, 0x9000, True), (2, 0xC100, False), (4, 0xC100, True), (0xA, 0xC100, True), (0xC, 0xC100, False)):
+		m = Memory(steps(nop, (pc, "STA 4000", write(0x4000, 7)), nop), 0, {0x4000: 9}, acccon)
+		assert m.at(2, 0x4000) == (7 if main else 9), (acccon, hex(pc))
+	# If ACCCON isn't known, it could have been either.
+	m = Memory(steps(nop, (0x9000, "STA 4000", write(0x4000, 7)), (0x9000, "STA FE34", write(0xFE34, 0)), (0x9000, "STA 4000", write(0x4000, 8)), nop), 0, {0x4000: 9})
+	assert [m.at(n, 0x4000) for n in range(5)] == [9, 9, None, None, 8]
+	# A read of ACCCON says what it was before that too.
+	m = Memory(steps(nop, (0x9000, "STA 4000", write(0x4000, 7)), (0x9000, "LDA FE34", read(0xFE34, 0)), nop))
+	assert m.at(3, 0x4000) == 7
+	# A copy from an unknown time near the end: only what didn't change in the last 16 ms.
+	many = [step(n, 0xD000, "NOP") for n in range(20000)]
+	many[100] = step(100, 0xD000, "STA 70", write(0x70, 5))
+	many[19000] = step(19000, 0xD000, "STA 71", write(0x71, 6))
+	m = Memory(many, None, {0x70: 5, 0x71: 1, 0x72: 7})
+	assert m.at(19999, 0x70) == 5 and m.at(18000, 0x71) is None and m.at(19999, 0x71) == 6 and m.at(0, 0x72) == 7
+	assert Memory(many[:4000], None, {0x72: 7}).at(3999, 0x72) is None
+
+
+def memory(folder, bus, source, line):
+	"""The Master's RAM in VS Code, changing as you step."""
+	def value(client, text, context="watch", **more):
+		return client.ask("evaluate", expression=text, context=context, **more)["result"]
+
+	def scope(client):
+		return next(s for s in client.ask("scopes", frameId=0)["scopes"] if s["name"].startswith("Memory"))["variablesReference"]
+	with Device(bus) as device:
+		for config, all_known in (({}, True), ({"memory": 0}, False)):
+			client = Client()
+			client.attach(port=device.port, listing="clear.lst", workspace=folder, cyclesAfter=12000, **config)
+			client.ask("setBreakpoints", source={"path": source}, breakpoints=[{"line": line["LDA guard"]}])
+			client.ask("configurationDone")
+			client.event("stopped", 60)
+			# guard is wrong here, and right before the call.
+			assert value(client, "guard") == value(client, "?&80") == value(client, "80") == "&0080: &00 (0)"
+			assert "isn't a register" in client.ask("evaluate", False, expression="80", context="hover")
+			assert value(client, "main") == "&2000" and value(client, "&2000") == "&2000: &A9 (169)"
+			assert value(client, "&2000 4") == "&2000: 4 of 4 bytes known"
+			assert value(client, "&2000 12", "repl").split("\n")[1].startswith("&2010  "), value(client, "&2000 12", "repl")
+			assert value(client, "table 11", "repl").startswith("&0070  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 | ....")
+			assert value(client, "&91") == "&0091: not known"
+			assert "below &8000" in client.ask("evaluate", False, expression="&8000 10", context="watch")
+			pages = client.ask("variables", variablesReference=scope(client))["variables"]
+			assert [page["name"] for page in pages][0] == "&0000 zero page" and "&2000" in [page["name"] for page in pages], pages
+			rows = client.registers(pages[0]["variablesReference"])
+			assert rows["&0080"].startswith("00 .."), rows
+			client.move("stepBack")
+			assert value(client, "guard") == "&0080: &2A (42)"
+			assert client.registers(pages[0]["variablesReference"])["&0080"].startswith("2A ..")
+			client.move("next")
+			assert value(client, "guard") == "&0080: &00 (0)"
+			# Its bytes to open, from there on.
+			view = client.ask("evaluate", expression="guard", context="watch")["variablesReference"]
+			assert client.registers(view)["&0080"].startswith("00 .."), client.registers(view)
+			client.close()
+
+
+def packed(folder, bus, source, line):
+	"""The packed extension has all that it needs."""
+	where = tempfile.mkdtemp(dir=folder)
+	made = subprocess.run([sys.executable, os.path.join(HERE, "..", "make_vsix.py"), os.path.join(where, "x.vsix")], check=True, capture_output=True, text=True)
+	assert "x.vsix" in made.stdout
+	shutil.unpack_archive(os.path.join(where, "x.vsix"), where, "zip")
+	with open(bus, "rb") as f, open(os.path.join(folder, "packed.bin"), "wb") as g:
+		g.write(f.read()[:30000])
+	client = Client(os.path.join(where, "extension", "adapter", "onerom_debug.py"))
+	client.attach(recording="packed.bin", listing="clear.lst", workspace=folder, decoder=os.path.abspath(DECODER))
+	client.ask("configurationDone")
+	client.event("stopped")
+	assert client.ask("evaluate", expression="guard", context="watch")["result"].startswith("&0080: &")
 	client.close()
 
 

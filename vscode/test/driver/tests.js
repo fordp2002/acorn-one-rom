@@ -56,6 +56,11 @@ async function work() {
 		check(`${command} goes to ${line}`, frame.line === at(line) + 1, frame);
 		await new Promise((done) => setTimeout(done, 300));
 	};
+	const memory = async () => (await session.customRequest("evaluate", { expression: "guard", context: "watch", frameId: 0 })).result;
+	check("memory at the breakpoint", (await memory()) === "&0080: &00 (0)", await memory());
+	const scopes = (await session.customRequest("scopes", { frameId: 0 })).scopes;
+	const pages = (await session.customRequest("variables", { variablesReference: scopes.find((s) => s.name.startsWith("Memory")).variablesReference })).variables;
+	check("pages of memory", pages[0].name === "&0000 zero page" && pages[0].variablesReference > 0, pages);
 	await move("stepBack", "BEQ guard_is_right");
 	await move("stepOver", "INC faults");
 	await move("stepOver", "JSR wait");

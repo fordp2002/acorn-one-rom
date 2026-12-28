@@ -13,6 +13,7 @@ import re
 
 FIRST_LINE = "# BeebAsm listing, version 1"
 MNEMONICS = set("ADC AND ASL BCC BCS BEQ BIT BMI BNE BPL BRA BRK BVC BVS CLC CLD CLI CLR CLV CMP CPX CPY DEA DEC DEX DEY EOR INA INC INX INY JMP JSR LDA LDX LDY LSR NOP ORA PHA PHP PHX PHY PLA PLP PLX PLY ROL ROR RTI RTS SBC SEC SED SEI STA STX STY STZ TAX TAY TRB TSB TSX TXA TXS TYA".split())
+ASSIGNMENT = re.compile(r"^\s*([A-Za-z_][\w%$]*)\s*=\s*([^\\;:]+?)\s*(?:[\\;:]|$)")
 LABEL = re.compile(r"^\s*\.[*^]?([A-Za-z_][\w%$]*)\s*:?")
 
 
@@ -73,6 +74,20 @@ def is_instruction(text: str) -> bool:
 	return bool(word) and word.group(1).upper() in MNEMONICS
 
 
+def simple_sum(text: str, names: dict):
+	"""The value of numbers and names added and subtracted, or None if it is anything else."""
+	terms = re.findall(r"\s*([+-]?)\s*([&$][0-9A-Fa-f]+|\d+|[A-Za-z_][\w%$]*)", text)
+	if not terms or re.sub(r"\s", "", text) != "".join(map("".join, terms)) or any(not sign for sign, _ in terms[1:]):
+		return None
+	total = 0
+	for sign, term in terms:
+		value = int(term[1:], 16) if term[0] in "&$" else int(term) if term.isdigit() else names.get(term)
+		if value is None:
+			return None
+		total += -value if sign == "-" else value
+	return total
+
+
 class SourceMap:
 	def __init__(self, listing: str, folders=()):
 		"""folders: where beebasm may have been run, which its file names start from."""
@@ -89,6 +104,7 @@ class SourceMap:
 			raise SourceError("%s isn't a listing from beebasm -list" % listing)
 		self.folders = [os.path.dirname(os.path.abspath(listing))] + list(folders)
 		self.read(rows)
+		self.constants = self.assigned()
 		self.newer = [path for path in self.paths if os.path.getmtime(path) > os.path.getmtime(listing)]
 
 	def find(self, name: str):
@@ -132,6 +148,23 @@ class SourceMap:
 				line.data += data
 				for n in range(len(data)):
 					self.by_address.setdefault(address + n, []).append(line)
+
+	def assigned(self) -> dict:
+		"""Names like ptr = &70, which the listing doesn't give the values of. Only simple sums
+		are worked out, and a name with two different values is left out."""
+		found, doubtful = {}, set()
+		for path in self.paths:
+			with open(path, errors="replace") as f:
+				for line in f:
+					match = ASSIGNMENT.match(line)
+					if match:
+						name = match.group(1)
+						value = simple_sum(match.group(2), {**self.labels, **found})
+						if value is None or not 0 <= value <= 0xFFFF or found.get(name, value) != value:
+							doubtful.add(name)
+						else:
+							found[name] = value
+		return {name: value for name, value in found.items() if name not in doubtful and name not in self.labels}
 
 	def at(self, address: int, data: bytes, exact: bool = False):
 		"""The line whose code is at this address, if its bytes are these. The operand may

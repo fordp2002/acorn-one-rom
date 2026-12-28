@@ -10,6 +10,8 @@ The position is always before an instruction, as in other debuggers.
 import re
 
 LINE = re.compile(r"([0-9A-F]{8}) : ([0-9A-FRH ])[: ]([0-9A-F]{4}) : (.{8}) : (.{14}) : (.*)")
+# What an instruction read or wrote, which comes before its own line.
+ACCESS = re.compile(r"(Rd|Wr): (..)([0-9A-F]{4}) = ([0-9A-F]{2})")
 # Only from here on is an opcode's meaning needed.
 JSR, RTS, RTI, BRK, TSX, TXS = "20", "60", "40", "00", "BA", "9A"
 PUSHES = ("48", "08", "DA", "5A")			# PHA, PHP, PHX, PHY
@@ -29,9 +31,11 @@ class Frame:
 
 class Step:
 	"""An instruction, or an interrupt that came instead of one."""
-	__slots__ = ("at", "bank", "pc", "data", "text", "after", "frame", "depth", "returned")
+	__slots__ = ("at", "bank", "pc", "data", "text", "after", "frame", "depth", "returned", "accesses")
 
-	def __init__(self, at: int, bank: str, pc: int, data: str, text: str, after: str):
+	def __init__(self, at: int, bank: str, pc: int, data: str, text: str, after: str, accesses=()):
+		"""accesses: (is a write, address, byte) for each it is known to have made to memory."""
+		self.accesses = accesses
 		self.at, self.bank, self.pc, self.data, self.text, self.after = at, bank, pc, data, text, after
 		self.frame = None
 		self.depth = self.returned = 0
@@ -48,12 +52,20 @@ class Recording:
 		self.steps = []
 		self.trimmed = False
 		self.faults = 0
+		accesses = []
 		for line in lines:
+			found = ACCESS.match(line)
+			if found:
+				accesses.append((found.group(1) == "Wr", int(found.group(3), 16), int(found.group(4), 16)))
+				continue
 			found = LINE.match(line)
 			if found:
 				at, bank, pc, data, text, after = found.groups()
-				self.steps.append(Step(int(at, 16) - 1, bank.strip(), int(pc, 16), data.strip(), text.strip(), after))
-			elif self.steps and not re.match(r"[0-9A-F]{8} : ", line):
+				self.steps.append(Step(int(at, 16) - 1, bank.strip(), int(pc, 16), data.strip(), text.strip(), after, accesses))
+				accesses = []
+				continue
+			accesses = []
+			if self.steps and not re.match(r"[0-9A-F]{8} : ", line):
 				# The decoder lost its place, so what came before is doubtful. After what
 				# was waited for, it is what comes next that is.
 				self.faults += 1

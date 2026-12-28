@@ -2,7 +2,7 @@
 	"name": "onerom-debug",
 	"displayName": "One ROM debugger for the BBC Master",
 	"description": "Debug a program on a real BBC Master, forwards and backwards, through a One ROM with the trace plugin",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"publisher": "fordp2002",
 	"license": "GPL-3.0",
 	"repository": {
@@ -87,6 +87,11 @@
 								"type": "integer",
 								"default": 40000,
 								"description": "How much to record after a breakpoint, to step forwards in. 2,000 are one millisecond"
+							},
+							"memory": {
+								"type": "integer",
+								"default": 32768,
+								"description": "How much of the Master's main RAM to keep a copy of, from &0000. 32768 is all of it, and 0 is none. Each byte makes the recording two cycles shorter"
 							},
 							"recording": {
 								"type": "string",

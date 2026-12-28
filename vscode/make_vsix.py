@@ -9,11 +9,12 @@ Pack the extension into build/onerom-debug.vsix, with the tools it uses. Then:
 
 import json
 import os
+import sys
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TOOLS = ("onerom_trace.py", "onerom_remote.py", "onerom_usb.py", "bbc_names.py", "vdu_text.py")
-ADAPTER = ("onerom_debug.py", "recording.py", "source_map.py")
+TOOLS = ("onerom_trace.py", "onerom_remote.py", "onerom_usb.py", "clean_start.py", "bbc_names.py", "vdu_text.py")
+ADAPTER = ("onerom_debug.py", "recording.py", "memory.py", "source_map.py")
 
 TYPES = """<?xml version="1.0" encoding="utf-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension=".json" ContentType="application/json"/><Default Extension=".py" ContentType="text/x-python"/><Default Extension=".md" ContentType="text/markdown"/><Default Extension=".txt" ContentType="text/plain"/><Default Extension=".vsixmanifest" ContentType="text/xml"/></Types>
@@ -33,7 +34,7 @@ def main():
 		about = json.load(f)
 	about["engine"] = about["engines"]["vscode"]
 	os.makedirs(os.path.join(HERE, "build"), exist_ok=True)
-	name = os.path.join(HERE, "build", "onerom-debug.vsix")
+	name = sys.argv[1] if sys.argv[1:] else os.path.join(HERE, "build", "onerom-debug.vsix")
 	with zipfile.ZipFile(name, "w", zipfile.ZIP_DEFLATED) as z:
 		z.writestr("[Content_Types].xml", TYPES)
 		z.writestr("extension.vsixmanifest", MANIFEST % about)

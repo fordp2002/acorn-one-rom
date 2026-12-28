@@ -41,7 +41,8 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Read and write files in the Master's own filing system | Proven on a Master with DFS 2.45. ADFS emulated only | `tools/onerom_files.py`, `rom/files.6502` |
 | Change the disc image in a Gotek | Proven on a Master with DFS 2.45 and FlashFloppy 2.14 | `tools/onerom_gotek.py` |
 | Build, send and run on the Master with one key | Proven on a Master with DFS. ADFS emulated only. Needs BeebASM with `-fo` | `tools/onerom_files.py deploy`, `vscode/` |
-| Debug from VS Code: breakpoints, stepping both ways, registers, call stack | Proven on a Master's MOS and a sideways ROM; own source on a made-up Master only | `vscode/` |
+| Debug from VS Code: breakpoints, stepping both ways, registers, call stack | Proven on a Master, with a program's own source too | `vscode/` |
+| See the Master's RAM in VS Code, at any place in the recording | Made-up Master, and recordings of a real one | `vscode/adapter/memory.py` |
 | Decode a Master's instructions as they run | Proven, 80 million cycles with none lost or wrong | `tools/onerom_trace.py decode` |
 | Test ROM that diagnoses a broken Model B | Tested on made-up captures only | `rom/trace_test_rom.6502` |
 
@@ -300,6 +301,7 @@ tools/onerom_trace.py trigger 70 NAME --on write --first OSWORD --count 3  # the
 - **Decode a recording twice, and keep the better.** A 1 MHz access takes a cycle more or less depending on which half of the 1 MHz clock it begins in, and a recording can start in either. With the wrong one `decode6502` loses its place soon after. Dropping the first cycle swaps them. In six recordings of a Master's interrupts, one of the two always had no faults.
 - **An address from &8000 to &BFFF means nothing without its bank.** Keep names, source and breakpoints for each bank apart. A decoder learns the bank only when the program next uses ROMSEL: before that it was the same one throughout, so the bank known at the breakpoint, or code that matches a listing, says what it was.
 - **A debugger's view can be made from a recording** (`vscode/`). Show the state *before* an instruction, which is what the one before left. Work out the calls from how S moves, not from its value, which is seldom known. An `RTS` that rises above where the recording began says where an earlier call came from.
+- **Memory can be followed both ways from one copy.** The One ROM's copy is of the moment of the breakpoint. A byte is what the last access before the place left. If there is none since something doubtful, it is what the next access reads, but if that is a write it isn't known. `decode6502 --mem=EEC` lists the accesses, but says nothing about a write whose address it can't work out: find those by their opcodes and forget the pages they could reach (`vscode/adapter/memory.py`). A decoder told to stop can be up to 16 ms behind the recording, so its copy then is good only for bytes that didn't change in that time.
 - **`beebasm -list` leads back to the source.** It names each file and flags macro lines, but has no line numbers, so follow the source along with it. Then compare the opcode as well as the address, or another program's code gets your source.
 - `decode6502 -Y` numbers samples from 1, not 0.
 - **It has to find its place** when it starts part way through a program. A guess made then can be wrong, so it must forget what it learnt before it was certain.
@@ -401,6 +403,7 @@ Take these, with their tests:
 | 27 December 2026 | A One ROM took a USB hub down: unplug USB before switching the machine off (section 10) |
 | 27 December 2026 | Memory and files up to 6 times faster, straight over USB. Remote control, triggers, both resets, the debugger with its own source, and files up to 12 KB on a disc tried on a real Master |
 | 27 December 2026 | Plugin 0.10.1 keeps its place while the Master uses a disc |
+| 28 December 2026 | The debugger shows main RAM at any place in the recording. Tried on a made-up Master and on recordings of a real one, not yet live on a real one |
 | 28 December 2026 | `rescue --clean` cured a Master that crashed again after every Break |
 | 28 December 2026 | The RESET lead brought back a crashed Master, with nobody touching it. `onerom_remote.py rescue` does that, and checks |
 | 28 December 2026 | First recording from a reset of a real Master, with the RESET lead on PL7 pin 2. Plugin 0.10.3 follows it without a mistake, and followed a Break live on the Master |

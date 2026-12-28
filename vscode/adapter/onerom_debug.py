@@ -32,6 +32,7 @@ for folder in (os.path.join(HERE, "..", "tools"), os.path.join(HERE, "..", "..",
 
 import onerom_remote
 from bbc_names import Names
+from memory import SIZE as RAM_SIZE, Memory
 from onerom_trace import Link, NoReply, TraceError, decoded, find_port
 from recording import INTERRUPT, Recording, Step
 from source_map import SourceError, SourceMap, is_sideways
@@ -41,10 +42,12 @@ THREAD = 1
 OWN_BANK = "7"					# where the MOS shows the ROM in the trace One ROM
 CYCLES_AFTER = 40000			# to step forwards in: 20 ms
 CYCLES_PER_US = 2
+MOST_CYCLES = 356000			# that the One ROM has room for, without a copy of RAM
+CACHE_VERSION = (0, 10)		# the first plugin that can keep one
 ONE_AT_A_TIME = "The One ROM waits for only one breakpoint at a time, the newest. Remove or turn off the others to use this one"
 REGISTERS = ("A", "X", "Y", "SP")
 FLAGS = "NVDIZC"
-REGISTERS_SCOPE, FLAGS_SCOPE, POSITION_SCOPE = 1, 2, 3
+REGISTERS_SCOPE, FLAGS_SCOPE, POSITION_SCOPE, MEMORY_SCOPE, FIRST_VIEW = 1, 2, 3, 4, 100
 NEARBY = 0x100					# how far after a label an address is still said to be in it
 # Banks as decode6502 shows them. Each gets its own part of the addresses VS Code sees.
 BANKS = "0123456789ABCDEFRH"
@@ -137,6 +140,9 @@ class Session:
 		self.config = {}
 		self.decoder = None
 		self.recording = None
+		self.memory = None			# what was in RAM, once asked for
+		self.copy, self.copy_acccon = {}, None		# the One ROM's, at the breakpoint
+		self.views = {}				# address and length: the number VS Code knows that piece of memory by
 		self.known = {}				# reference to a step or a line: for the disassembly
 		self.breakpoints = {}		# by where VS Code keeps them: a file, "function" or "instruction"
 		self.next_number = 1
@@ -237,6 +243,11 @@ class Session:
 					self.known.setdefault(reference(program.bank_at(line.address), line.address), line)
 		if not 1 <= int(config.get("cyclesAfter", CYCLES_AFTER)) <= 300000:
 			raise Refused("cyclesAfter must be from 1 to 300000")
+		self.memory_size = int(config.get("memory", RAM_SIZE))
+		if not 0 <= self.memory_size <= RAM_SIZE:
+			raise Refused("memory must be from 0 to %d" % RAM_SIZE)
+		if int(config.get("cyclesAfter", CYCLES_AFTER)) + 2 * self.memory_size > MOST_CYCLES:
+			raise Refused("cyclesAfter can be at most %d with this much memory. Make one of them smaller" % (MOST_CYCLES - 2 * self.memory_size))
 		self.replaying = bool(config.get("recording"))
 		if not self.replaying:
 			port = config.get("port") or find_port()
@@ -252,6 +263,10 @@ class Session:
 					self.to_run = self.command_to_run(config["run"], link)
 			finally:
 				link.close()
+			version = re.match(r"(\d+)\.(\d+)", status.get("plugin_version", ""))
+			self.too_old = self.memory_size > 0 and (version is None or tuple(map(int, version.groups())) < CACHE_VERSION)
+			if self.too_old:
+				self.memory_size = 0
 			self.about = "One ROM trace plugin %s" % status.get("plugin_version", "of an unknown version")
 
 		def ready():
@@ -265,6 +280,8 @@ class Session:
 					self.say("%d lines of %s aren't in the source, so lines may be wrong" % (found.lost, found.name), True)
 			if not self.replaying:
 				self.say("%s. The Master runs on whatever you do here: VS Code shows a recording of it" % self.about)
+				if self.too_old:
+					self.say("That plugin can't keep a copy of the Master's memory, so only what the recording shows of it is known. Version 0.10 can")
 				if self.rom_message:
 					self.say(self.rom_message, "finds it" in self.rom_message)
 			self.event("initialized")
@@ -316,13 +333,20 @@ class Session:
 		place, record = None, {}
 		if os.path.exists(os.path.splitext(name)[0] + ".txt"):
 			with open(os.path.splitext(name)[0] + ".txt") as f:
-				about = dict(re.findall(r"^(trigger_sample|romsel) = (\w+)$", f.read(), re.MULTILINE))
+				about = dict(re.findall(r"^(trigger_sample|romsel|acccon) = (\w+)$", f.read(), re.MULTILINE))
 			if "trigger_sample" in about:
 				place = int(about.pop("trigger_sample"))
 				record = about
 		with open(name, "rb") as f:
 			samples = f.read()
-		self.show(samples, place, None, record)
+		copy = {}
+		if os.path.exists(os.path.splitext(name)[0] + ".ram"):
+			with open(os.path.splitext(name)[0] + ".ram") as f:
+				for line in f:
+					for n, value in enumerate(line[6:53].split()):
+						if value != "..":
+							copy[int(line[:4], 16) + n] = int(value, 16)
+		self.show(samples, place, None, record, copy)
 
 	def finish(self):
 		with self.lock:
@@ -547,7 +571,7 @@ class Session:
 				if self.wanted is not None:
 					return
 				if b:
-					link.send(("trigger %s after=%d ms=0\n" % (b.command(), int(self.config.get("cyclesAfter", CYCLES_AFTER)))).encode("ascii"))
+					link.send(("trigger %s after=%d ms=0%s\n" % (b.command(), int(self.config.get("cyclesAfter", CYCLES_AFTER)), " cache=%d" % self.memory_size if self.memory_size else "")).encode("ascii"))
 					self.armed = True
 				else:
 					link.send(b"capture reset=none hold=10 phi2cycles=1 crc=no\n")
@@ -563,6 +587,11 @@ class Session:
 				# A pause has now been done, by whatever ended the wait.
 				self.wanted = None
 			samples = link.fetch("samples", int(record["samples"]))
+			copy = {}
+			if b and self.memory_size:
+				# Each is the byte and then 1, or two zeros.
+				cache = link.fetch("cache", 2 * self.memory_size)
+				copy = {n: cache[2 * n] for n in range(self.memory_size) if cache[2 * n + 1]}
 		finally:
 			with self.lock:
 				self.armed = False
@@ -570,14 +599,19 @@ class Session:
 				link.close()
 				self.lock.notify_all()
 		reached = record.get("reached") == "1"
-		self.show(samples, int(record["trigger_sample"]) if reached else None, b if reached else None, record)
+		self.show(samples, int(record["trigger_sample"]) if reached else None, b if reached else None, record, copy)
 
-	def show(self, samples: bytes, place, b, record: dict):
-		"""Have VS Code show a new recording."""
-		recording = Recording(decoded(samples, self.decoder), place)
+	def show(self, samples: bytes, place, b, record: dict, copy: dict):
+		"""Have VS Code show a new recording. copy: what the One ROM knows of the Master's RAM."""
+		recording = Recording(decoded(samples, self.decoder, True), place)
 		if not recording.steps:
 			raise TraceError("there is nothing to show: %s" % ("the Master's clock isn't arriving, so check the PHI2 lead and that the Master is on" if not samples else "the decoder couldn't follow the recording"))
 		self.recording = recording
+		acccon = record.get("acccon", "unknown")
+		self.memory = None
+		self.copy_acccon = int(acccon, 16) if acccon != "unknown" and recording.hit is not None else None
+		# If the One ROM and decode6502 don't agree on where it was, the copy can't be used.
+		self.copy = copy if place is None or recording.hit is not None else {}
 		self.settle_banks(recording, record)
 		for step in recording.steps:
 			if not step.is_interrupt:
@@ -756,7 +790,7 @@ class Session:
 		if arguments.get("frameId"):
 			# Only the innermost has its own registers. Those of its callers have gone.
 			return {"scopes": []}
-		return {"scopes": [{"name": "Registers", "presentationHint": "registers", "variablesReference": REGISTERS_SCOPE, "expensive": False}, {"name": "Place in the recording", "variablesReference": POSITION_SCOPE, "expensive": False}]}
+		return {"scopes": [{"name": "Registers", "presentationHint": "registers", "variablesReference": REGISTERS_SCOPE, "expensive": False}, {"name": "Place in the recording", "variablesReference": POSITION_SCOPE, "expensive": False}, {"name": "Memory (main RAM)", "variablesReference": MEMORY_SCOPE, "expensive": True}]}
 
 	def flags(self, values: dict) -> str:
 		return "".join("?" if values[name] is None else name if values[name] else name.lower() for name in FLAGS)
@@ -777,6 +811,17 @@ class Session:
 		elif scope == FLAGS_SCOPE:
 			meaning = {"N": "Negative", "V": "Overflow", "D": "Decimal", "I": "Interrupts off", "Z": "Zero", "C": "Carry"}
 			found = [variable("%s %s" % (name, meaning[name]), "?" if values[name] is None else str(values[name])) for name in FLAGS]
+		elif scope == MEMORY_SCOPE:
+			counts = self.ram().known_in_pages(recording.position)
+			special = {0: " zero page", 1: " stack"}
+			found = [variable("&%02X00%s" % (page, special.get(page, "")), "%d of 256 bytes known" % count, self.view(page << 8, 256)) for page, count in counts.items()]
+			if not found:
+				found = [variable("(none)", "nothing is known of it yet")]
+		elif scope >= FIRST_VIEW:
+			address, length = next(view for view, number in self.views.items() if number == scope)
+			found = [variable(name, value) for name, value in self.memory_rows(address, length)]
+			if not found:
+				found = [variable("&%04X" % address, "not known")]
 		else:
 			origin = recording.steps[recording.hit if recording.hit is not None else -1].at
 			cycles = here.at - origin
@@ -787,6 +832,69 @@ class Session:
 	def number(self, value) -> str:
 		return "?" if value is None else "&%02X (%d)" % (value, value)
 
+	def ram(self) -> Memory:
+		if self.memory is None:
+			self.memory = Memory(self.recording.steps, self.recording.hit, self.copy, self.copy_acccon)
+		return self.memory
+
+	def view(self, address: int, length: int) -> int:
+		"""The number for VS Code to ask for these bytes by. It stays the same, so that what is
+		open stays open."""
+		return self.views.setdefault((address, length), FIRST_VIEW + len(self.views))
+
+	def memory_rows(self, address: int, length: int) -> list:
+		"""Rows of 16 bytes, with .. for one that isn't known. Rows of only those are left out."""
+		rows = []
+		for first in range(address, min(address + length, RAM_SIZE), 16):
+			values = self.ram().read(self.recording.position, first, min(16, address + length - first))
+			if any(value is not None for value in values):
+				text = "".join(chr(value) if value is not None and 32 <= value < 127 else "." for value in values)
+				rows.append(("&%04X" % first, "%s | %s" % (" ".join(".." if value is None else "%02X" % value for value in values), text)))
+		return rows
+
+	def show_memory(self, address: int, bank: str, length, context: str, named: bool) -> dict:
+		"""One byte, with those after it to open, or with a length all of them. For the name of
+		some code, only where it is."""
+		where = "%s&%04X" % (bank + ":" if bank else "", address)
+		found = {"result": where, "variablesReference": 0, "memoryReference": "0x%X" % reference(bank, address)}
+		if length is None and (self.recording is None or self.running or (named and self.is_code(bank, address))):
+			return found
+		self.need_recording()
+		if address >= RAM_SIZE:
+			if length is not None:
+				raise Refused("Only main RAM can be shown, which is below &8000")
+			return found
+		if length is None:
+			value = self.ram().at(self.recording.position, address)
+			found["result"] = "%s: %s" % (where, "not known" if value is None else self.number(value))
+			found["variablesReference"] = self.view(address, 16)
+		elif context == "repl":
+			found["result"] = "\n".join("%s  %s" % row for row in self.memory_rows(address, length)) or "%s: not known" % where
+		else:
+			values = self.ram().read(self.recording.position, address, length)
+			found["result"] = "%s: %d of %d bytes known" % (where, sum(value is not None for value in values), len(values))
+			found["variablesReference"] = self.view(address, length)
+		return found
+
+	def find_memory(self, text: str):
+		"""As find_address, but with names the source gives a value to, such as ptr = &70. They
+		may not be addresses, so they aren't used to name any."""
+		name = re.fullmatch(r"([A-Za-z_][\w%$]*?)(?:([+-])&?([0-9A-Fa-f]{1,4}))?", text)
+		if name:
+			for program in self.programs:
+				value = program.map.constants.get(name.group(1))
+				if value is not None:
+					value += int(name.group(3) or "0", 16) * (-1 if name.group(2) == "-" else 1)
+					if not 0 <= value <= 0xFFFF:
+						raise ValueError
+					return value, program.bank_at(value)
+		address, bank, _ = self.find_address(text)
+		return address, bank
+
+	def is_code(self, bank: str, address: int) -> bool:
+		"""Is it the start of an instruction in a listing?"""
+		return any(line.is_code and line.address == address for program in self.programs if program.bank_at(address) == bank for line in program.map.lines)
+
 	def on_evaluate(self, arguments: dict):
 		text = arguments["expression"].strip()
 		recording = self.need_recording() if self.recording else None
@@ -796,13 +904,23 @@ class Session:
 			if name == "PC":
 				return {"result": "&%04X" % recording.steps[recording.position].pc, "variablesReference": 0}
 			return {"result": self.flags(values) if name == "P" else self.number(values[name]), "variablesReference": 0}
+		context = arguments.get("context", "")
+		length = None
+		# As in BASIC, ? may come before it. A length in hex may come after it.
+		with_length = re.fullmatch(r"\??\s*(\S+)\s+&?([0-9A-Fa-f]{1,4})", text)
+		if with_length:
+			text, length = with_length.group(1), int(with_length.group(2), 16)
+			if not length:
+				raise Refused("The length must be more than 0")
+		text = text.lstrip("? ")
 		try:
-			if re.fullmatch(r"[0-9A-Fa-f]{1,4}", text) and not any(text in names.labels for names in self.names.values()):
+			# When the mouse is over a number, that may not be an address.
+			if context in ("", "hover") and re.fullmatch(r"[0-9A-Fa-f]{1,4}", text) and not any(text in names.labels for names in self.names.values()):
 				raise ValueError
-			address, bank, _ = self.find_address(text)
+			address, bank = self.find_memory(text)
 		except ValueError:
-			raise Refused("%s isn't a register or a label" % text)
-		return {"result": "%s&%04X" % (bank + ":" if bank else "", address), "variablesReference": 0, "memoryReference": "0x%X" % reference(bank, address)}
+			raise Refused("%s isn't a register, a label or an address" % text)
+		return self.show_memory(address, bank, length, context, not re.fullmatch(r"[&$]?[0-9A-Fa-f]{1,4}", text))
 
 	def on_disassemble(self, arguments: dict):
 		"""The instructions that have been recorded, with those of the listing. What is between
