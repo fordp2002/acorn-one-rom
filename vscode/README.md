@@ -21,7 +21,7 @@ For breakpoints in the margin, the file must be known as BeebASM or Baron source
 
 ## Use
 
-**1. Assemble with a listing,** which says where each line is in memory. It needs a BeebASM with the `-list` option, which released versions up to 1.11 don't have: build [this branch](https://github.com/fordp2002/beebasm/tree/Add-List-File-Option).
+**1. Assemble with a listing,** which says where each line is in memory. It needs a BeebASM with the `-list` option, which released versions up to 1.11 don't have: build [this one](https://github.com/fordp2002/beebasm).
 
 
 ```
@@ -57,7 +57,7 @@ Put a breakpoint on `INC faults` and press F5. On the Master, type `*ROM`, then 
 
 F5 can also build the program, send it to the disc that the Master is using, and start it, with your breakpoint already waiting. No disc image has to be carried across. This needs remote control on, and the Master at BASIC's prompt with the right filing system chosen.
 
-1. BeebASM's `-fo` option writes each file to a folder with its name and addresses. `-do` can make a disc image for an emulator at the same time. (`-fo` is new, and isn't in a released BeebASM yet.)
+1. BeebASM's `-inf` option writes a `.inf` file beside each file, with its name and addresses. It does nothing with `-do`, so a disc image for an emulator needs a run of its own. (`-inf` is new, and isn't in a released BeebASM yet.)
 2. `tools/onerom_files.py deploy` sends the parts that have changed, as rsync does. DFS, ADFS or a network will do.
 3. `"run"` in `launch.json` types the command that starts it.
 

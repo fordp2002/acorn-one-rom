@@ -26,7 +26,7 @@ tools/onerom_remote.py run '*DIR $.WORK'
 | ROM Filing System | No: `run '*CAT'` | Yes, without the addresses | No |
 | Tape | No | No | No |
 
-**Proven on a real Master with DFS.** ADFS is tested on emulated Masters only, and Econet hasn't been tried. Others may work, as it uses only the MOS's own file calls.
+**Proven on a real Master with DFS and ADFS.** Econet hasn't been tried. Others may work, as it uses only the MOS's own file calls.
 
 ## Commands
 
@@ -35,7 +35,7 @@ tools/onerom_remote.py run '*DIR $.WORK'
 | `ls [--json]` | Lists the current directory. `--json` is for a program to read |
 | `get NAME [FILE]` | Copies a file to the PC |
 | `put FILE [NAME]` | Copies a file to the Master, and reads it back to check it |
-| `deploy FOLDER` | Brings the Master up to date with a build |
+| `deploy PATH ...` | Brings the Master up to date with a build |
 
 ```
 tools/onerom_files.py get PROG prog.bin --inf
@@ -80,11 +80,28 @@ The Master ends a line with a carriage return, and most PCs don't. `--text` chan
 Sends what BeebASM built, and only the parts that have changed:
 
 ```
-beebasm -i game.6502 -fo build
-tools/onerom_files.py deploy build --replace --run '*RUN GAME'
+beebasm -i game.6502 -inf && tools/onerom_files.py deploy GAME --replace --run '*RUN GAME'
 ```
 
-`-fo` is new, and isn't in a released BeebASM yet. It writes each file with a `.inf` beside it, and a list called `beebasm.files`. `deploy` needs all of those.
+`-inf` writes a `.inf` file beside each file that `SAVE` makes, and `deploy` needs it. It is new, and isn't in a released BeebASM yet: build [this one](https://github.com/fordp2002/beebasm). `INF` in the source does the same.
+
+**`PATH`** is a file, or a folder for every file in it that has a `.inf`. A folder may still hold files from an older build, so naming the files is safer.
+
+**The name on the Master** is the one in the `.inf`. BeebASM makes that from the name in `SAVE`:
+
+| `SAVE` | On the Master |
+| --- | --- |
+| `"GAME"` | `GAME`, in the current directory |
+| `"W.GAME"` | `W.GAME` |
+| `"$.GAME"` | `$.GAME` |
+| `"PROGS.GAME"` | `PROGS.GAME`: in ADFS, the directory `PROGS` in the current one. It must be there already |
+| `"game.bin"` | `game`, in the current directory. `.rom`, `.prg`, `.obj` and `.o` are removed too |
+
+Capitals make no difference to the Master: `GAME` replaces `Game`.
+
+- **`-inf` does nothing with `-do`.** To have a disc image as well, run BeebASM twice.
+- **Only `SAVE` makes files.** What `PUTFILE`, `PUTTEXT` and `PUTBASIC` add to a disc image isn't sent: use `put` for those.
+- **After a build that failed,** the files from the last one are still there. The `&&` stops them from being sent.
 
 | Option | Meaning |
 | --- | --- |
@@ -102,9 +119,9 @@ tools/onerom_files.py deploy build --replace --run '*RUN GAME'
 
 **The helper.** The PC puts a 610-byte program (`rom/files.6502`) in free memory and has BASIC `CALL` it. It uses only `OSFILE`, `OSFIND`, `OSBGET`, `OSBPUT`, `OSGBPB` and `OSARGS`, so the filing system does the rest.
 
-**`put`** sends the file over USB to free memory just below the helper, wherever the program will run in the end, and the Master saves it from there. A file that is too big for that goes in pieces.
+**`put`** sends the file over USB to free memory just below the helper, wherever the program will run in the end, and the Master saves it from there. A file that is too big for that goes in pieces as big as there is room for, each written with one `OSGBPB`. On a real Master with a Gotek, 40,000 bytes took 55 seconds with the check, of which about 31 were writing, in DFS and in ADFS. That is about as fast as DFS saves there. A filing system that can't do that gets a byte at a time, which is much slower. Don't stop it part of the way: the file is left open, and then the Master says `Can't - File open` until you type `*CLOSE`.
 
-**`get`** has the Master load the file into the same place. The helper then reads through it in a tight loop while the PC records the bus: 256 bytes in 1.2 ms.
+**`get`** has the Master load the file into the same place. A file that is too big is read in pieces, like `put`. The helper then reads through it in a tight loop while the PC records the bus: 256 bytes in 1.2 ms.
 
 **`deploy`** reads each file from the Master and compares it with the new one in blocks of 256 bytes.
 
@@ -126,5 +143,7 @@ tools/onerom_files.py deploy build --replace --run '*RUN GAME'
 | `... is there already` | Add `--replace` if you do want to write over it |
 | `the Master is using tape` | Choose a filing system with `*DISC` or `*ADFS`. This happens after a Break with `*ROM` in use |
 | `there isn't enough free memory below HIMEM` | Use a smaller mode, or save your program and type `NEW` |
-| `... has no beebasm.files` | The last build failed, or wasn't made with `-fo` |
+| `... has no .inf file`, or `files` | Assemble with `-inf`, and without `-do` |
+| `....inf doesn't describe ...` | The file and its `.inf` are from different builds. Assemble again |
+| `... would both be ... on the Master` | Two files have the same name in their `.inf`. Give the ones you want by name |
 | Nothing, for a long time | There may be no disc in the drive, and DFS waits for ever. `tools/onerom_remote.py escape` ends it |

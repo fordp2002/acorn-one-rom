@@ -63,12 +63,14 @@ tools/onerom_files.py put CODE --load 1900 --exec 1900
 - It uses free memory just below `HIMEM`. If the user has machine code there, ask.
 - `get` works on the ROM Filing System too, but not `ls` (`run '*CAT'`) or `put`.
 
-**To build and run a program:** use BeebASM's `-fo FOLDER` (check `beebasm --help` has it), then send the folder. It works for any filing system, and sends and writes only the 256-byte blocks that have changed. `--dry-run` says what those are:
+**To build and run a program:** use BeebASM's `-inf` (check `beebasm --help` has it), then send the files that `SAVE` made, by name. It works for any filing system, and sends and writes only the 256-byte blocks that have changed. `--dry-run` says what those are:
 
 ```
-beebasm -i game.6502 -fo build -do game.ssd        # -do too, to test in an emulator first
-tools/onerom_files.py deploy build --replace --run '*RUN GAME'
+beebasm -i game.6502 -do game.ssd                  # a disc image, to test in an emulator first
+beebasm -i game.6502 -inf && tools/onerom_files.py deploy GAME --replace --run '*RUN GAME'
 ```
+
+`-inf` does nothing with `-do`, so they are two runs. Keep the `&&`: after a failed build the old files are still there.
 
 `--replace` is right for files that this project built before. The first time, leave it out: it then says what is in the way, before writing anything. `--break` presses Break first if the last version is still running: ask before the first time.
 

@@ -142,6 +142,19 @@ def adfs(bbc):
 	refused(lambda: files.put("NOWHERE.FILE", b"x"), "the Master says")
 
 
+def pieces(files, data):
+	"""A file that is too big for the buffer goes many sectors at a time, never byte by byte."""
+	used = []
+	call = files.call
+	files.call = lambda operation, *args, **more: used.append(operation) or call(operation, *args, **more)
+	assert files.put("PIECES", data, 0x1900, 0x8023).length == len(data)
+	got, details = files.get("PIECES")
+	files.call = call
+	assert got == data and (details.load & 0x3FFFF, details.execute & 0x3FFFF) == (0x1900, 0x8023), details.row()
+	# Written, read back to check, and read again
+	assert used.count(tool.TRANSFER) == 3 * -(-len(data) // (files.room * tool.PAGE)) and not {tool.READ, tool.WRITE} & set(used), used
+
+
 def many(bbc):
 	"""More files than one page of the list, and a file too big for the free memory"""
 	bbc.run("*ADFS", 20)
@@ -153,9 +166,23 @@ def many(bbc):
 	# Little room, so in pieces.
 	files.room = 5
 	data = data_of(3000)
-	assert files.put("PIECES", data, 0x1900, 0x8023).length == 3000
-	got, details = files.get("PIECES")
-	assert got == data and (details.load, details.execute) == (0x1900, 0x8023), details.row()
+	pieces(files, data)
+	# A filing system that can't move many bytes at once, and one that only says it has
+	call = files.call
+
+	def cannot(operation, *args, **more):
+		if operation == tool.TRANSFER:
+			raise tool.FileError("the Master says: Bad command")
+		return call(operation, *args, **more)
+
+	def does_nothing(operation, *args, **more):
+		return (0, 0) if operation == tool.TRANSFER else call(operation, *args, **more)
+
+	for n, instead in enumerate((cannot, does_nothing)):
+		files.call = instead
+		assert files.put("SLOW%d" % n, data).length == 3000 and files.get("SLOW%d" % n)[0] == data
+	files.call = call
+	assert files.get("SLOW0")[0] == files.get("SLOW1")[0] == data
 	# Damaged recordings are made again, but not for ever.
 	files.room = 20
 	bbc.spoil, bbc.dumps = 1, 0
@@ -172,8 +199,7 @@ def many_dfs(bbc):
 	files = tool.Files(bbc)
 	files.room = 5
 	data = data_of(3000)
-	assert files.put("PIECES", data, 0x1900, 0x8023).length == 3000
-	assert files.get("PIECES")[0] == data
+	pieces(files, data)
 	# Leave 10 sectors of the 800.
 	for name, length in (("A", 0xF000), ("B", 0xF000), ("C", 0xF000), ("D", 0x3800)):
 		bbc.run("*SAVE %s 0+%X" % (name, length), 60)
@@ -185,14 +211,12 @@ def deploy(bbc):
 	"""What BeebASM made: only what has changed is sent, and nothing if anything is in the way"""
 	with tempfile.TemporaryDirectory() as folder:
 		def build(files):
-			with open(os.path.join(folder, tool.BUILD_LIST), "w") as f:
-				f.write("# Files from BeebAsm, version 1\n" + "".join("%s\n" % name for name in files))
 			for name, (load, data) in files.items():
 				with open(os.path.join(folder, name), "wb") as f:
 					f.write(data)
 				with open(os.path.join(folder, name + ".inf"), "w") as f:
-					f.write("%s %08X %08X %06X\n" % (name, load, load, len(data)))
-			return tool.read_build(folder)
+					f.write("%s %06X %06X %06X\n" % (name if name[1] == "." else "$." + name, load, load, len(data)))
+			return tool.read_build([os.path.join(folder, name) for name in files])
 
 		files = tool.Files(bbc)
 		said = []
@@ -211,8 +235,25 @@ def deploy(bbc):
 		files.deploy(build(second), True, said.append)
 		assert ["the same" in said[0], "in place" in said[1], "addresses" in said[2], "new" in said[3]] == [True] * 4, said
 		assert files.get("MAIN")[0] == second["MAIN"][1] and files.details("D.LEVEL").load == 0x3100
-		os.remove(os.path.join(folder, tool.BUILD_LIST))
-		refused(lambda: tool.read_build(folder), "last build failed")
+		# A folder is every file in it with a .inf.
+		with open(os.path.join(folder, "game.6502"), "w") as f:
+			f.write("source")
+		assert sorted(built.name for built in tool.read_build([folder])) == ["!Boot", "D.LEVEL", "MAIN", "NEW"]
+		assert len(tool.read_build([folder, os.path.join(folder, "MAIN")])) == 4
+		refused(lambda: tool.read_build([os.path.join(folder, "game.6502")]), "no .inf file")
+		# As SAVE "MAIN.BIN" and SAVE "$.MAIN" would leave them
+		for name in ("MAIN.BIN", "$.MAIN"):
+			with open(os.path.join(folder, name), "wb") as f:
+				f.write(b"x")
+			with open(os.path.join(folder, name + ".inf"), "w") as f:
+				f.write("$.MAIN 001900 001900 000001\n")
+		assert tool.read_build([os.path.join(folder, "$.MAIN")])[0].name == "$.MAIN"
+		refused(lambda: tool.read_build([folder]), "would both be MAIN")
+		with open(os.path.join(folder, "MAIN"), "ab") as f:
+			f.write(b"more")
+		refused(lambda: tool.read_build([os.path.join(folder, "MAIN")]), "doesn't describe")
+	with tempfile.TemporaryDirectory() as folder:
+		refused(lambda: tool.read_build([folder]), "no .inf files")
 
 
 def changes(bbc):
@@ -321,12 +362,17 @@ def deploy_built(bbc):
 	with tempfile.TemporaryDirectory() as folder:
 		with open(os.path.join(folder, "p.6502"), "w") as f:
 			f.write('ORG &3000\n.start\n\tLDX #0\n.loop\n\tLDA text, X\n\tJSR &FFE3\n\tINX\n\tCPX #7\n\tBNE loop\n\tRTS\n.text\n\tEQUS "It ran", 13\n.end\nSAVE "PROGS.HELLOWORLD", start, end\nSAVE "TOP", start, end\n')
-		built = subprocess.run([beebasm, "-i", "p.6502", "-fo", "out"], cwd=folder, capture_output=True, text=True)
-		assert built.returncode == 0, built.stderr + ". Set BEEBASM to a version with -fo"
+		built = subprocess.run([beebasm, "-i", "p.6502", "-inf"], cwd=folder, capture_output=True, text=True)
+		assert built.returncode == 0, built.stderr + ". Set BEEBASM to a version with -inf"
 		bbc.run("*ADFS", 20)
-		bbc.run("*CDIR PROGS", 10)
-		tool.Files(bbc).deploy(tool.read_build(os.path.join(folder, "out")), False, lambda line: None)
+		for line in ("*CDIR WORK", "*DIR WORK", "*CDIR PROGS"):
+			bbc.run(line, 10)
+		tool.Files(bbc).deploy(tool.read_build([folder]), False, lambda line: None)
 		assert b"It ran" in bbc.run("*RUN PROGS.HELLOWORLD", 10)
+		# In the current directory, not the root
+		bbc.run("*DIR $", 10)
+		files = tool.Files(bbc)
+		assert files.details("TOP").kind == 0 and files.details("WORK.TOP").kind == tool.IS_FILE
 
 
 def memory(bbc):

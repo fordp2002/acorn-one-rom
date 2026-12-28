@@ -7,9 +7,10 @@ Read and write files on a Master over USB, in whatever filing system it is using
   onerom_files.py ls                  the files in the current directory
   onerom_files.py get NAME [FILE]     copy a file from the Master to the PC
   onerom_files.py put FILE [NAME]     copy a file from the PC to the Master
-  onerom_files.py deploy FOLDER       bring the Master up to date with what
-                                      "beebasm -fo FOLDER" made, as rsync does: only
-                                      the parts that have changed are sent
+  onerom_files.py deploy PATH ...     bring the Master up to date with what
+                                      "beebasm -inf" made, as rsync does: only the
+                                      parts that have changed are sent. PATH is a
+                                      file, or a folder for all that have a .inf
 
 Choose the filing system, drive and directory first, as you would at the keyboard:
 
@@ -50,7 +51,7 @@ IS_FILE, IS_DIRECTORY = 1, 2
 LOCKED = 8
 CYCLES_A_BYTE = 9
 MOST_RUNS = 8					# separate changes in a file. For more, saving all of it is quicker
-WRITE_AT = 1					# for OSGBPB
+WRITE_AT, READ_AT = 1, 3		# for OSGBPB
 DUMP_PAGES = 100				# in one recording, which can be 356,336 cycles
 FILING_SYSTEMS = {0: "none", 1: "tape", 2: "tape", 3: "ROM Filing System", 4: "DFS", 5: "Econet", 6: "Telesoftware", 7: "IEEE", 8: "ADFS", 9: "Host", 10: "VFS"}
 ROM_FS = 3
@@ -58,7 +59,6 @@ TAPE = (1, 2)
 LISTS = (4, 5, 8)				# known to list files for a program
 NO_CATALOGUE = (0, 1, 2, 3)
 SHORT_ADDRESS = 0x3FFFF		# DFS and others keep 18 bits
-BUILD_LIST = "beebasm.files"	# what "beebasm -fo" made, there only if it succeeded
 
 
 class FileError(Exception):
@@ -271,13 +271,40 @@ class Files:
 			self.file(255, name, load=address | 0xFFFF0000)
 			data = self.fetch(address, length)
 		else:
-			data = self.get_bytes(name)
+			try:
+				data = self.get_blocks(name, length)
+			except FileError:
+				# It may not have OSGBPB. If something else is wrong, this says so too.
+				data = self.get_bytes(name)
 		if len(data) != length:
 			raise FileError("%s is %d bytes, but %d could be read" % (name, length, len(data)))
 		return data
 
+	def move(self, how: int, address: int, length: int, at: int):
+		"""OSGBPB: many sectors at once, to or from a place in the open file."""
+		self.bbc.poke(self.base + LIST_BLOCK + 1, struct.pack("<III", address | 0xFFFF0000, length, at))
+		self.call(TRANSFER, how, timeout=600)
+		left = int.from_bytes(self.bbc.peek(self.base + LIST_BLOCK + 5, 4), "little")
+		if left:
+			raise FileError("the filing system left %d of %d bytes" % (left, length))
+
+	def get_blocks(self, name: str, length: int) -> bytes:
+		"""A file that is too big for the buffer, in pieces as big as that is."""
+		data = b""
+		self.opened(0x40, name)
+		try:
+			while len(data) < length:
+				address, pages = self.buffer_for(length - len(data))
+				count = min(pages * PAGE, length - len(data))
+				self.move(READ_AT, address, count, len(data))
+				data += self.fetch(address, count)
+			return data
+		finally:
+			self.call(CLOSE)
+
 	def get_bytes(self, name: str) -> bytes:
-		"""A piece at a time, for a file that is too big or whose length isn't known."""
+		"""A byte at a time, which is slow: for a file whose length isn't known, or a filing
+		system that can't do more at once."""
 		data = b""
 		self.opened(0x40, name)
 		try:
@@ -305,14 +332,15 @@ class Files:
 			raise FileError("%s is a directory" % name)
 		if before.kind and not replace:
 			raise FileError("%s is there already, %d bytes long. --replace writes over it" % (name, before.length))
+		checked = False
 		if pages_for(len(data)) <= self.room:
 			address, _ = self.buffer_for(len(data))
 			if data:
 				self.bbc.poke(address, data)
 			self.file(0, name, load, execute, address | 0xFFFF0000, (address + len(data)) | 0xFFFF0000)
 		else:
-			self.put_bytes(name, data, load, execute)
-		return self.check(name, data)
+			checked = self.put_pieces(name, data, load, execute)
+		return self.check(name, data, checked)
 
 	def same_addresses(self, built, there: Details) -> bool:
 		"""Whether the filing system keeps all of an address or 18 bits, with the rest 0 or 1. Which
@@ -353,6 +381,7 @@ class Files:
 		old = self.contents(name, there.length, len(data))
 		runs = changed_runs(old, data)
 		sent = sum(last - first for first, last in runs)
+		checked = False
 		if not runs and len(old) == len(data) and self.same_addresses(built, there):
 			say("%s: the same already" % name)
 			return 0
@@ -389,8 +418,8 @@ class Files:
 		else:
 			sent = len(data)
 			what = "all %d bytes sent, as it is too big for the free memory" % sent
-			self.put_bytes(name, data, built.load, built.execute)
-		self.check(name, data)
+			checked = self.put_pieces(name, data, built.load, built.execute)
+		self.check(name, data, checked)
 		say("%s: %s" % (name, what))
 		return sent
 
@@ -410,22 +439,29 @@ class Files:
 					address, pages = self.buffer_for(last - first)
 					part = data[first:min(last, first + pages * PAGE)]
 					self.bbc.poke(address, part)
-					self.bbc.poke(self.base + LIST_BLOCK + 1, struct.pack("<III", address | 0xFFFF0000, len(part), first))
-					self.call(TRANSFER, WRITE_AT)
+					self.move(WRITE_AT, address, len(part), first)
 					first += len(part)
 		finally:
 			self.call(CLOSE)
 
-	def check(self, name: str, data: bytes) -> Details:
-		"""Read a file back after writing it."""
+	def check(self, name: str, data: bytes, checked: bool = False) -> Details:
+		"""Read a file back after writing it, unless its contents have been checked."""
 		after = self.details(name)
-		if after.kind != IS_FILE or after.length != len(data) or self.contents(name, len(data)) != data:
+		if after.kind != IS_FILE or after.length != len(data) or not (checked or self.contents(name, len(data)) == data):
 			raise FileError("%s was written, but what reads back is different" % name)
 		return after
 
-	def put_bytes(self, name: str, data: bytes, load: int, execute: int):
-		"""A piece at a time. Make it the right length first, so that there is room for it."""
+	def put_pieces(self, name: str, data: bytes, load: int, execute: int) -> bool:
+		"""A file that is too big for the buffer. Returns whether what is in it has been checked."""
+		# Make it the right length first, so that there is room for it.
 		self.file(7, name, load, execute, 0, len(data))
+		if self.wrote_runs(name, data, [(0, len(data))]):
+			return True
+		self.put_bytes(name, data)
+		return False
+
+	def put_bytes(self, name: str, data: bytes):
+		"""A byte at a time, which is slow: for a filing system that can't do more at once."""
 		self.opened(0xC0, name)
 		try:
 			at = 0
@@ -440,30 +476,48 @@ class Files:
 
 
 class Built:
-	"""A file in a folder that BeebASM made."""
+	"""A file with a .inf beside it, as "beebasm -inf" makes."""
 
-	def __init__(self, folder: str, host_name: str):
-		path = os.path.join(folder, host_name)
+	def __init__(self, path: str):
 		with open(path, "rb") as f:
 			self.data = f.read()
 		try:
 			with open(path + ".inf") as f:
-				self.name, load, execute, length = f.read().split()[:4]
+				name, load, execute, length = f.read().split()[:4]
 			self.load, self.execute = int(load, 16), int(execute, 16)
 			good = int(length, 16) == len(self.data)
+		except FileNotFoundError:
+			raise FileError("%s has no .inf file. Assemble with \"beebasm -inf\", and without -do" % path)
 		except ValueError:
 			good = False
 		if not good:
-			raise FileError("%s.inf doesn't describe %s" % (path, host_name))
+			raise FileError("%s.inf doesn't describe %s" % (path, os.path.basename(path)))
+		# BeebASM adds "$." to a name with no directory, which would be the root in ADFS.
+		# Such a file belongs in the current directory.
+		self.name = name if os.path.basename(path).startswith("$.") else name.removeprefix("$.")
 
 
-def read_build(folder: str) -> list:
-	try:
-		with open(os.path.join(folder, BUILD_LIST)) as f:
-			names = [line.strip() for line in f if line.strip() and not line.startswith("#")]
-	except FileNotFoundError:
-		raise FileError("%s has no %s, so the last build failed or wasn't made with \"beebasm -fo\"" % (folder, BUILD_LIST))
-	return [Built(folder, name) for name in names]
+def read_build(paths: list) -> list:
+	"""The files given, and for a folder each file in it that has a .inf."""
+	files = []
+	for path in paths:
+		if os.path.isdir(path):
+			found = [os.path.join(path, name[:-len(".inf")]) for name in sorted(os.listdir(path)) if name.endswith(".inf")]
+			if not found:
+				raise FileError("%s has no .inf files. Assemble with \"beebasm -inf\", and without -do" % path)
+			files += found
+		else:
+			files.append(path)
+	build, paths_of = [], {}
+	for path in files:
+		built = Built(path)
+		# The Master's filing systems take no notice of case.
+		other = paths_of.setdefault(built.name.upper(), path)
+		if other != path:
+			raise FileError("%s and %s would both be %s on the Master" % (other, path, built.name))
+		if built.name not in [b.name for b in build]:
+			build.append(built)
+	return build
 
 
 def press_break():
@@ -518,8 +572,8 @@ def main() -> int:
 	putting.add_argument("--load", type=hex_address, help="load address, in hex")
 	putting.add_argument("--exec", dest="execute", type=hex_address, help="execution address, in hex")
 	putting.add_argument("--replace", action="store_true", help="write over a file on the Master")
-	deploying = sub.add_parser("deploy", help="bring the Master up to date with what \"beebasm -fo FOLDER\" made")
-	deploying.add_argument("folder")
+	deploying = sub.add_parser("deploy", help="bring the Master up to date with what \"beebasm -inf\" made")
+	deploying.add_argument("paths", nargs="+", metavar="PATH", help="a file with a .inf beside it, or a folder for all of those in it")
 	deploying.add_argument("--replace", action="store_true", help="change files on the Master that are different")
 	deploying.add_argument("-n", "--dry-run", action="store_true", help="say what would be sent, and write nothing")
 	deploying.add_argument("--break", dest="press_break", action="store_true", help="press Break first, to end a program that is running. This selects the Master's usual filing system")
@@ -539,7 +593,7 @@ def main() -> int:
 				if not found and files.system not in LISTS:
 					print("Or this filing system can't list files for a program: try onerom_remote.py run '*CAT'")
 		elif args.command == "deploy":
-			build = read_build(args.folder)
+			build = read_build(args.paths)
 			if args.press_break:
 				press_break()
 			connection = Connection()

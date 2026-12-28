@@ -384,7 +384,7 @@ tools/onerom_files.py put notes.txt NOTES --text
 - `Disc full` on an empty disc: the disc's catalogue may have the wrong size. `*FREE` says how much is free.
 - With no disc in the drive the DFS waits for one, and `state` says busy. Press Escape with `tools/onerom_remote.py escape`.
 - After a Break with `*ROM` in use the Master is on tape: type `*DISC`.
-- `deploy FOLDER` brings the disc up to date with what `beebasm -fo FOLDER` built. Only the parts that have changed are sent and written. `--dry-run` shows what they are. Add `--run '*RUN MAIN'` to start it. See [the debugger's page](../vscode/README.md) for doing it all with F5.
+- `deploy MAIN` brings the disc up to date with the file `MAIN` that `beebasm -inf` made. Give as many files as you like, or a folder. Only the parts that have changed are sent and written. `--dry-run` shows what they are. Add `--run '*RUN MAIN'` to start it. See [the debugger's page](../vscode/README.md) for doing it all with F5.
 - Your BASIC program is left alone. Free memory just below `HIMEM` is used, so don't have machine code there.
 
 **One command at a time.** The One ROM can't watch the Master for you and type on it at once. So to catch something that you start from the PC, have the program wait first, as `BUG` does, and start the trigger while it waits:
@@ -445,7 +445,7 @@ tools/onerom_remote.py state                 what is the Master doing?
 tools/onerom_files.py  ls                    the files in the Master's current directory
                        get NAME [FILE]       copy one to the PC
                        put FILE [NAME]       copy one to the Master
-                       deploy FOLDER         send what beebasm -fo FOLDER built
+                       deploy PATH ...       send what beebasm -inf built
 ```
 
 Changing the Gotek's image: `tools/onerom_gotek.py status` and `select N`.

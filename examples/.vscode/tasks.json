@@ -13,7 +13,7 @@
 			"label": "assemble clear for the Master",
 			"type": "process",
 			"command": "beebasm",
-			"args": ["-i", "clear.6502", "-list", "clear.lst", "-fo", "build", "-do", "clear.ssd"],
+			"args": ["-i", "clear.6502", "-list", "clear.lst", "-inf"],
 			"problemMatcher": [],
 			"presentation": { "reveal": "silent" }
 		},
@@ -21,7 +21,7 @@
 			"label": "send clear",
 			"type": "process",
 			"command": "python3",
-			"args": ["../tools/onerom_files.py", "deploy", "build", "--replace"],
+			"args": ["../tools/onerom_files.py", "deploy", "CLEAR", "--replace"],
 			"dependsOn": "assemble clear for the Master",
 			"problemMatcher": [],
 			"presentation": { "reveal": "always" }

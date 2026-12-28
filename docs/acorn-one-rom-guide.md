@@ -38,12 +38,12 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Tell sideways banks, ANDY, HAZEL and shadow RAM apart in a trigger | Proven on a Master | `tools/onerom_trace.py trigger --in 9` |
 | Stop the Nth time, after other things have happened, or by name | Proven on a Master | `tools/onerom_trace.py trigger OSWRCH --count 3 --first 5007` |
 | See the Master's RAM at the moment of a trigger, as far as it has been read or written | Proven on a Master | `tools/onerom_trace.py trigger 5007 --cache 256` |
-| Read and write files in the Master's own filing system | Proven on a Master with DFS 2.45. ADFS emulated only | `tools/onerom_files.py`, `rom/files.6502` |
+| Read and write files in the Master's own filing system | Proven on a Master with DFS 2.45 and ADFS 2.03 | `tools/onerom_files.py`, `rom/files.6502` |
 | Change the disc image in a Gotek | Proven on a Master with DFS 2.45 and FlashFloppy 2.14 | `tools/onerom_gotek.py` |
-| Build, send and run on the Master with one key | Proven on a Master with DFS. ADFS emulated only. Needs BeebASM with `-fo` | `tools/onerom_files.py deploy`, `vscode/` |
+| Build, send and run on the Master with one key | Proven on a Master with DFS and ADFS. Needs BeebASM with `-inf` | `tools/onerom_files.py deploy`, `vscode/` |
 | Debug from VS Code: breakpoints, stepping both ways, registers, call stack | Proven on a Master, with a program's own source too | `vscode/` |
 | See the Master's RAM in VS Code, at any place in the recording | Proven on a Master | `vscode/adapter/memory.py` |
-| Break in VS Code when memory is written or read | Writes: proven on a Master. Reads: made-up Master only, though the plugin's part is proven on a Master | `vscode/adapter/onerom_debug.py` |
+| Break in VS Code when memory is written or read | Proven on a Master. Reads: with a test program in place of VS Code's window | `vscode/adapter/onerom_debug.py` |
 | Decode a Master's instructions as they run | Proven, 80 million cycles with none lost or wrong | `tools/onerom_trace.py decode` |
 | Test ROM that diagnoses a broken Model B | Tested on made-up captures only | `rom/trace_test_rom.6502` |
 
@@ -175,7 +175,7 @@ The MOS keeps a table at **&2A1 + bank**, with a copy of each ROM's type byte (&
 So **a new ROM needs no Break: check it, then store its type byte at &2A1 + bank**, as the `I` option does. It is proven on MOS 3.50, even with the bank unplugged, and works on MOS 3.20 in emulation. Two exceptions:
 
 - If the bank is unplugged, `*INSERT` it as well, or the next Ctrl-Break hides the ROM again.
-- A ROM that sets itself up at a reset, such as a filing system, may still need a Break.
+- A ROM that sets itself up at a reset, such as a filing system, may need more. **ADFS isn't ready after a plain Break:** `*ADFS` says `Bad sum`, `*CAT` then hangs, and the next Break may leave the Master at the MOS's `*` prompt, where `*BASIC` starts BASIC. Use `*INSERT 13` and `onerom_remote.py power-on`. To go back: `*DISC`, `*UNPLUG 13` and `power-on`. Proven on a real Master, and the same in emulation.
 
 Also:
 
@@ -232,7 +232,7 @@ tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDR
 - *Reading memory:* the ROM reads the bytes and the PC takes them from the bus, with their addresses to check them by. About 700 bytes a second.
 - *Files, without changing the ROM:* put a small program in the free memory between BASIC's variables (`VARTOP`, &02) and `HIMEM` (&06), have BASIC `CALL` it, and use only the standard filing system calls. An error comes back as BASIC's own message. Assemble it for two addresses: the bytes that differ are the high bytes to change when moving it.
 - *Reading a lot of memory quickly:* a loop of `LDA page,X: INX: BNE` with interrupts off puts a byte on the bus every 9 cycles, with a pattern that can't be mistaken. Record from its first instruction with `trigger pc=`. That should be 25 KB in one recording. Proven on a real Master with small files.
-- **Why send files this way:** the usual route is to make a disc image, copy it to a USB stick, move that to the Gotek and reset. Have the assembler write plain files with `.inf` files instead, and send only the 256-byte blocks that changed. It then works the same on DFS, ADFS and Econet, and the disc image is still there for the emulator.
+- **Why send files this way:** the usual route is to make a disc image, copy it to a USB stick, move that to the Gotek and reset. Have the assembler write plain files with `.inf` files instead, and send only the 256-byte blocks that changed. It then works the same on DFS, ADFS and Econet, and a second run of the assembler makes a disc image for the emulator.
 - **To change part of a file,** open it with `OSFIND` &C0 and write with `OSGBPB` 1, which has the place in the file. ADFS lets even a locked file be changed this way, so look at the attributes first (bit 3). Set the name before every call that uses it: loading the wrong, longer file writes over whatever is above the buffer.
 - **Use only the MOS's own file calls** (`OSFILE`, `OSFIND`, `OSGBPB`, `OSBGET`, `OSBPUT`, `OSARGS`), never sectors, disc hardware or a filing system's private calls, so that Econet and filing systems not by Acorn can work. Don't decide what one can do from its number: try the call, check the result, and have another way. `onerom_files.py` saves the whole file where part of one can't be changed. Tested by pretending to be an unknown filing system, not yet with a real one.
 - **Never call `OSFIND` with A=0 and Y=0 to tidy up.** It closes every open file, not only yours.
@@ -402,7 +402,11 @@ Take these, with their tests:
 | 27 December 2026 | Memory and files up to 6 times faster, straight over USB. Remote control, triggers, both resets, the debugger with its own source, and files up to 12 KB on a disc tried on a real Master |
 | 27 December 2026 | Plugin 0.10.1 keeps its place while the Master uses a disc |
 | 28 December 2026 | [Reference guide](reference/README.md) started, in chapters. The details of each command moved there from the README and the plugin's page. `onerom_remote.py program` and `program_megarom.py` no longer say that every board is a Fire 28 A, which would have made `onerom` refuse images for C and D. They compare the image's board with the One ROM's first. Tested with a made-up Master; not yet used to program a real C or D |
-| 28 December 2026 | The debugger can wait for memory to be written or read. Breaking on a write tried on a real Master, by its owner. Reads on a made-up Master only |
+| 28 December 2026 | `deploy` takes files made by BeebASM's `-inf`, in place of a folder made by `-fo`, which never got into a published BeebASM. Tried on a real Master with DFS: new, unchanged and changed files, and a change in place. The same with ADFS 2.03, with paths such as `PROGS.HELLOWORLD`, on a 640 KB `.adl` image in a Gotek |
+| 28 December 2026 | Files too big for the free memory are written and read many sectors at a time, not a byte at a time. In emulation, writing 40,000 bytes takes 11.5 s, where it took 102 s (DFS) or 72 s (ADFS). On a real Master with ADFS, `put` went from 129 s to 57 s, with its check. A Gotek there takes about one turn of the disc to write each sector, in DFS and ADFS, and for `OSFILE` in DFS too |
+| 28 December 2026 | ADFS needs a power-on reset, not a plain Break, after its ROM is switched on (section 5) |
+| 28 December 2026 | Sections 5 to 8 of the VS Code guide, and breaking on a read, tried on a real Master with a test program in place of VS Code's window |
+| 28 December 2026 | The debugger can wait for memory to be written or read. Breaking on a write tried on a real Master, by its owner |
 | 28 December 2026 | The debugger shows main RAM at any place in the recording. Tried on a real Master, by its owner, with `examples/clear.6502` |
 | 28 December 2026 | `rescue --clean` cured a Master that crashed again after every Break |
 | 28 December 2026 | The RESET lead brought back a crashed Master, with nobody touching it. `onerom_remote.py rescue` does that, and checks |
