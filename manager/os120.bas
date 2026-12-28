@@ -14,10 +14,10 @@ PRINT CHR$131;"OS 1.20 on this Master"
 PRINT '"What is in memory is lost. To come back,"'"type *MASTER, or turn the power off, USB"'"too."
 dfs%=FNsize("DFS226")
 IF dfs%=0 THEN PRINT '"There is no file DFS226, so discs won't"'"work in it."
-PRINT '"Go on? (Y/N) ";
-REPEAT:k$=GET$:UNTIL INSTR("YyNn",k$)>0
-PRINT k$
-IF INSTR("Nn",k$)>0 THEN HIMEM=&7C00:END
+IF NOT FNyes("Go on?") THEN HIMEM=&7C00:END
+REM The Master's NOTUBE setting means nothing to OS 1.20
+tube%=FALSE
+IF dfs%>0 THEN tube%=FNyes("Use a second processor?")
 PROCfile("OS120",16384):PROCfile("BASIC2",16384):PROCfile("BACK",16384)
 IF dfs%>0 THEN PROCfile("DFS226",16384)
 OSCLI "LOAD OSCODE FFFF2000"
@@ -33,6 +33,13 @@ PROCput("BACK",13)
 PRINT '"Starting it"
 PROCcall(255)
 END
+
+DEF FNyes(q$)
+LOCAL k$
+PRINT 'q$;" (Y/N) ";
+REPEAT:k$=GET$:UNTIL INSTR("YyNn",k$)>0
+PRINT k$
+=INSTR("Yy",k$)>0
 
 REM 0 if there is no such file
 DEF FNsize(n$)
@@ -66,7 +73,7 @@ REM The ROM is at &3000. A Model B has the controller at &FE84 and the drive sel
 REM a Master at &FE28 and &FE24. The side and density bits differ too
 DEF PROCdfs
 LOCAL i%,a%,ok%,P%,O%
-ok%=(!&300C=&322E3200 AND !&411D=&2E2D2A29 AND !&3CD0=&02F00829 AND !&3CD4=&A38410A0 AND !&5EF8=&208DADA9 AND ?&5EFC=2)
+ok%=(!&300C=&322E3200 AND !&411D=&2E2D2A29 AND !&3CD0=&02F00829 AND !&3CD4=&A38410A0 AND !&5EF8=&208DADA9 AND ?&5EFC=2 AND !&5ED7=&5C90FEC9)
 FOR i%=&6FBB TO &6FFF:ok%=ok% AND ?i%=255:NEXT
 RESTORE
 READ a%
@@ -106,24 +113,35 @@ LDA #&20
 LDY #&10
 .single
 RTS
-\ Is there a second processor? OS 1.20 only sees if bit 0 can be set, and with nothing
-\ there a Master reads &FF. As MOS 3 does, see if it clears too, first outside, then inside
+\ Is there a second processor? OS 1.20 only sees if bit 0 can be set. With nothing outside
+\ a Master reads &FF, and with nothing inside it reads noise. So see, as MOS 3 does, if the
+\ bit clears too, but 256 times outside, and then 16 times inside
 .tube
 LDA #0
 .look
 STA &FE34
+TAY
+\ Hold its reset and clear the Tube, then let go
 LDA #&E0
 STA &FEE0
-LDA #&61
+LSR A
 STA &FEE0
-LDA &FEE0
-ROR A
+.again
+LDA #1
+STA &FEE0
+BIT &FEE0
+BNE next
 LDA #&81
 STA &FEE0
-BCS next
 LDA &FEE0
-ROR A
-BCS found
+LSR A
+BCC next
+DEY
+BNE again
+\ What was at &AEF8
+LDA #&AD
+STA &220
+RTS
 .next
 LDA &FE34
 EOR #&10
@@ -133,13 +151,11 @@ PLA
 PLA
 LDA #&FF
 RTS
-\ What was at &AEF8
-.found
-LDA #&AD
-STA &220
-RTS
 ]
 NEXT
+IF P%>&C000 THEN PRINT "GO120 has grown too big":HIMEM=&7C00:END
+REM Not wanted: BRA in place of BCC at &AED9, so it never answers the calls about one
+IF NOT tube% THEN ?&5ED9=&80
 ENDPROC
 DATA &C27,&C51,&CDB,&DED,&E55,&E7A,&E94,&E9F,&EA5,&EAB,&F17,&F1A,&F2A,&F2D
 DATA &FD3,&FFC,&FFF,&1006,&100B,&1024,&102B,&1033,&1068,&1071,&10FB,&10FE,&1108,&110B,&1115,&13FF,&1578,0

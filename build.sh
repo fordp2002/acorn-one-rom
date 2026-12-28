@@ -32,6 +32,8 @@ cd ../manager
 mkdir -p build
 # As written, it is too big to leave memory for a ROM
 python3 ../tools/crunch_basic.py megaman.bas build/megaman.bas
+# This has assembler in it, so only its comments go: it has to fit below &2000
+grep -v -e '^REM' -e '^\\' -e '^$' os120.bas > build/os120.bas
 # The ROM is made from the files on the first disc, and goes on the second with them
 "${BEEBASM:-beebasm}" -i disc.6502 -D RFS=0 -do build/files.ssd
 python3 ../tools/make_manager_rom.py build/files.ssd build/megarfs.rom

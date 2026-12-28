@@ -4,7 +4,7 @@
 // Test starting OS 1.20 on an emulated Master, and coming back: manager/os120.bas,
 // rom/os_switch.6502 and rom/os120_back.6502, with remote control in ROM 8.
 //
-//   node tools/selftest_os120.mjs [mos320|mos353|discs320|discs353|tube320|tube353|refusals]...
+//   node tools/selftest_os120.mjs [mos320|mos353|discs320|discs353|outside320|inside320|outside353|inside353|refusals]...
 //
 // Build first, with ./build.sh. JSBEEB is a checkout of jsbeeb with its packages
 // installed, which has OS 1.20, BASIC 2 and DFS 2.26 too. The Master's MOS images are in b-em's
@@ -63,10 +63,16 @@ async function start(mos, files, faults, tube) {
 	const cpu = m.processor;
 	t.stock = fs.readFileSync(path.join(osroms, `${mos}.rom`));
 	t.device = new StandIn(cpu, t.stock, faults);
-	// A real Master reads &FF where there is no second processor. ACCCON chooses inside or outside
+	// A real Master reads &FF where there is no second processor outside. ACCCON chooses inside or outside
 	const chosen = () => tube && (cpu.acccon & 0x10 ? "inside" : "outside") === tube;
 	const { read: readTube, write: writeTube } = cpu.tube;
-	cpu.tube.read = (addr) => (chosen() ? readTube.call(cpu.tube, addr) : 0xff);
+	// Inside, a real one with nothing there reads what was last on the bus, mostly the screen's
+	// text. This noise gives the right answers to a test for a second processor, 6 times in 7
+	let reads = 0;
+	const noise = () => [0x20, 0x31][reads++ % 14 < 12 ? (reads - 1) & 1 : 0];
+	const oldOs = () => cpu.ramRomOs[cpu.osOffset + 0x1b39] === 0x81 && cpu.ramRomOs[cpu.osOffset + 0x1b40] === 0x6a;
+	const nothing = () => (cpu.acccon & 0x10 && oldOs() ? noise() : 0xff);
+	cpu.tube.read = (addr) => (chosen() ? readTube.call(cpu.tube, addr) : nothing());
 	cpu.tube.write = (addr, b) => chosen() && writeTube.call(cpu.tube, addr, b);
 	// Nor does a real one's drive select show a drive when OS 1.20 starts
 	const readDisc = cpu.fdc.read.bind(cpu.fdc);
@@ -175,19 +181,22 @@ async function thereAndBack(mos) {
 	t.check("and the settings", cmos() === settings);
 }
 
-async function discs(mos) {
+// With no second processor, whatever GO120 is told
+async function discs(mos, use) {
 	const t = await start(mos, [["OS120", os120], ["BASIC2", basic2], ["DFS226", dfs226]]);
 	const { m } = t;
 	const cpu = m.processor;
 	await t.remote('CHAIN "GO120"\r', 4);
 	t.save("discs-ask");
 	t.check("discs: says nothing against them", t.screen().includes("Go on? (Y/N)") && !t.screen().includes("DFS226"));
-	await t.remote("Y", 1);
+	const asked = await t.remote("Y", 1);
+	t.check("discs: asks about a second processor", asked.includes("Use a second processor? (Y/N)"), asked);
+	await t.remote(use, 1);
 	t.check("discs: OS 1.20 starts with a DFS", (await t.until("Acorn 1770 DFS", 60)) && t.screen().includes("BBC Computer 32K"));
 	t.save("discs");
 	const dfs = Buffer.from(t.live().subarray(2 * BANK, 3 * BANK));
 	const changed = [...dfs].filter((byte, i) => byte !== dfs226[i]).length;
-	t.check("discs: only the disc hardware's bytes were changed", changed <= 31 + 4 + 6 + 5 + 9 + 53 + 1 && changed > 100 && t.live().subarray(0, BANK).equals(os120), changed);
+	t.check("discs: only the disc hardware's bytes were changed", changed <= 31 + 4 + 6 + 5 + 9 + 60 + 1 + 1 && changed > 100 && t.live().subarray(0, BANK).equals(os120), changed);
 	const cat = await t.remote("*CAT\r", 4);
 	t.check("discs: *CAT", cat.includes("GO120") && cat.includes("DFS226"), cat);
 	const page = await t.remote("PRINT ~PAGE\r");
@@ -255,7 +264,22 @@ async function secondProcessor(mos, where) {
 	await t.remote("*CONFIGURE NOTUBE\r");
 	m.reset(true);
 	await m.runFor(8_000_000);
+	// Not wanted: it stays away, whatever is reset, and the Master comes back
 	await t.remote('CHAIN "GO120"\r', 4);
+	const asked = await t.remote("Y", 1);
+	t.check(`${name}: GO120 asks about it`, asked.includes("Use a second processor? (Y/N)"), asked);
+	await t.remote("N", 1);
+	t.check(`${name}: OS 1.20 starts without it`, (await t.until("BBC Computer 32K", 60)) && t.screen().includes("Acorn 1770 DFS") && !banner.test(t.screen()));
+	for (const [reset, act] of [["Break", () => m.reset(false)], ["a power-on reset over USB", () => t.remote("\xff", 1)]]) {
+		await act();
+		await m.runFor(8_000_000);
+		const after = await t.remote("PRINT ~PAGE,~HIMEM\r*CAT\r", 4);
+		t.check(`${name}: and still without it after ${reset}`, /1900 +7C00/.test(after) && after.includes("GO120") && !banner.test(t.screen()), after);
+	}
+	await t.remote("*MASTER\r", 1);
+	t.check(`${name}: *MASTER from there`, (await t.until("Acorn 1770 DFS", 20)) && /acorn mos/i.test(t.screen()) && t.live().equals(t.stock));
+	await t.remote('CHAIN "GO120"\r', 4);
+	await t.remote("Y", 1);
 	await t.remote("Y", 1);
 	t.check(`${name}: OS 1.20 finds it`, (await t.until("Acorn TUBE", 60)) && banner.test(t.screen()) && t.screen().includes("Acorn 1770 DFS"));
 	t.save(`tube-${where}`);
@@ -304,14 +328,14 @@ async function refusals() {
 	await Promise.all(cases.map(async ([name, files, faults, message]) => {
 		const t = await start("mos353", files, faults);
 		await t.remote('CHAIN "GO120"\r', 4);
-		await t.remote("Y", 1);
+		await t.remote(files.some(([file]) => file === "DFS226") ? "YN" : "Y", 1);
 		t.check(`refuses: ${name}`, (await t.until(message, 40)) && t.device.active === 0);
 		const said = await t.remote("PRINT 6*7\r");
 		t.check(`and BASIC carries on: ${name}`, said.includes("42"), said);
 	}));
 }
 
-const tests = { mos320: () => thereAndBack("mos320"), mos353: () => thereAndBack("mos353"), discs320: () => discs("mos320"), discs353: () => discs("mos353"), tube320: () => Promise.all(["outside", "inside"].map((where) => secondProcessor("mos320", where))), tube353: () => Promise.all(["outside", "inside"].map((where) => secondProcessor("mos353", where))), refusals };
+const tests = { mos320: () => thereAndBack("mos320"), mos353: () => thereAndBack("mos353"), discs320: () => discs("mos320", "Y"), discs353: () => discs("mos353", "N"), outside320: () => secondProcessor("mos320", "outside"), inside320: () => secondProcessor("mos320", "inside"), outside353: () => secondProcessor("mos353", "outside"), inside353: () => secondProcessor("mos353", "inside"), refusals };
 await Promise.all((process.argv.length > 2 ? process.argv.slice(2) : Object.keys(tests)).map((name) => tests[name]()));
 say(failed ? `${failed} failed` : "All passed");
 process.exit(failed ? 1 : 0);

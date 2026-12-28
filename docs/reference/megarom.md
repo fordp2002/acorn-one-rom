@@ -112,7 +112,8 @@ A Model B's operating system and BASIC 2 can run on the Master until the power g
 
 1. Put your own copies of OS 1.20 and BASIC 2, 16 KB each, on the manager's disc as `OS120` and `BASIC2`. They are Acorn's, so they aren't here.
    For discs, put Acorn's 1770 DFS 2.26 there too, unchanged, as `DFS226`.
-   If a second processor is in use, turn it off first: `*CONFIGURE NOTUBE`, then Ctrl-Break. OS 1.20 takes no notice of that setting, and uses it. Back on the Master, `*CONFIGURE TUBE` puts it back.
+   If a second processor is in use, turn it off first: `*CONFIGURE NOTUBE`, then Ctrl-Break. Back on the Master, `*CONFIGURE TUBE` puts it back.
+   OS 1.20 takes no notice of that setting, so with `DFS226` `GO120` asks if you want to use a second processor. If not, none is used until `*MASTER`.
 2. `CHAIN "GO120"`, or press f1 in the manager. What is in memory is lost.
 3. To come back, type `*MASTER`. Or turn off all power, USB to the One ROMs too.
 
@@ -130,7 +131,7 @@ Remote control needs a ROM made with this version of `rfs_rom.py --remote`, and 
 `GO120` changes your DFS 2.26 in memory, never the file, after checking that it is the version it knows. OS 1.20 and BASIC 2 aren't changed.
 
 - *The disc controller:* a Model B has it at &FE84 and the drive select at &FE80, and a Master at &FE28 and &FE24, with the side and density bits in other places. The check for a controller no longer wants to see a drive selected.
-- *The second processor:* the DFS makes sure that there is one, outside and then inside, and resets it. OS 1.20 alone would find one where there is none.
+- *The second processor:* the code for it is in the DFS. If you don't want one, that code is switched off, and there is nothing to detect. If you do, the DFS makes sure that there is one, outside and then inside, and resets it. OS 1.20 alone would find one where there is none.
 
 **If it hangs,** `onerom -s SERIAL control reboot` on the MegaROM's One ROM brings back the stored MegaROM. Then `onerom_remote.py rescue` resets the Master, and `onerom_remote.py power-on` clears what OS 1.20 left in memory: without it, the Master started with ADFS and no BASIC. Done once on a real Master.
 

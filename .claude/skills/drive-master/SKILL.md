@@ -104,7 +104,9 @@ A Master with a One ROM in its MegaROM socket can run a Model B's OS 1.20 and BA
 ```
 tools/onerom_remote.py run '*FX0'                  # which OS is running?
 tools/onerom_remote.py type 'CHAIN "GO120"'        # start OS 1.20. Memory is lost: ask first
-tools/onerom_remote.py type Y                      # then wait 35 seconds, and look at state and screen
+tools/onerom_remote.py type Y                      # go on
+tools/onerom_remote.py type N                      # use a second processor? Only asked if DFS226 is there
+                                                   # then wait 35 seconds, and look at state and screen
 tools/onerom_remote.py type '*MASTER'              # back to the Master's OS. Leave it like that
 ```
 
