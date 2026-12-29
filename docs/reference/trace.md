@@ -62,7 +62,7 @@ From plugin 0.11.0, `NAME.txt` also says what the One ROM knew at the start of t
 | `start_acccon` | ACCCON: shadow RAM and HAZEL |
 | `start_phase` | Which half of the 1 MHz clock it begins in |
 
-Any of them can be `unknown`. S often is, and so is ACCCON until the program writes it: `--acccon` gives it. `trigger` and the debugger use these lines themselves. To decode by hand, give the file to `decode6502` as `--status=NAME.txt`. That option needs a `decode6502` with our change. With an older one, or an older plugin, the first instructions have unknown registers, as before.
+Any of them can be `unknown`. S often is, and so is ACCCON until the program writes it: `--acccon` gives it. `trigger` and the debugger use these lines themselves. To decode by hand, give the file to `decode6502` as `--status=NAME.txt`. That option isn't in hoglet67's `decode6502` yet. Build it from the [`start-state` branch](https://github.com/fordp2002/6502Decoder/tree/start-state) of our copy, which [explains the option and the file](https://github.com/fordp2002/6502Decoder/blob/start-state/STATUS.md). With an older one, or an older plugin, the first instructions have unknown registers, as before.
 
 A `capture` hasn't got these lines, because the One ROM doesn't decode while it records one.
 
