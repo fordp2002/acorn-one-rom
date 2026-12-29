@@ -4,7 +4,7 @@
 // Test *ONEROM, in the remote control ROM, on emulated Masters with a stand-in for the One
 // ROM. What the One ROM makes of a command is tested in host_control_master/.
 //
-//   node tools/selftest_onerom.mjs [mos320|mos350|mos353|tube|others] ...
+//   node tools/selftest_onerom.mjs [mos320|mos350|mos353|tube|waits|waitstube|others] ...
 //
 // Build first, with ./build.sh. JSBEEB and OSROMS are as in selftest_manager_rom.mjs.
 
@@ -24,7 +24,7 @@ console.log = () => {};
 const BANK = 0x4000;
 const TYPES = 0x2a1;
 const OWN = 8; // MOS 3.5 clears 4 to 7 at power-on
-const [DONE, MORE, ERROR, SWITCH, RESTART] = [0, 1, 2, 3, 4];
+const [DONE, MORE, ERROR, SWITCH, RESTART, WAIT] = [0, 1, 2, 3, 4, 5];
 const remote = fs.readFileSync(path.join(here, "../rom/rfs_demo_remote.rom"));
 const image = (name) => fs.readFileSync(path.join(osroms, `${name}.rom`));
 let failed = 0;
@@ -234,6 +234,82 @@ async function commands(name, { os = name, tube = false } = {}) {
 	t.check("*ONEROM works there", got.includes("from there too"), got);
 }
 
+// It switches, and waits for a reset or Escape
+async function waits(name, { os = "mos353", tube = false } = {}) {
+	const other = "mos320";
+	const t = await start(name, { os, tube, faults: { slots: 3 } });
+	const { m, cpu } = t;
+	const ask = async () => {
+		t.line = (line, next, value, slot) => {
+			if (!next) {
+				t.device.slots[slot].set(image(other));
+				return { kind: MORE, next: [255, 0], text: "Press Ctrl-Break\r\n" };
+			}
+			return { kind: next === 255 ? WAIT : ERROR, text: next === 255 ? "" : "wrong" };
+		};
+		return t.type("*ONEROM OTHER", 3);
+	};
+	const escape = async () => {
+		m.keyDown("Escape");
+		await m.runFor(1_000_000);
+		const early = t.device.active;
+		m.keyUp("Escape");
+		await m.runFor(2_000_000);
+		return early;
+	};
+	// BASIC has what was typed from &700
+	const kept = () => [t.bytes(0x70, 0xa8), t.bytes(0x400, 0x700), t.bytes(TYPES, TYPES + 16), cpu.sysvia.ier, cpu.uservia.ier, cpu.sysvia.ddra];
+	await t.type("10 PRINT \"kept\"", 1);
+
+	// From each slot, as the one to go back to isn't always the first that is spare
+	for (const slot of [0, 1, 2]) {
+		t.device.slots[slot].set(t.device.slots[t.device.active]);
+		t.device.active = slot;
+		t.line = () => ({ kind: DONE });
+		await t.type("*ONEROM");
+		const before = kept();
+		const got = await ask();
+		const during = t.device.active;
+		t.check(`slot ${slot}: it says so, switches and waits`, got.endsWith("Press Ctrl-Break\r\n") && during !== slot && cpu.pc >= 0x400 && cpu.pc < 0x600, [got, during, cpu.pc]);
+		m.keyDown("Space");
+		await m.runFor(1_000_000);
+		m.keyUp("Space");
+		t.check(`slot ${slot}: another key does nothing`, t.device.active === during && cpu.pc >= 0x400 && cpu.pc < 0x600, [t.device.active, cpu.pc]);
+		const said = [];
+		m.onVduChar((c) => said.push(c));
+		const early = await escape();
+		const text = Buffer.from(said).toString("latin1");
+		t.check(`slot ${slot}: Escape goes back, once it is let go`, early === during && t.device.active === slot && text === "\n\rEscape\n\r>", [early, t.device.active, text]);
+		const after = kept();
+		t.check(`slot ${slot}: all is as it was`, before.every((was, i) => (Buffer.isBuffer(was) ? was.equals(after[i]) : was === after[i])), before.map((was, i) => (Buffer.isBuffer(was) ? [...was.keys()].filter((n) => was[n] !== after[i][n]) : [was, after[i]])));
+		const back = await start.typing(t);
+		t.check(`slot ${slot}: and works`, back.includes("kept") && back.includes("17") && back.includes("moved"), back);
+	}
+
+	// Then a reset, of either kind
+	for (const control of [true, false]) {
+		await ask();
+		if (control) {
+			m.keyDown("ControlLeft");
+		}
+		m.reset(false);
+		await m.runFor(2_000_000);
+		m.keyUp("ControlLeft");
+		await m.runFor(8_000_000);
+		t.line = () => ({ kind: DONE, text: "from there\r\n" });
+		const got = (await t.type("*FX0")) + (await t.type("OLD\rLIST")) + (await t.type("*ONEROM"));
+		t.check(`${control ? "Ctrl-Break" : "Break"} starts the other`, got.includes("OS 3.20") && (tube || !got.includes("kept")) && got.includes("from there"), got);
+		// And back again
+		t.line = (line, next, value, slot) => (t.device.slots[slot].set(image(os)), { kind: RESTART, banks: 255 });
+		await t.type("*ONEROM RESTART", 6);
+		await t.type("10 PRINT \"kept\"", 1);
+	}
+}
+
+// Type a few things, to see that all is well after Escape
+start.typing = async (t) =>
+	(await t.type("PRINT ERR", 1)) + (await t.type("RUN", 1)) + (await t.type("T%=TIME:REPEAT UNTIL TIME>T%+20:PRINT \"mo\";\"ved\"", 2));
+
 async function others() {
 	let t = await start("no library commands", { faults: { line: null } });
 	let got = await t.type("*ONEROM LIST");
@@ -254,7 +330,7 @@ async function others() {
 	t.check("says so", got.includes("No room for replies"), got);
 
 	t = await start("a kind of reply it doesn't know");
-	t.line = () => ({ kind: 5, text: "?" });
+	t.line = () => ({ kind: 6, text: "?" });
 	got = await t.type("*ONEROM LIST");
 	t.check("says so", got.includes("ROM is too old"), got);
 
@@ -275,6 +351,8 @@ const tests = {
 	mos350: () => commands("mos350"),
 	mos353: () => commands("mos353"),
 	tube: () => commands("tube", { os: "mos353", tube: true }),
+	waits: () => waits("waits"),
+	waitstube: () => waits("waitstube", { tube: true }),
 	others,
 };
 const wanted = process.argv.slice(2);

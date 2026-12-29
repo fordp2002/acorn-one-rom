@@ -30,6 +30,8 @@ ORG LINE_RAM
 	STA ROMSEL_COPY
 	STA ROMSEL
 	JSR find_spare
+	LDA DATA + 1
+	STA was_served
 	LDA line_next
 	BNE typed_already
 	STZ offset
@@ -74,9 +76,9 @@ ORG LINE_RAM
 	BPL next_start
 	LDA line_kind
 	CMP #LINE_SWITCH
-	BEQ switch_now
-	CMP #LINE_RESTART
-	BNE all_done
+	BCC all_done
+	CMP #LINE_LAST + 1
+	BCS all_done
 
 .switch_now
 	JSR switch

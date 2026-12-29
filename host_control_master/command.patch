@@ -1,8 +1,8 @@
 diff --git a/plugins/user/host-control/src/host_control_main.c b/plugins/user/host-control/src/host_control_main.c
-index 2e89c7e9..98213c02 100644
+index 2e89c7e9..335bb84f 100644
 --- a/plugins/user/host-control/src/host_control_main.c
 +++ b/plugins/user/host-control/src/host_control_main.c
-@@ -334,10 +334,37 @@ _Static_assert(NV_STORAGE_SIZE <= 32768u, "Max NV_STORAGE_SIZE is 32KB per the R
+@@ -334,10 +334,43 @@ _Static_assert(NV_STORAGE_SIZE <= 32768u, "Max NV_STORAGE_SIZE is 32KB per the R
  #define CMD_COPY_TO_BANK                0x03u
  #define CMD_SAVE_BANK                   0x04u
  #define CMD_WRITE_ENTRY                 0x05u
@@ -27,6 +27,12 @@ index 2e89c7e9..98213c02 100644
 +#define LINE_ERROR                      2u  // give the text as an error instead
 +#define LINE_SWITCH                     3u  // switch to the RAM slot it gave
 +#define LINE_RESTART                    4u  // and start its operating system
++#define LINE_WAIT                       5u  // and wait for the user to start it with a reset, or
++                                            // go back to the slot that was being served
++
++// To go on from here is to give LINE_WAIT.  Any other number is a collection to go on with a
++// list from.
++#define LINE_NEXT_WAIT                  0xFFu
 +
 +// Things to run: a collection's number, or one of these.
 +#define LIBRARY_STORED                  0xFFu  // the stored image.  Also a bank's place
@@ -40,7 +46,7 @@ index 2e89c7e9..98213c02 100644
  // Where the ROMs are.  It must match tools/onerom_library.py.
  #define LIBRARY_FLASH_OFFSET            0x74000u
  #define LIBRARY_PLACES                  99u
-@@ -364,6 +391,7 @@ _Static_assert(LIBRARY_FLASH_OFFSET + LIBRARY_PLACES * LIBRARY_ROM_SIZE == 0x200
+@@ -364,6 +397,7 @@ _Static_assert(LIBRARY_FLASH_OFFSET + LIBRARY_PLACES * LIBRARY_ROM_SIZE == 0x200
  #define LIBRARY_ENTRY_SIZE              32u
  #define LIBRARY_COLLECTIONS             32u
  #define LIBRARY_COLLECTION_SIZE         28u
@@ -48,7 +54,7 @@ index 2e89c7e9..98213c02 100644
  #define LIBRARY_RECORDS                 (LIBRARY_PLACES + LIBRARY_COLLECTIONS)
  _Static_assert((1u + LIBRARY_PLACES) * LIBRARY_ENTRY_SIZE +
                 LIBRARY_COLLECTIONS * LIBRARY_COLLECTION_SIZE == NV_STORAGE_SIZE,
-@@ -448,14 +476,17 @@ typedef enum {
+@@ -448,14 +482,17 @@ typedef enum {
      NV_DEFER_NOSLOT = 2u,  // stage on the stack
      LIBRARY_DEFER_SAVE  = 3u,
      LIBRARY_DEFER_ENTRY = 4u,
@@ -68,7 +74,7 @@ index 2e89c7e9..98213c02 100644
      uint8_t slot;    // LIBRARY: the RAM slot
  } nv_deferred_t;
  
-@@ -1233,6 +1264,7 @@ static bool __attribute__((noinline)) exec_slot_peek(void) {
+@@ -1233,6 +1270,7 @@ static bool __attribute__((noinline)) exec_slot_peek(void) {
  
  // Defined with the Modify group, whose LOAD_SLOT is the same copy.
  static bool load_slot_impl(const char *name);
@@ -76,7 +82,7 @@ index 2e89c7e9..98213c02 100644
  
  // Reload a RAM slot and leave command-response mode without writing the
  // response header.  Where the slot named is the one being served, that puts
-@@ -1411,6 +1443,10 @@ static bool load_slot_impl(const char *name) {
+@@ -1411,6 +1449,10 @@ static bool load_slot_impl(const char *name) {
          return false;
      }
  
@@ -87,7 +93,7 @@ index 2e89c7e9..98213c02 100644
      ora_check_flash_slot_fn_t check_flash_slot = s_lookup(ORA_ID_CHECK_FLASH_SLOT);
      ora_result_t rc = check_flash_slot(flash_slot, ORA_FLASH_SLOT_FLAG_EXCLUDE_PLUGINS);
      if (rc == ORA_RESULT_OK) {
-@@ -1928,6 +1964,7 @@ static bool __attribute__((noinline)) nv_deferred_run(void) {
+@@ -1928,6 +1970,7 @@ static bool __attribute__((noinline)) nv_deferred_run(void) {
      case NV_DEFER_NONE:
      case LIBRARY_DEFER_SAVE:
      case LIBRARY_DEFER_ENTRY:
@@ -95,7 +101,7 @@ index 2e89c7e9..98213c02 100644
          // LCOV_UNREACHABLE_START - run_command calls this only for the kinds
          // above.
          return false;
-@@ -3599,6 +3636,369 @@ static bool __attribute__((noinline)) library_write_entry(void) {
+@@ -3599,6 +3642,380 @@ static bool __attribute__((noinline)) library_write_entry(void) {
      return library_entry_done();
  }
  
@@ -393,7 +399,15 @@ index 2e89c7e9..98213c02 100644
 +        return line_answer(LINE_RESTART, banks, "");
 +    }
 +    if (library_needs_restart(banks)) {
-+        return line_error("That needs a restart: use *ONEROM RESTART");
++        // Say so first, as the host can't print once its operating system has gone.
++        (void)line_answer(LINE_MORE, 0u, "");
++        line_reply(LINE_REPLY_NEXT, LINE_NEXT_WAIT);
++        uint32_t length = line_say(0u, "Press Ctrl-Break for ", 255u);
++        length = line_say(length, (collection == LIBRARY_STORED)
++                                      ? "Stored" : (const char *)library_collection(collection),
++                          LIBRARY_NAME_SIZE);
++        (void)line_say(length, ", or Escape\r\n", 255u);
++        return true;
 +    }
 +    return line_answer(LINE_SWITCH, banks, "");
 +}
@@ -433,7 +447,10 @@ index 2e89c7e9..98213c02 100644
 +    if (!library_there(__nv_storage_start)) {
 +        return line_error("No library in the One ROM");
 +    }
-+    // Going on with a list, which is the only command with more to say.  Its first response
++    if (s_nv_deferred.byte == LINE_NEXT_WAIT) {
++        return line_answer(LINE_WAIT, 0u, "");
++    }
++    // Going on with a list, which is the only other command with more to say.  Its first response
 +    // has room for more than the stored one, so it never goes on from number 0.
 +    if (s_nv_deferred.byte != 0u) {
 +        return line_list(s_nv_deferred.byte, s_nv_deferred.offset);
@@ -465,7 +482,7 @@ index 2e89c7e9..98213c02 100644
  // ---------------------------------------------------------------------------
  // Command dispatch
  // ---------------------------------------------------------------------------
-@@ -3675,7 +4075,8 @@ static uint8_t cmd_arg_count(uint8_t group, uint8_t cmd) {
+@@ -3675,7 +4092,8 @@ static uint8_t cmd_arg_count(uint8_t group, uint8_t cmd) {
              case CMD_GET_BANK_CRC:  return 2u;
              case CMD_COPY_TO_BANK:
              case CMD_SAVE_BANK:
@@ -475,7 +492,7 @@ index 2e89c7e9..98213c02 100644
              default:                return 0u;
          }
      }
-@@ -4039,6 +4440,9 @@ static bool dispatch(
+@@ -4039,6 +4457,9 @@ static bool dispatch(
                  case CMD_WRITE_ENTRY:
                      ok = library_defer(LIBRARY_DEFER_ENTRY, LIBRARY_RECORDS);
                      break;
@@ -485,7 +502,7 @@ index 2e89c7e9..98213c02 100644
                  default:
                      ok = false;
                      break;
-@@ -4115,6 +4519,9 @@ static bool run_command(uint8_t group, uint8_t cmd) {
+@@ -4115,6 +4536,9 @@ static bool run_command(uint8_t group, uint8_t cmd) {
      } else if (s_nv_deferred.kind == LIBRARY_DEFER_ENTRY) {
          s_nv_deferred.kind = NV_DEFER_NONE;
          ok = library_write_entry();
@@ -496,7 +513,7 @@ index 2e89c7e9..98213c02 100644
          ok = nv_deferred_run();
      }
 diff --git a/rust/rbcp-tester/src/suites/extensions/library.rs b/rust/rbcp-tester/src/suites/extensions/library.rs
-index f9d80df9..648092eb 100644
+index f9d80df9..991f746a 100644
 --- a/rust/rbcp-tester/src/suites/extensions/library.rs
 +++ b/rust/rbcp-tester/src/suites/extensions/library.rs
 @@ -14,6 +14,7 @@ const GET_BANK_CRC: u8 = 0x02;
@@ -524,7 +541,7 @@ index f9d80df9..648092eb 100644
      ]
  }
  
-@@ -798,3 +800,359 @@ fn power_cuts(bus: &mut Bus, s: &Session, spare: u8, place: u8) -> Result<(), St
+@@ -798,3 +800,361 @@ fn power_cuts(bus: &mut Bus, s: &Session, spare: u8, place: u8) -> Result<(), St
      }
      expect_no_bad_flash_calls(bus)
  }
@@ -538,6 +555,7 @@ index f9d80df9..648092eb 100644
 +const ERROR: u8 = 2;
 +const SWITCH: u8 = 3;
 +const RESTART: u8 = 4;
++const WAIT: u8 = 5;
 +/// The bank with the responses in it: ROM 11 in a Master.
 +const TALK: u8 = 3;
 +const REPLIES: usize = 264;
@@ -684,7 +702,7 @@ index f9d80df9..648092eb 100644
 +    if (got.kind, got.banks) != (kind, banks) {
 +        return Err(format!("'{typed}' gave {got:?}, expected kind {kind} and banks 0x{banks:02X}"));
 +    }
-+    if (kind == ERROR) == got.text.is_empty() && kind != DONE {
++    if matches!(kind, ERROR | WAIT) == got.text.is_empty() && kind != DONE {
 +        return Err(format!("'{typed}' gave {got:?}, whose text is wrong for its kind"));
 +    }
 +    Ok(got.text)
@@ -773,15 +791,16 @@ index f9d80df9..648092eb 100644
 +        ("Music", 0x04, 0x0C),
 +        ("Music", 0xFF, 0x0C),
 +    ] {
-+        let text = expect_line(bus, &s, spare, &format!("COLLECT {name}"), in_use, ERROR, 0)?;
-+        if !text.contains("RESTART") {
-+            return Err(format!("'{name}' gave the error '{text}'"));
-+        }
-+        let alone = expect_line(bus, &s, spare, name, in_use, ERROR, 0)?;
-+        if alone != text {
-+            return Err(format!("'{name}' alone gave the error '{alone}'"));
-+        }
++        // It is ready by the time that the user is asked, and after that
 +        expect_line(bus, &s, spare, &format!("R.{name}"), in_use, RESTART, banks)?;
++        let built = image(bus, spare);
++        for typed in [format!("COLLECT {name}"), name.to_string()] {
++            let text = expect_line(bus, &s, spare, &typed, in_use, WAIT, 0)?;
++            if text != format!("Press Ctrl-Break for {name}, or Escape\r\n") {
++                return Err(format!("'{typed}' said '{text}'"));
++            }
++            expect_image(&image(bus, spare), &built, "the slot to switch to")?;
++        }
 +    }
 +    // Only a bank that changes matters
 +    expect_line(bus, &s, spare, "COLLECT Music", 0xF2, SWITCH, 0x0C)?;
@@ -800,7 +819,7 @@ index f9d80df9..648092eb 100644
 +        for (i, byte) in title.bytes().enumerate() {
 +            bus.poke_slot(&s, ctx.active_ram_slot, (at + i) as u32, byte)?;
 +        }
-+        let (kind, banks) = if needs { (ERROR, 0) } else { (SWITCH, 0x0C) };
++        let (kind, banks) = if needs { (WAIT, 0) } else { (SWITCH, 0x0C) };
 +        expect_line(bus, &s, spare, "COLLECT Music", 0, kind, banks)
 +            .map_err(|e| format!("title {title:?}: {e}"))?;
 +    }

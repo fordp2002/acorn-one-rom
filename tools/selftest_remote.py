@@ -156,8 +156,8 @@ def main() -> int:
 
 	# The pattern the tool looks for is what the ROM has.
 	check("the poll in the ROM", NEW[:0x100].count(b"\xBD\xF0\x0D\x29\x7F\xA8\xCC\x80\x81") == 1)
-	check("where the files start", NEW[tool.files_at(10)] == ord("*") and NEW[tool.files_at(10) - 1] != ord("*") and (tool.files_at(6), tool.files_at(8), tool.files_at(9)) == (0x400, 0x500, 0x600))
-	check("the version", tool.version_of(NEW[tool.END:]) == 10 and tool.version_of(older(NEW)[tool.END:]) == 6 and tool.version_of(NEW[tool.END:0x18F] + b"?") == 0)
+	check("where the files start", NEW[tool.files_at(11)] == ord("*") and NEW[tool.files_at(11) - 1] != ord("*") and (tool.files_at(6), tool.files_at(8), tool.files_at(9), tool.files_at(10)) == (0x400, 0x500, 0x600, 0xB00))
+	check("the version", tool.version_of(NEW[tool.END:]) == 11 and tool.version_of(older(NEW)[tool.END:]) == 6 and tool.version_of(NEW[tool.END:0x18F] + b"?") == 0)
 
 	check("the ROM without remote control", b"\xF0\x0D" not in PLAIN[:0x100].replace(b"\x9D\xF0\x0D", b"") and PLAIN[0x200] == ord("*"))
 

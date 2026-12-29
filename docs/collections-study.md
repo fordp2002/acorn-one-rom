@@ -119,7 +119,7 @@ Short forms, capitals and names with spaces are all for the ARM to work out. Fro
 **Built on 29 December 2026, and tried only in emulators:** see [its reference](reference/onerom-command.md). It is simpler than what was first planned here, as the Master's owner asked: the ROM on the Master never waits for a key. It passes on whatever is typed, prints what comes back, and knows when it is finished.
 
 - **One new command in Host Control,** not three. Others that were there already put the typed line in a spare slot, and make the switch.
-- **A restart isn't asked about.** `COLLECT` refuses if it needs one, and `*ONEROM RESTART Music` does it.
+- **A restart isn't asked about.** If it needs one, it waits for Ctrl-Break, or Escape to cancel. `*ONEROM RESTART Music` does it at once.
 - **The Master still does two things itself,** as they can be done nowhere else: it corrects the MOS's table of ROMs after a switch, and starts another MOS.
 - **The ARM keeps nothing between replies.** A long list gives the Master two bytes to hand back, to say where it had got to.
 - **`START` isn't there yet.** It comes with power-on.

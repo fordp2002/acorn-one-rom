@@ -286,7 +286,7 @@ SKIPTO &8100
 .mailbox_end				\ place after the last byte the PC has put in
 	EQUB 0
 .signature
-	EQUS "ONEROM REMOTE A"
+	EQUS "ONEROM REMOTE B"
 
 .peek_count					\ write this last
 	EQUB 0
@@ -894,12 +894,12 @@ SKIPTO &8300
 
 INCLUDE "onerom_command.6502"
 
-ASSERT P% <= &8B00
-SKIPTO &8B00
+ASSERT P% <= &8D00
+SKIPTO &8D00
 
 .files
 
-ASSERT files = &8B00		\ onerom_remote.py and selftest_rfs.mjs know this
+ASSERT files = &8D00		\ onerom_remote.py and selftest_rfs.mjs know this
 
 ELSE
 \ Say that remote control is off, in case the PC later puts in the ROM that has it.

@@ -53,8 +53,10 @@ CPU 1						\ 65C12. A machine with less has gone back by now
 	LDA line_failed
 	BNE no_reply
 	LDA line_kind
-	CMP #LINE_RESTART + 1
+	CMP #LINE_LAST + 1
 	BCS not_known
+	CMP #LINE_WAIT				\ it is back, so that was Escape
+	BEQ escape
 	CMP #LINE_ERROR
 	BEQ its_error
 	STZ line_place
@@ -70,6 +72,8 @@ CPU 1						\ 65C12. A machine with less has gone back by now
 	BPL next_said
 	LDA #126					\ acknowledge it
 	JSR OSBYTE
+
+.escape
 	LDY #escape_text - messages
 	LDA #17
 	BRA own_error
@@ -308,6 +312,18 @@ CPU 1						\ 65C12. A machine with less has gone back by now
 	LDA line_kind
 	CMP #LINE_RESTART
 	BEQ start_mos
+	CMP #LINE_WAIT
+	BNE put_back
+	LDX #0
+
+.next_wait_code
+	LDA wait_code, X
+	STA LINE_RAM, X
+	LDA wait_code + WAIT_CODE_SIZE - &100, X
+	STA LINE_RAM + WAIT_CODE_SIZE - &100, X
+	INX
+	BNE next_wait_code
+	JSR LINE_RAM
 
 .put_back
 	LDX #0
@@ -423,7 +439,12 @@ ASSERT messages_end - messages < 256
 	INCBIN "onerom_ram.bin"
 .ram_code_end
 
+.wait_code
+	INCBIN "onerom_wait.bin"
+.wait_code_end
+
 RAM_CODE_SIZE = ram_code_end - ram_code
+WAIT_CODE_SIZE = wait_code_end - wait_code
 
 ASSERT RAM_CODE_SIZE >= &100
 ASSERT RAM_CODE_SIZE <= &200

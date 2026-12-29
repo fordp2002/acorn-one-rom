@@ -21,7 +21,7 @@ tools/rfs_rom.py [--remote] OUT.rom FILE[,NAME[,LOAD[,EXEC]]] ...
 ```
 
 - `--remote` adds remote control for a Master. Ask whether the user wants it; tracing doesn't need it.
-- About 15,600 bytes in all, or 13,500 with `--remote`. The tool refuses anything too big.
+- About 15,600 bytes in all, or 13,000 with `--remote`. The tool refuses anything too big.
 - Names are 1 to 10 characters, no spaces. Addresses are hex.
 - BASIC programs must be tokenised, and need no addresses. Machine code needs both.
 - `NAME.inf` beside a file supplies its name and addresses.

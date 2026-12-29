@@ -129,6 +129,7 @@ ORG CODE_AT
 INCLUDE "restart.6502"
 
 INCLUDE "rbcp.6502"
+INCLUDE "rbcp_talk.6502"
 INCLUDE "rbcp_slot.6502"
 
 .messages

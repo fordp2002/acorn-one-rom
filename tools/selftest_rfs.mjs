@@ -25,8 +25,8 @@ console.log = () => {};
 const plainRom = fs.readFileSync(path.join(here, "../rom/rfs_demo.rom"));
 const remoteRom = fs.readFileSync(path.join(here, "../rom/rfs_demo_remote.rom"));
 const BANK = 0x4000;
-const FILES = 0xb00;
-const PAGES = 53;
+const FILES = 0xd00;
+const PAGES = (BANK - FILES) >> 8;
 const machines = {
 	b: { model: "B-DFS1.2", bank: 3 },
 	// OS 1.20 and BASIC 2 in a Master, with nothing else in the MegaROM
@@ -378,6 +378,14 @@ async function test(name) {
 			}
 		}
 		// The same of shadow memory, which must be out of sight again afterwards.
+		// Code at &C000 to &DFFF sees it only if another bit of ACCCON says so, which goes for this
+		// test too if the CPU has stopped there.
+		const leaveScreenDriver = async () => {
+			while (cpu.pc >= 0xc000 && cpu.pc < 0xe000) {
+				await m.runFor(20);
+			}
+		};
+		await leaveScreenDriver();
 		const acccon = cpu.acccon;
 		for (const [shadow] of kinds([[4], [0]])) {
 			cpu.writeAcccon(acccon | shadow);

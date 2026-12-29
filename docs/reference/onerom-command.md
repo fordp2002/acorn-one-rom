@@ -19,16 +19,18 @@ Switch to a collection of ROMs from the command line, a program or a `!BOOT` fil
 | `*ONEROM LIST` | Lists the collections, with `*` beside the one that is running. `Stored` is what the One ROM starts with |
 | `*ONEROM Music` | Switches to the collection called `Music`, until the power goes off. `*ONEROM STORED` goes back |
 | `*ONEROM COLLECT Music` | The same. Only needed if the collection has the name of a command, such as `List` |
-| `*ONEROM RESTART Music` | The same, but starts the Master as at power-on. What is in memory is lost |
+| `*ONEROM MOS 3.20` | Another OS needs a restart, so this asks you to press Ctrl-Break to start it, or Escape to stay where you are |
+| `*ONEROM RESTART MOS 3.20` | Starts it at once, for a `!BOOT` file or the PC. What is in memory is lost |
 
 - **Capitals make no difference,** and a word can be cut short with a full stop: `*ONEROM C.MUSIC`. `ONEROM` itself can't, and the name of a collection can't be either. It can have spaces in it.
 - **Nothing happens if that collection is running,** with `RESTART` too. So either can stay in a `!BOOT` file.
-- **Only `RESTART` restarts the Master.** If a change needs that, `*ONEROM Music` says so and changes nothing. It does for the MOS, ROMs 9 and 15, a filing system, the language you are in, and any other ROM that has one of the MOS's vectors.
+- **When you are asked for Ctrl-Break,** the Master does nothing else until you press it or Escape. Break does the same. The other OS starts as at power-on, so what is in memory is lost. After Escape your program is as it was.
+- **That is for** the MOS, ROMs 9 and 15, a filing system, the language you are in, and any other ROM that has one of the MOS's vectors.
 - **Your program and its variables are kept,** unless it restarts.
 - **Nothing is written to flash.**
 - **The Master does nothing else meanwhile,** for about 1.5 seconds: keys are missed, and `TIME` loses that long.
 - **Not with OS 1.20,** where it isn't a command. `*MASTER` comes back from that.
-- **From the PC:** `tools/onerom_remote.py run '*ONEROM LIST'`.
+- **From the PC:** `tools/onerom_remote.py run '*ONEROM LIST'`. For another OS use `type '*ONEROM RESTART MOS 3.20'`: remote control can't press Escape or Ctrl-Break while the Master waits. If it is waiting, `rescue --anyway` starts the other OS, with the RESET lead.
 
 ## Messages
 
@@ -37,7 +39,7 @@ Each is an error, number 199, so `ON ERROR` sees it. None of them changes what i
 | Message | What to do |
 | --- | --- |
 | `No such collection`, `Which collection?` | `*ONEROM LIST` shows their names, and `*ONEROM` the commands. A mistyped command is taken as a name |
-| `That needs a restart: use *ONEROM RESTART` | Save what you are doing first |
+| `Escape` | You pressed it. The ROMs are as they were |
 | `A ROM in it is damaged` | Its CRC is wrong, or it isn't finished. Delete it in the manager, and add it again |
 | `Can't load the stored MegaROM` | The One ROM didn't start with a MegaROM in its first slot |
 | `No room for replies in it` | The Master couldn't talk to the One ROM from that collection |
@@ -67,16 +69,17 @@ It puts the line in a RAM slot that isn't being served, with `SLOT_POKE`, and se
 | 2 | Gives the text as an error |
 | 3 | Switches to the slot, and corrects the MOS's table of ROM types |
 | 4 | Switches, and starts the MOS as at power-on |
+| 5 | Switches, and waits for a reset. Escape switches back, and is an error |
 
-- **It never waits for a key.** A command that needs a second thought has a word for it, as `RESTART` is.
+- **It only looks at the keyboard while it waits for a reset,** and only for Escape. Interrupts are off and the user's MOS has gone, so it reads the hardware. It turns off all the VIAs' interrupts, which makes a MOS take any reset for power-on, and puts them back after Escape. What to press is printed first, as the text of a reply of kind 1, since nothing can print after the switch.
 - **What it borrows is put back** after each reply, before anything is printed: 512 bytes at &0400, for the part that has to run from RAM, and &70 to &8F. It keeps them in HAZEL at &DD00 to &DEFF, which the MOS leaves for `*` commands, and on the stack. &A8 to &AF are for `*` commands, and aren't put back.
 - **The ROMs in use** go with the first `DO_LINE`, as the One ROM can't see them: the language, and each ROM that a vector points to.
 
-Source: `rom/onerom_command.6502` in the ROM, `rom/onerom_ram.6502` in RAM, and `host_control_master/command.patch` in the One ROM.
+Source: `rom/onerom_command.6502` in the ROM, `rom/onerom_ram.6502` and `rom/onerom_wait.6502` in RAM, and `host_control_master/command.patch` in the One ROM.
 
 ## Tests
 
 - `make -C host_control_master test` runs the real plugin and One ROM's firmware in its emulator. Six of its tests are of this.
-- `node tools/selftest_onerom.mjs` runs 85 checks of the ROM on emulated Masters with MOS 3.20, 3.50 and 3.53, and with a second processor on. A stand-in gives the One ROM's replies.
+- `node tools/selftest_onerom.mjs` runs 119 checks of the ROM on emulated Masters with MOS 3.20, 3.50 and 3.53, and with a second processor on. A stand-in gives the One ROM's replies.
 
-On a real Master on 29 December 2026, `COLLECT` switched to Music, Wordwise, Logo and back to the stored MegaROM, and `RESTART STORED` started it again. Every byte served was right each time, and a BASIC program and its variable were kept. It refused MOS 3.20, and BASIC 2 while in BASIC. The last crashed the Master until it was corrected: see [the guide](../acorn-one-rom-guide.md). `RESTART` started MOS 3.20, MOS 3.50 and OS 1.20, each ready within 6 seconds, and `*MASTER` came back from the last. It has never been tried with a real second processor on. Names worked without `COLLECT` too. A collection with the name of a command has only been tried in One ROM's emulator.
+On a real Master on 29 December 2026, `COLLECT` switched to Music, Wordwise, Logo and back to the stored MegaROM, and `RESTART STORED` started it again. Every byte served was right each time, and a BASIC program and its variable were kept. It refused MOS 3.20, and BASIC 2 while in BASIC. The last crashed the Master until it was corrected: see [the guide](../acorn-one-rom-guide.md). `RESTART` started MOS 3.20, MOS 3.50 and OS 1.20, each ready within 6 seconds, and `*MASTER` came back from the last. It has never been tried with a real second processor on. Names worked without `COLLECT` too. A collection with the name of a command has only been tried in One ROM's emulator, and waiting for Ctrl-Break only in emulators. (`COLLECT` refused such a change until then.)

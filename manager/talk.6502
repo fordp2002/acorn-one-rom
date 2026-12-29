@@ -562,6 +562,7 @@ INCLUDE "../rom/check_mos.6502"
 INCLUDE "../rom/restart.6502"
 
 INCLUDE "../rom/rbcp.6502"
+INCLUDE "../rom/rbcp_talk.6502"
 INCLUDE "../rom/rbcp_slot.6502"
 
 \ ----------------------------------------------------------------------------
