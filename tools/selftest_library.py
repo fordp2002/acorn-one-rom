@@ -254,8 +254,22 @@ def one_rom(f):
 		assert 0 <= at and at + len(data) <= tool.FLASH_SIZE
 		data.raw = flash[at:at + len(data)]
 
-	tool.onerom_remote.megarom_serial = lambda: "it"
+	def no_trace():
+		raise tool.RemoteError("no trace plugin")
+
 	tool.onerom_usb.transfer = transfer
+	tool.onerom_system.one_roms = lambda: []
+	code, said = f.run("show")
+	assert code == 1 and "no One ROM was found" in said, said
+	# With one, there is no need for the trace plugin. With two, that says which is the other
+	tool.onerom_remote.megarom_serial = no_trace
+	tool.onerom_system.one_roms = lambda: ["it"]
+	code, said = f.run("show")
+	assert code == 0 and "1 of 99" in said, said
+	tool.onerom_system.one_roms = lambda: ["it", "trace"]
+	code, said = f.run("show")
+	assert code == 1 and "no trace plugin" in said, said
+	tool.onerom_remote.megarom_serial = lambda: "it"
 	code, said = f.run("show")
 	assert code == 0 and "1 of 99" in said, said
 	code, said = f.run("read", f.path("flash.bin"))

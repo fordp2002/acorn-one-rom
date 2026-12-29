@@ -28,7 +28,7 @@ class Names:
 	def __init__(self, path=None):
 		self.labels = {}
 		if path is not None:
-			with open(path, errors="replace") as f:
+			with open(path, encoding="utf-8", errors="replace") as f:
 				text = f.read()
 			found = [(name, int(value)) for name, value in re.findall(r"'([^']+)'\s*:\s*(\d+)L?", text)]
 			for name, value in re.findall(r"^\s*\.?([A-Za-z_][\w.%$]*)\s*=\s*(?:&|\$|0x)([0-9A-Fa-f]{1,4})\s*$", text, re.MULTILINE):

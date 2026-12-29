@@ -18,7 +18,7 @@ tools/onerom_library.py extract FILE.bin FOLDER   take the ROMs out again
 
 - **It never writes to a One ROM.**
 - **The files hold Acorn's ROMs,** so don't share them. Git ignores `.bin` and `.rom` files here.
-- `build` needs One ROM's own tool, and our Host Control: `make -C host_control_master`.
+- `build` needs One ROM's own tool. Our Host Control is ready-made in `host_control_master/build/`; `make -C host_control_master` makes it again.
 - **It makes a file for a Fire 28 D,** unless you give `--board`: `fire-28-c`, or `fire-28-a` for a revision A. The library is the same in each, and at the same place in flash. So `--keep` can move one from a revision A to a D.
 
 ## On the Master

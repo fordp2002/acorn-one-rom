@@ -531,7 +531,7 @@ class Built:
 		with open(path, "rb") as f:
 			self.data = f.read()
 		try:
-			with open(path + ".inf") as f:
+			with open(path + ".inf", encoding="utf-8", errors="replace") as f:
 				name, load, execute, length = f.read().split()[:4]
 			self.load, self.execute = int(load, 16), int(execute, 16)
 			good = int(length, 16) == len(self.data)
@@ -585,7 +585,7 @@ def start(line: str):
 def read_inf(path: str):
 	"""The load and execution addresses in FILE.inf, or 0."""
 	try:
-		with open(path + ".inf") as f:
+		with open(path + ".inf", encoding="utf-8", errors="replace") as f:
 			words = f.read().split()
 		return int(words[1], 16), int(words[2], 16)
 	except (OSError, IndexError, ValueError):
@@ -669,7 +669,7 @@ def main() -> int:
 			with open(path, "wb") as f:
 				f.write(data)
 			if args.inf and details:
-				with open(path + ".inf", "w") as f:
+				with open(path + ".inf", "w", encoding="utf-8") as f:
 					f.write("%s %08X %08X %X%s\n" % (args.name, details.load, details.execute, details.length, " L" if details.attributes & LOCKED else ""))
 			print("%s: %d bytes%s" % (path, len(data), ", load &%08X, exec &%08X" % (details.load, details.execute) if details else ""))
 		else:

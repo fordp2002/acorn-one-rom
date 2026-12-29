@@ -74,7 +74,7 @@ def read_rom(name: str) -> bytes:
 def live_megarom(serial: str) -> bytes:
 	with tempfile.TemporaryDirectory() as folder:
 		name = os.path.join(folder, "live")
-		p = subprocess.run([onerom_remote.ONEROM, "--serial", serial, "inspect", "peek", "live", "--address", "0", "--length", str(SIZE), "--output", name], capture_output=True, text=True, timeout=30)
+		p = subprocess.run([onerom_remote.ONEROM, "--serial", serial, "inspect", "peek", "live", "--address", "0", "--length", str(SIZE), "--output", name], capture_output=True, encoding="utf-8", errors="replace", timeout=30)
 		if p.returncode:
 			raise RemoteError("the MegaROM couldn't be read over USB: %s" % (p.stderr or p.stdout).replace(serial, "<serial>").strip().split("\n")[0])
 		with open(name, "rb") as f:

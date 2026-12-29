@@ -26,6 +26,9 @@
 				"label": "BBC Master through a One ROM",
 				"program": "./adapter/onerom_debug.py",
 				"runtime": "python3",
+				"windows": {
+					"runtime": "python"
+				},
 				"languages": [
 					"beebasm",
 					"baron"

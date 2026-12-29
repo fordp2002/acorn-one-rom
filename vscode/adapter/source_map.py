@@ -38,7 +38,7 @@ class Line:
 class SourceFile:
 	def __init__(self, path: str):
 		self.path = path
-		with open(path, errors="replace") as f:
+		with open(path, encoding="utf-8", errors="replace") as f:
 			# As in the listing. A tab there goes to the next multiple of 4.
 			self.text = [line.rstrip("\r\n").expandtabs(4).rstrip() for line in f]
 		self.at = -1
@@ -98,7 +98,7 @@ class SourceMap:
 		self.paths = []
 		self.unknown_files = []
 		self.lost = 0
-		with open(listing, errors="replace") as f:
+		with open(listing, encoding="utf-8", errors="replace") as f:
 			rows = f.read().splitlines()
 		if not rows or rows[0] != FIRST_LINE:
 			raise SourceError("%s isn't a listing from beebasm -list" % listing)
@@ -154,7 +154,7 @@ class SourceMap:
 		are worked out, and a name with two different values is left out."""
 		found, doubtful = {}, set()
 		for path in self.paths:
-			with open(path, errors="replace") as f:
+			with open(path, encoding="utf-8", errors="replace") as f:
 				for line in f:
 					match = ASSIGNMENT.match(line)
 					if match:

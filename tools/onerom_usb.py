@@ -5,88 +5,52 @@ This is what "onerom inspect peek live" and "onerom control poke live" do, but
 each run of that program takes about 0.2 seconds to find the One ROM, and a
 file on the BBC needs hundreds of them. The One ROM's USB plugin has the RP2350's
 PICOBOOT interface (section 5.6 of its datasheet), with the live ROM at an
-address of its own. Linux only: it uses the kernel's usbfs and no library.
+address of its own. onerom_system.py has what differs from one system to another.
 """
 
 import ctypes
-import fcntl
-import glob
-import os
 import struct
+
+from onerom_system import NotThere, open_pipes
 
 LIVE_ROM = 0x90000000			# ORA_LIVE_ROM_BASE_ADDR in One ROM's firmware/ora
 MAGIC = 0x431FD10B
 READ, WRITE = 0x84, 0x05
-RESET = 0x41
 MOST = 4096							# bytes in one command
-TIMEOUT = 1000						# ms
-# From linux/usbdevice_fs.h.
-USBDEVFS_CONTROL, USBDEVFS_BULK = 0xC0185500, 0xC0185502
-USBDEVFS_CLAIMINTERFACE, USBDEVFS_RELEASEINTERFACE = 0x8004550F, 0x80045510
 
 
-class NotThere(Exception):
-	"""This One ROM can't be reached this way."""
-
-
-def attribute(folder: str, name: str) -> str:
-	try:
-		with open(os.path.join(folder, name)) as f:
-			return f.read().strip()
-	except OSError:
-		return ""
-
-
-def find(serial: str):
-	"""The device file, PICOBOOT interface and its OUT and IN endpoints of one One ROM."""
-	for device in glob.glob("/sys/bus/usb/devices/*"):
-		if not serial or attribute(device, "serial") != serial:
-			continue
-		for interface in glob.glob(os.path.join(device, "*:*")):
-			ends = [int(os.path.basename(e)[3:], 16) for e in glob.glob(os.path.join(interface, "ep_*"))]
-			out, into = [e for e in ends if e < 0x80], [e for e in ends if e >= 0x80]
-			if attribute(interface, "bInterfaceClass") == "ff" and len(out) == 1 and len(into) == 1:
-				node = "/dev/bus/usb/%03d/%03d" % (int(attribute(device, "busnum")), int(attribute(device, "devnum")))
-				return node, int(attribute(interface, "bInterfaceNumber"), 16), out[0], into[0]
-	raise NotThere("no such One ROM on USB")
-
-
-def bulk(fd: int, endpoint: int, data) -> int:
-	# Only with a buffer that can be written does ioctl return the length.
-	return fcntl.ioctl(fd, USBDEVFS_BULK, bytearray(struct.pack("@IIIP", endpoint, len(data), TIMEOUT, ctypes.addressof(data))))
-
-
-def command(fd: int, out: int, into: int, code: int, address: int, data) -> None:
+def command(pipes, code: int, address: int, data) -> None:
 	"""One command, its data, then an empty packet the other way."""
-	words = struct.pack("<IIBBHIII8x", MAGIC, 1, code, 8, 0, len(data), address, len(data))
-	bulk(fd, out, ctypes.create_string_buffer(words, len(words)))
-	reading = code == READ
-	if bulk(fd, into if reading else out, data) != len(data):
-		raise OSError("part of the data was lost")
-	bulk(fd, out if reading else into, ctypes.create_string_buffer(0 if reading else 64))
+	pipes.write(struct.pack("<IIBBHIII8x", MAGIC, 1, code, 8, 0, len(data), address, len(data)))
+	if code == READ:
+		got = pipes.read(len(data))
+		if len(got) != len(data):
+			raise OSError("part of the data was lost")
+		data[:] = got
+		pipes.write(b"")
+	else:
+		if pipes.write(bytes(data)) != len(data):
+			raise OSError("part of the data was lost")
+		pipes.read(64)
 
 
 def transfer(serial: str, code: int, address: int, data) -> None:
+	"""One command. Data is a ctypes buffer: what to write, or where to put what is read."""
 	try:
-		node, interface, out, into = find(serial)
-		fd = os.open(node, os.O_RDWR)
+		pipes = open_pipes(serial)
 	except (OSError, ValueError) as error:
 		raise NotThere(str(error))
 	try:
-		number = struct.pack("@I", interface)
-		fcntl.ioctl(fd, USBDEVFS_CLAIMINTERFACE, number)
 		try:
-			command(fd, out, into, code, address, data)
+			command(pipes, code, address, data)
 		except OSError:
 			# Leave it ready for whatever is next.
-			fcntl.ioctl(fd, USBDEVFS_CONTROL, struct.pack("@BBHHHIP", 0x41, RESET, 0, interface, 0, TIMEOUT, 0))
+			pipes.reset()
 			raise
 		finally:
-			fcntl.ioctl(fd, USBDEVFS_RELEASEINTERFACE, number)
+			pipes.close()
 	except OSError as error:
 		raise NotThere(str(error))
-	finally:
-		os.close(fd)
 
 
 def peek(serial: str, address: int, length: int) -> bytes:

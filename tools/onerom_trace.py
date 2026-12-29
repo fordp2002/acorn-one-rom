@@ -29,26 +29,20 @@ reply.
 import argparse
 import collections
 import datetime
-import fcntl
-import glob
 import os
 import re
-import select
 import shlex
 import signal
 import struct
 import subprocess
 import sys
-import tempfile
-import termios
 import time
-import tty
 import zlib
 
+import onerom_system
 from bbc_names import Names
 from vdu_text import DECODER, VduText
 
-PORT_NAME = "One ROM Trace"     # the plugin's name for its USB serial port
 BLOCK_SIZE = 1024
 MAX_PAYLOAD = 4096
 REPLY_TIMEOUT = 5.0
@@ -64,14 +58,7 @@ class NoReply(Exception):
 
 
 def find_port() -> str:
-	found = []
-	for device in sorted(glob.glob("/sys/class/tty/ttyACM*")):
-		try:
-			name = open(os.path.join(device, "device", "interface")).read().strip()
-		except OSError:
-			continue
-		if name == PORT_NAME:
-			found.append("/dev/" + os.path.basename(device))
+	found = onerom_system.trace_ports()
 	if not found:
 		raise NoReply("no One ROM running the trace plugin was found on USB")
 	if len(found) > 1:
@@ -87,11 +74,8 @@ def lock(port: str):
 	would take each other's replies."""
 	if port in LOCKS:
 		return
-	f = open(os.path.join(tempfile.gettempdir(), "onerom-%d-%s.lock" % (os.getuid(), os.path.basename(port))), "w")
-	try:
-		fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-	except BlockingIOError:
-		f.close()
+	f = onerom_system.take_lock(port)
+	if f is None:
 		raise TraceError("another command is using the One ROM: wait for it to finish")
 	LOCKS[port] = f
 
@@ -106,22 +90,20 @@ class Link:
 		lock(port)
 		self.port = port
 		self.timeout = timeout
-		self.fd = os.open(port, os.O_RDWR | os.O_NOCTTY)
-		tty.setraw(self.fd)
+		self.pipe = onerom_system.open_port(port)
 		self.buffer = b""
 		# End any part line left by an earlier run, then drop what it caused.
 		self.send(b"\n")
 		time.sleep(0.2)
-		termios.tcflush(self.fd, termios.TCIFLUSH)
+		self.pipe.drop()
 
 	def close(self):
 		"""Let other tools use the port."""
-		os.close(self.fd)
+		self.pipe.close()
 		unlock(self.port)
 
 	def send(self, data: bytes):
-		while data:
-			data = data[os.write(self.fd, data[:256]):]
+		self.pipe.write(data)
 
 	def frame(self, timeout):
 		"""Return the next good frame as (type, sequence, payload). Damaged bytes are skipped.
@@ -145,9 +127,10 @@ class Link:
 					self.buffer = self.buffer[2:]
 					continue
 			left = None if deadline is None else deadline - time.monotonic()
-			if (left is not None and left <= 0) or not select.select([self.fd], [], [], left)[0]:
+			data = b"" if left is not None and left <= 0 else self.pipe.read(left)
+			if not data:
 				raise NoReply("the One ROM stopped replying")
-			self.buffer += os.read(self.fd, 65536)
+			self.buffer += data
 
 	def command(self, line: str, extra: float = 0.0, on_ready=None, blocks=None):
 		"""Send a command. Return its record or raise TraceError. Data blocks are added to blocks.
@@ -247,7 +230,7 @@ def do_capture(link: Link, args) -> int:
 		f.write(samples)
 	with open(args.name + ".phi2", "wb") as f:
 		f.write(phi2)
-	with open(args.name + ".txt", "w") as f:
+	with open(args.name + ".txt", "w", encoding="utf-8") as f:
 		f.write("".join("%s = %s\n" % item for item in record.items()))
 
 	print("%d cycles recorded to %s.bin (%s)" % (len(samples), args.name, record["stop_reason"]))
@@ -444,9 +427,9 @@ def do_trigger(link: Link, args) -> int:
 	with open(args.name + ".bin", "wb") as f:
 		f.write(samples)
 	if args.cache:
-		with open(args.name + ".ram", "w") as f:
+		with open(args.name + ".ram", "w", encoding="utf-8") as f:
 			f.write("".join(line + "\n" for line in ram))
-	with open(args.name + ".txt", "w") as f:
+	with open(args.name + ".txt", "w", encoding="utf-8") as f:
 		f.write("".join("%s = %s\n" % item for item in record.items()))
 
 	reached = record["reached"] == "1"

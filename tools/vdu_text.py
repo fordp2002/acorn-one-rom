@@ -23,7 +23,7 @@ import subprocess
 import sys
 import threading
 
-DECODER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "6502Decoder", "decode6502")
+DECODER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "6502Decoder", "decode6502.exe" if os.name == "nt" else "decode6502")
 
 MACHINES = ["beeb", "master"]
 

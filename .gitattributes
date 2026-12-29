@@ -1,0 +1,6 @@
+# The same line endings on every system: BeebASM's sources and the patches need them
+* text=auto eol=lf
+*.bin binary
+*.rom binary
+*.ssd binary
+*.png binary

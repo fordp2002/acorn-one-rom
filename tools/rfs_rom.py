@@ -85,7 +85,7 @@ def read_spec(spec: str):
 	path = parts[0]
 	name, load, exec_ = os.path.basename(path), "FFFF1900", "FFFF8023"
 	if os.path.exists(path + ".inf"):
-		words = open(path + ".inf").read().split()
+		words = open(path + ".inf", encoding="utf-8", errors="replace").read().split()
 		if len(words) >= 3:
 			name, load, exec_ = words[0].split(".", 1)[-1], words[1], words[2]
 	given = parts[1:] + [""] * 3

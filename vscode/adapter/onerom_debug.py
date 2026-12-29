@@ -355,7 +355,7 @@ class Session:
 		name = os.path.join(self.config.get("workspace") or "", self.config["recording"])
 		place, record = None, {}
 		if os.path.exists(os.path.splitext(name)[0] + ".txt"):
-			with open(os.path.splitext(name)[0] + ".txt") as f:
+			with open(os.path.splitext(name)[0] + ".txt", encoding="utf-8") as f:
 				about = dict(re.findall(r"^(trigger_sample|romsel|acccon) = (\w+)$", f.read(), re.MULTILINE))
 			if "trigger_sample" in about:
 				place = int(about.pop("trigger_sample"))
@@ -364,7 +364,7 @@ class Session:
 			samples = f.read()
 		copy = {}
 		if os.path.exists(os.path.splitext(name)[0] + ".ram"):
-			with open(os.path.splitext(name)[0] + ".ram") as f:
+			with open(os.path.splitext(name)[0] + ".ram", encoding="utf-8") as f:
 				for line in f:
 					for n, value in enumerate(line[6:53].split()):
 						if value != "..":

@@ -69,9 +69,9 @@ def crunch(source: str) -> str:
 def main() -> int:
 	if len(sys.argv) != 3:
 		sys.exit(__doc__)
-	with open(sys.argv[1]) as f:
+	with open(sys.argv[1], encoding="utf-8") as f:
 		source = f.read()
-	with open(sys.argv[2], "w") as f:
+	with open(sys.argv[2], "w", encoding="utf-8", newline="\n") as f:
 		f.write(crunch(source))
 	return 0
 

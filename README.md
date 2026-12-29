@@ -30,7 +30,11 @@ This is a separate project, not part of either. Please report problems with thes
 | Debug a Master's program from VS Code, forwards and backwards | Works on a real Master, in its MOS, in a program in RAM and in a sideways ROM, with their own source |
 | Test ROM to diagnose a broken Model B | Tested on made-up captures only |
 
-**To use it, start with [the user guide](docs/user-guide.md):** setting up, wiring, and finding a bug in a program on a Master.
+**To switch ROMs and operating systems on a Master, see [the OneMegaROM manual](docs/onemegarom-manual.md),** which has pictures:
+
+![The menu of ROM collections on a Master](docs/images/onemegarom/menu.png)
+
+**To use the rest, start with [the user guide](docs/user-guide.md):** setting up, wiring, and finding a bug in a program on a Master.
 
 **To look something up, use [the reference guide](docs/reference/README.md):** every command and option, in chapters.
 
@@ -40,7 +44,8 @@ This is a separate project, not part of either. Please report problems with thes
 
 ## What it needs
 
-- Python 3, [BeebASM](https://github.com/stardot/beebasm), and an ARM GCC for the plugins.
+- Python 3. The built ROMs and Host Control are here, so a OneMegaROM needs only that and the `onerom` tool. [Using Windows or a Mac](docs/windows-and-mac.md) has the steps.
+- To change them, [BeebASM](https://github.com/stardot/beebasm), and an ARM GCC for the plugins.
 - These checkouts beside this one, or set the variable given:
 
 | Checkout | For | Variable |
@@ -130,10 +135,12 @@ No further tests are added until these are proven on hardware.
 | `tools/selftest_megalib.mjs` | Tests them on emulated Masters. `make_test_library.py` makes the library for it |
 | `tools/host_control_standin.mjs` | A stand-in for the MegaROM's One ROM, for the tests |
 | `host_control_master/` | One ROM's Host Control changed for the MegaROM socket. A real Master has changed a ROM with it |
+| `tools/demo_record.mjs`, `tools/demo_video.py` | Record the library in use on an emulated Master, for that manual's pictures, and make a video of it |
 | `tools/make_rfs_demo.py` | Makes the demo ROM |
 | `tools/check_loop.py` | Checks a capture of the demo ROM's `LOOP` program |
 | `tools/selftest_rfs.mjs` | Runs the demo ROM on emulated machines |
 | `docs/user-guide.md` | How to set it up and use it on a Master |
+| `docs/onemegarom-manual.md`, `docs/images/onemegarom/` | The ROM library, for whoever uses the Master, with pictures |
 | `docs/vscode-guide.md` | VS Code from an empty folder: assemble, test, load and debug a program on a Master |
 | `docs/reference/` | The reference guide: every command and option, and how each part works |
 | `docs/collections-study.md` | A study: switching to a collection with a `*` command, which is now built, and at power-on, which isn't |
@@ -151,7 +158,10 @@ No further tests are added until these are proven on hardware.
 | `examples/letters.6502` | The same for a sideways ROM |
 | `examples/BUG` | The BASIC program with a bug that the user guide finds |
 | `docs/acorn-one-rom-guide.md` | What we know about One ROM on Acorn machines, for new projects. Keep it up to date |
-| `build.sh` | Builds the ROMs |
+| `build.py` | Builds the ROMs, on any system. `build.sh` runs it |
+| `tools/onerom_system.py` | What differs between Linux, Windows and a Mac: finding a One ROM, its ports and its USB commands |
+| `tools/selftest_system.py` | Tests that with a made-up One ROM. No hardware |
+| `.github/workflows/test.yml` | Runs the tests that need no hardware on Windows, a Mac and Linux |
 
 ## How to use each part
 

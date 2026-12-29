@@ -31,6 +31,8 @@ They need a shell on the PC that the One ROM is plugged into. Without one you ca
 ## Where things are
 
 - `docs/user-guide.md`: setting up, wiring, finding a bug, and what to do when it goes wrong.
+- `docs/onemegarom-manual.md`: the ROM library, for whoever uses the Master, with pictures.
+- `docs/windows-and-mac.md`: setting up the OneMegaROM without Linux. The rest is for Linux.
 - `docs/reference/`: every command and option, its limits and its messages, one file for each subject. Start at its `README.md`.
 - `docs/vscode-guide.md`: assembling, testing, loading and debugging a program from VS Code.
 - `docs/acorn-one-rom-guide.md`: hardware facts, how each part works, and what went wrong. Read the part you are changing.
@@ -41,7 +43,9 @@ Every tool in `tools/` that is run from the command line has `--help`.
 
 ## Changing this repository
 
-- Try it without the real machine first. These need no hardware: `tools/selftest_remote.py`, `tools/selftest_files.py`, `tools/selftest_gotek.py`, `tools/selftest_change_megarom.py`, `tools/selftest_program_megarom.py`, `tools/selftest_library.py`, and `make -C plugin test`. Code that runs on the Acorn is tested in jsbeeb with `tools/selftest_*.mjs`, and the MegaROM's One ROM's with `make -C host_control_master test`.
+- Keep what depends on the system in `tools/onerom_system.py`. `tools/onerom_library.py` must work on Windows and a Mac.
+- The built ROMs and Host Control that users need are committed, though `.gitignore` names them. After changing their source, build and commit them too.
+- Try it without the real machine first. These need no hardware: `tools/selftest_system.py`, `tools/selftest_remote.py`, `tools/selftest_files.py`, `tools/selftest_gotek.py`, `tools/selftest_change_megarom.py`, `tools/selftest_program_megarom.py`, `tools/selftest_library.py`, and `make -C plugin test`. Code that runs on the Acorn is tested in jsbeeb with `tools/selftest_*.mjs`, and the MegaROM's One ROM's with `make -C host_control_master test`.
 - **Never commit** Acorn's ROMs, recordings of a machine (they contain parts of them), or One ROM serial numbers. This repository is public.
 - Say what was tested on a real machine and what only in an emulator.
 - Add what you learn to `docs/acorn-one-rom-guide.md`. If you change what a command does, change its page in `docs/reference/` too.

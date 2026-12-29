@@ -58,7 +58,6 @@ command line tool.
 """
 
 import argparse
-import glob
 import os
 import re
 import shutil
@@ -68,6 +67,7 @@ import tempfile
 import time
 
 import clean_start
+import onerom_system
 import onerom_usb
 from onerom_trace import Link, NoReply, TraceError, find_port, lock
 from vdu_text import VduText
@@ -137,38 +137,28 @@ def serial_number() -> str:
 	from the first time, as the port is away while the One ROM is programmed."""
 	global trace_serial
 	if trace_serial is None:
-		interface = os.path.realpath(os.path.join("/sys/class/tty", os.path.basename(find_port()), "device"))
-		with open(os.path.join(os.path.dirname(interface), "serial")) as f:
-			trace_serial = f.read().strip()
+		trace_serial = onerom_system.port_serial(find_port())
 	return trace_serial
 
 
 def megarom_serial() -> str:
 	"""The serial number of the only other One ROM on USB."""
 	trace = serial_number()
-	found = {}
-	for name in glob.glob("/sys/bus/usb/devices/*/serial"):
-		folder = os.path.dirname(name)
-		try:
-			ids = tuple(open(os.path.join(folder, part)).read().strip() for part in ("idVendor", "idProduct"))
-			found[open(name).read().strip()] = ids
-		except OSError:
-			continue
-	others = [serial for serial, ids in found.items() if serial != trace and ids == found.get(trace)]
+	others = [serial for serial in onerom_system.same_kind(trace) if serial != trace]
 	if len(others) != 1:
 		raise RemoteError("there must be one other One ROM on USB, but there are %d" % len(others))
 	return others[0]
 
 
 def onerom(*args, timeout=30):
-	p = subprocess.run([ONEROM, "--serial", serial_number()] + list(args), capture_output=True, text=True, timeout=timeout)
+	p = subprocess.run([ONEROM, "--serial", serial_number()] + list(args), capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)
 	if p.returncode:
 		raise RemoteError("the onerom tool failed: %s" % (p.stderr or p.stdout).strip().split("\n")[0])
 
 
 def ask_onerom(*args) -> str:
 	"""What the onerom tool says, without serial numbers."""
-	p = subprocess.run([ONEROM] + list(args), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+	p = subprocess.run([ONEROM] + list(args), stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=60)
 	if p.returncode:
 		raise RemoteError("the onerom tool failed: %s" % (p.stderr or p.stdout).strip().split("\n")[0])
 	return p.stdout

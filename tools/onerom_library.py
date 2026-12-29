@@ -32,6 +32,7 @@ import zlib
 
 import dfs_for_master
 import onerom_remote
+import onerom_system
 import onerom_usb
 from onerom_remote import RemoteError
 
@@ -272,8 +273,16 @@ def in_bytes(flash: bytes):
 	return lambda at, length: flash[at:at + length].ljust(length, b"\xFF")
 
 
+def the_one_rom() -> str:
+	"""The serial number of the One ROM with the library. Most people have no other."""
+	found = onerom_system.one_roms()
+	if not found:
+		raise LibraryError("no One ROM was found on USB")
+	return found[0] if len(found) == 1 else onerom_remote.megarom_serial()
+
+
 def in_one_rom():
-	serial = onerom_remote.megarom_serial()
+	serial = the_one_rom()
 
 	def read(at: int, length: int) -> bytes:
 		data = b""
@@ -322,7 +331,7 @@ class Builder:
 	def __init__(self, name: str, library: Library):
 		self.folder, self.library = os.path.dirname(os.path.abspath(name)), library
 		try:
-			with open(name) as f:
+			with open(name, encoding="utf-8") as f:
 				wanted = json.load(f)
 		except ValueError as e:
 			raise LibraryError("%s isn't good JSON: %s" % (name, e))
@@ -427,7 +436,7 @@ def firmware(megarom: str, label: str, board: str) -> bytes:
 		raise LibraryError("the MegaROM's file name and label can't have a comma or = in them")
 	with tempfile.TemporaryDirectory() as folder:
 		out = os.path.join(folder, "base")
-		p = subprocess.run([onerom_remote.ONEROM, "firmware", "build", "--board", board, "--plugin", "usb", "--plugin", "file=%s" % PLUGIN, "--slot", "file=%s,type=231024,cs1=active-low,label=%s,addr-mon-min-cs-act-ns=150" % (megarom, label), "--out", out], capture_output=True, text=True, timeout=120, cwd=TOP)
+		p = subprocess.run([onerom_remote.ONEROM, "firmware", "build", "--board", board, "--plugin", "usb", "--plugin", "file=%s" % PLUGIN, "--slot", "file=%s,type=231024,cs1=active-low,label=%s,addr-mon-min-cs-act-ns=150" % (megarom, label), "--out", out], capture_output=True, encoding="utf-8", errors="replace", timeout=120, cwd=TOP)
 		if p.returncode:
 			raise LibraryError("the onerom tool failed: %s" % (p.stderr or p.stdout).strip())
 		with open(out, "rb") as f:

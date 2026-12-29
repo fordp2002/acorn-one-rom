@@ -22,7 +22,7 @@ Loading files needs no wiring. The others need one extra wire.
 | BBC Master 128 | Tried with MOS 3.50, and some of it with MOS 3.20. The remote control and live decoding don't work on a Model B |
 | [One ROM](https://onerom.org) Fire 28 | The 28-pin RP2350 version, **revision C or D**. See the note below |
 | A free sideways ROM socket | An ordinary one inside the Master, not the system ROM's (the MegaROM) |
-| A PC with Linux | Tried on Ubuntu. The tools don't run on Windows |
+| A PC with Linux | Tried on Ubuntu. For the [OneMegaROM](onemegarom-manual.md) alone, [Windows or a Mac](windows-and-mac.md) will do |
 | USB data cable | It can stay connected while the One ROM is in the Master and both are on. Unplug it before switching the Master off, and plug it in again once the Master is on |
 | For section 6 onwards | A short lead with an SMD grabber |
 
@@ -395,6 +395,8 @@ tools/onerom_trace.py trigger 80 who --on write --value 0
 ```
 
 ### A library of ROMs and operating systems
+
+[The OneMegaROM manual](onemegarom-manual.md) shows it in use, with pictures.
 
 For a Master 128 with a second One ROM in its MegaROM socket. It has been tried on a real Master only with a Fire 28 revision A. Its flash has room for 99 more ROMs. Choose them on the Master, by name, until the power goes off.
 

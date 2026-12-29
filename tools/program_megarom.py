@@ -109,7 +109,7 @@ def program(image: bytes, firmware: str, serial: str):
 
 	def start():
 		print("The Master is waiting in RAM. Programming its One ROM", flush=True)
-		running.append(subprocess.Popen([onerom_remote.ONEROM, "--serial", serial, "program", "--firmware", firmware], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))
+		running.append(subprocess.Popen([onerom_remote.ONEROM, "--serial", serial, "program", "--firmware", firmware], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace"))
 
 	fault = reply = None
 	try:

@@ -13,7 +13,7 @@ import sys
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TOOLS = ("onerom_trace.py", "onerom_remote.py", "onerom_usb.py", "clean_start.py", "bbc_names.py", "vdu_text.py")
+TOOLS = ("onerom_trace.py", "onerom_remote.py", "onerom_usb.py", "onerom_system.py", "clean_start.py", "bbc_names.py", "vdu_text.py")
 ADAPTER = ("onerom_debug.py", "recording.py", "memory.py", "source_map.py")
 
 TYPES = """<?xml version="1.0" encoding="utf-8"?>

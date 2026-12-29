@@ -445,7 +445,7 @@ Take these, with their tests:
 | Files on the Master's discs | `tools/onerom_files.py`, `rom/files.6502`, `rom/files_1.bin`, `rom/files_2.bin`, `tools/onerom_remote.py`, `tools/onerom_usb.py`, `tools/onerom_trace.py`, `tools/vdu_text.py` |
 | Changing a Gotek's image | `tools/onerom_gotek.py`, `tools/selftest_gotek.py`, and what the files need |
 | Debugging from VS Code | `vscode/`, `tools/onerom_trace.py`, `tools/onerom_remote.py`, `tools/onerom_usb.py`, `tools/bbc_names.py`, `tools/vdu_text.py` |
-| Building | `build.sh` |
+| Building | `build.py`, on any system |
 
 - **Licence:** GPL v3, as hoglet67's 6502Decoder. A new project that includes these files must be compatible with that.
 - **Needs:** Python 3, BeebASM, Node with a checkout of jsbeeb, the `onerom` tool, and an ARM GCC for the plugin.
@@ -467,6 +467,8 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 29 December 2026 | A OneMegaROM no longer needs Linux, and `onerom_library.py` reads a One ROM with no Trace One ROM there: what differs between systems is in `tools/onerom_system.py`, with pyserial and pyusb elsewhere. Both ways read the same from two real One ROMs, and typed on a real Master, but on Linux: no Windows PC or Mac has been tried. One ROM's released tool, 0.7.4, makes the same library file as one built from source. `LinuxPipes.read` once returned the buffer from before the read, and no self-test noticed: `selftest_system.py` is for that |
+| 29 December 2026 | [A manual](onemegarom-manual.md) with pictures for the ROM library, and tools that make a video of it, from an emulated Master |
 | 29 December 2026 | `*ONEROM` by itself shows a menu of the collections. The One ROM draws it, and says what a key means. Tried on a real Master, from the ROM only |
 | 29 December 2026 | `*ONEROM` switches collections from the command line, or waits for Ctrl-Break to start another OS. In the ROM with remote control, or as a file on a disc. Tried on a real Master with DFS, ADFS and a second processor |
 | 29 December 2026 | A save to the library cut short by a real power cut, then completed, and a ROM deleted, on a real Master. To stop it at a known step, a `JMP` to itself was put in the manager's code in RAM while it waited for a key |
