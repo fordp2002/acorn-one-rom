@@ -1,5 +1,5 @@
 diff --git a/plugins/user/host-control/src/host_control_main.c b/plugins/user/host-control/src/host_control_main.c
-index 2e89c7e9..962c9f1e 100644
+index 2e89c7e9..98213c02 100644
 --- a/plugins/user/host-control/src/host_control_main.c
 +++ b/plugins/user/host-control/src/host_control_main.c
 @@ -334,10 +334,37 @@ _Static_assert(NV_STORAGE_SIZE <= 32768u, "Max NV_STORAGE_SIZE is 32KB per the R
@@ -95,7 +95,7 @@ index 2e89c7e9..962c9f1e 100644
          // LCOV_UNREACHABLE_START - run_command calls this only for the kinds
          // above.
          return false;
-@@ -3599,6 +3636,367 @@ static bool __attribute__((noinline)) library_write_entry(void) {
+@@ -3599,6 +3636,369 @@ static bool __attribute__((noinline)) library_write_entry(void) {
      return library_entry_done();
  }
  
@@ -442,6 +442,7 @@ index 2e89c7e9..962c9f1e 100644
 +    if (line_typed(start) == '\r') {
 +        return line_answer(LINE_DONE, 0u,
 +                           "*ONEROM LIST\r\n"
++                           "*ONEROM <name>\r\n"
 +                           "*ONEROM COLLECT <name>\r\n"
 +                           "*ONEROM RESTART <name>\r\n");
 +    }
@@ -457,13 +458,14 @@ index 2e89c7e9..962c9f1e 100644
 +    if (after != 0u) {
 +        return line_collect(after, true);
 +    }
-+    return line_error("Bad command");
++    // Anything else is the name of a collection.  One with the name of a command needs COLLECT.
++    return line_collect(start, false);
 +}
 +
  // ---------------------------------------------------------------------------
  // Command dispatch
  // ---------------------------------------------------------------------------
-@@ -3675,7 +4073,8 @@ static uint8_t cmd_arg_count(uint8_t group, uint8_t cmd) {
+@@ -3675,7 +4075,8 @@ static uint8_t cmd_arg_count(uint8_t group, uint8_t cmd) {
              case CMD_GET_BANK_CRC:  return 2u;
              case CMD_COPY_TO_BANK:
              case CMD_SAVE_BANK:
@@ -473,7 +475,7 @@ index 2e89c7e9..962c9f1e 100644
              default:                return 0u;
          }
      }
-@@ -4039,6 +4438,9 @@ static bool dispatch(
+@@ -4039,6 +4440,9 @@ static bool dispatch(
                  case CMD_WRITE_ENTRY:
                      ok = library_defer(LIBRARY_DEFER_ENTRY, LIBRARY_RECORDS);
                      break;
@@ -483,7 +485,7 @@ index 2e89c7e9..962c9f1e 100644
                  default:
                      ok = false;
                      break;
-@@ -4115,6 +4517,9 @@ static bool run_command(uint8_t group, uint8_t cmd) {
+@@ -4115,6 +4519,9 @@ static bool run_command(uint8_t group, uint8_t cmd) {
      } else if (s_nv_deferred.kind == LIBRARY_DEFER_ENTRY) {
          s_nv_deferred.kind = NV_DEFER_NONE;
          ok = library_write_entry();
@@ -494,7 +496,7 @@ index 2e89c7e9..962c9f1e 100644
          ok = nv_deferred_run();
      }
 diff --git a/rust/rbcp-tester/src/suites/extensions/library.rs b/rust/rbcp-tester/src/suites/extensions/library.rs
-index f9d80df9..2e2e001d 100644
+index f9d80df9..648092eb 100644
 --- a/rust/rbcp-tester/src/suites/extensions/library.rs
 +++ b/rust/rbcp-tester/src/suites/extensions/library.rs
 @@ -14,6 +14,7 @@ const GET_BANK_CRC: u8 = 0x02;
@@ -522,7 +524,7 @@ index f9d80df9..2e2e001d 100644
      ]
  }
  
-@@ -798,3 +800,343 @@ fn power_cuts(bus: &mut Bus, s: &Session, spare: u8, place: u8) -> Result<(), St
+@@ -798,3 +800,359 @@ fn power_cuts(bus: &mut Bus, s: &Session, spare: u8, place: u8) -> Result<(), St
      }
      expect_no_bad_flash_calls(bus)
  }
@@ -598,6 +600,9 @@ index f9d80df9..2e2e001d 100644
 +        collection("Missing ROM", with(&[(2, 50), (3, NO_ROM)]), FINISHED),
 +        collection("Damaged", with(&[(2, 51), (3, NO_ROM)]), FINISHED),
 +        collection("Mus", with(&[(4, 7), (3, NO_ROM)]), FINISHED),
++        // Named as commands are
++        collection("List", with(&[(5, 7), (3, NO_ROM)]), FINISHED),
++        collection("Restart now", with(&[(6, 7), (3, NO_ROM)]), FINISHED),
 +    ]
 +}
 +
@@ -712,6 +717,13 @@ index f9d80df9..2e2e001d 100644
 +        ("coll. two words", 0x28, [(5, 98), (3, NO_ROM)]),
 +        ("COLLECT sixteen LETTERS!", 0x48, [(6, 0), (3, NO_ROM)]),
 +        ("COLLECT Mus", 0x18, [(4, 7), (3, NO_ROM)]),
++        // Without the command
++        ("Music", 0x0C, [(2, 7), (3, NO_ROM)]),
++        ("  two WORDS  ", 0x28, [(5, 98), (3, NO_ROM)]),
++        ("mus", 0x18, [(4, 7), (3, NO_ROM)]),
++        // A command's name is the command, so these need it
++        ("COLLECT List", 0x28, [(5, 7), (3, NO_ROM)]),
++        ("C.restart now", 0x48, [(6, 7), (3, NO_ROM)]),
 +    ] {
 +        expect_line(bus, &s, spare, typed, 0, SWITCH, banks)?;
 +        expect_built(bus, spare, &stored, &roms).map_err(|e| format!("'{typed}': {e}"))?;
@@ -733,7 +745,8 @@ index f9d80df9..2e2e001d 100644
 +        "COLLECT", "C.", "COLLECT Musi", "COLLECT Musical", "COLLECT Music x", "COLLECT Gone",
 +        "COLLECT Unfinished", "COLLECT SIXTEEN letters!!", "COLLECT No room",
 +        "COLLECT Missing ROM", "COLLECT Damaged", "COLLECTMusic", "COLLECTS Music", "FORMAT",
-+        ".", "LIST x", "LISTS", "X.", long.as_str(),
++        ".", "LIST x", "LISTS", "X.", long.as_str(), "Musi", "Musical", "Music x", "Gone",
++        "Damaged", "Restart now", "RESTART",
 +    ] {
 +        expect_line(bus, &s, spare, typed, 0, ERROR, 0)?;
 +    }
@@ -744,7 +757,7 @@ index f9d80df9..2e2e001d 100644
 +    }
 +    // With no library, whatever was typed
 +    bus.seed_nv(0, &[0xFF; 32]);
-+    for typed in ["", "LIST", "COLLECT Music"] {
++    for typed in ["", "LIST", "COLLECT Music", "Music"] {
 +        expect_line(bus, &s, spare, typed, 0, ERROR, 0)?;
 +    }
 +    Ok(Outcome::Pass)
@@ -763,6 +776,10 @@ index f9d80df9..2e2e001d 100644
 +        let text = expect_line(bus, &s, spare, &format!("COLLECT {name}"), in_use, ERROR, 0)?;
 +        if !text.contains("RESTART") {
 +            return Err(format!("'{name}' gave the error '{text}'"));
++        }
++        let alone = expect_line(bus, &s, spare, name, in_use, ERROR, 0)?;
++        if alone != text {
++            return Err(format!("'{name}' alone gave the error '{alone}'"));
 +        }
 +        expect_line(bus, &s, spare, &format!("R.{name}"), in_use, RESTART, banks)?;
 +    }
@@ -795,7 +812,7 @@ index f9d80df9..2e2e001d 100644
 +    let (s, spare) = prepare_line!(bus, ctx, &some_collections());
 +    let stored = image(bus, spare);
 +    let names = ["Stored", "Music", "Two words", "SIXTEEN letters!", "Other OS", "Nine",
-+                 "Fifteen", "No room", "Missing ROM", "Damaged", "Mus"];
++                 "Fifteen", "No room", "Missing ROM", "Damaged", "Mus", "List", "Restart now"];
 +    let listed = |running: &str| {
 +        names
 +            .iter()
@@ -811,6 +828,7 @@ index f9d80df9..2e2e001d 100644
 +    };
 +    expect_list(bus, &s, spare, "Stored")?;
 +    expect_line(bus, &s, spare, "COLLECT stored", 0, DONE, 0)?;
++    expect_line(bus, &s, spare, "stored", 0, DONE, 0)?;
 +    expect_line(bus, &s, spare, "RESTART stored", 0, DONE, 0)?;
 +
 +    // Switch as a host does

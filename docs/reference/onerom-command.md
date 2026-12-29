@@ -6,7 +6,7 @@
 
 Switch to a collection of ROMs from the command line, a program or a `!BOOT` file. The collections are those of the [ROM library](library.md), which the [manager](manager.md) makes.
 
-> **Tried on one Master,** with MOS 3.53 and no second processor. The rest is from emulators.
+> **Tried on one Master,** with no second processor. With one it has only been tried in an emulator.
 
 **It needs** two things, and the older versions of both don't have it:
 
@@ -17,12 +17,13 @@ Switch to a collection of ROMs from the command line, a program or a `!BOOT` fil
 | --- | --- |
 | `*ONEROM` | Lists the commands |
 | `*ONEROM LIST` | Lists the collections, with `*` beside the one that is running. `Stored` is what the One ROM starts with |
-| `*ONEROM COLLECT Music` | Switches to the collection called `Music`, until the power goes off. `COLLECT STORED` goes back |
+| `*ONEROM Music` | Switches to the collection called `Music`, until the power goes off. `*ONEROM STORED` goes back |
+| `*ONEROM COLLECT Music` | The same. Only needed if the collection has the name of a command, such as `List` |
 | `*ONEROM RESTART Music` | The same, but starts the Master as at power-on. What is in memory is lost |
 
 - **Capitals make no difference,** and a word can be cut short with a full stop: `*ONEROM C.MUSIC`. `ONEROM` itself can't, and the name of a collection can't be either. It can have spaces in it.
 - **Nothing happens if that collection is running,** with `RESTART` too. So either can stay in a `!BOOT` file.
-- **`COLLECT` never restarts the Master.** If the change needs that, it says so and changes nothing. It does for the MOS, ROMs 9 and 15, a filing system, the language you are in, and any other ROM that has one of the MOS's vectors.
+- **Only `RESTART` restarts the Master.** If a change needs that, `*ONEROM Music` says so and changes nothing. It does for the MOS, ROMs 9 and 15, a filing system, the language you are in, and any other ROM that has one of the MOS's vectors.
 - **Your program and its variables are kept,** unless it restarts.
 - **Nothing is written to flash.**
 - **The Master does nothing else meanwhile,** for about 1.5 seconds: keys are missed, and `TIME` loses that long.
@@ -35,13 +36,12 @@ Each is an error, number 199, so `ON ERROR` sees it. None of them changes what i
 
 | Message | What to do |
 | --- | --- |
-| `No such collection`, `Which collection?` | `*ONEROM LIST` shows their names |
+| `No such collection`, `Which collection?` | `*ONEROM LIST` shows their names, and `*ONEROM` the commands. A mistyped command is taken as a name |
 | `That needs a restart: use *ONEROM RESTART` | Save what you are doing first |
 | `A ROM in it is damaged` | Its CRC is wrong, or it isn't finished. Delete it in the manager, and add it again |
 | `Can't load the stored MegaROM` | The One ROM didn't start with a MegaROM in its first slot |
 | `No room for replies in it` | The Master couldn't talk to the One ROM from that collection |
 | `No library in the One ROM` | Make one with [`onerom_library.py`](library.md) |
-| `Bad command` | `*ONEROM` shows what there is |
 | `The MegaROM's One ROM doesn't know *ONEROM` | It has an older Host Control: program it with the new one |
 | `No answer from the MegaROM's One ROM` | There isn't one, or it has the stock Host Control |
 | `No room for replies in ROMs 9 to 11` | What is running now fills all three |
@@ -79,4 +79,4 @@ Source: `rom/onerom_command.6502` in the ROM, `rom/onerom_ram.6502` in RAM, and 
 - `make -C host_control_master test` runs the real plugin and One ROM's firmware in its emulator. Six of its tests are of this.
 - `node tools/selftest_onerom.mjs` runs 85 checks of the ROM on emulated Masters with MOS 3.20, 3.50 and 3.53, and with a second processor on. A stand-in gives the One ROM's replies.
 
-On a real Master on 29 December 2026, `COLLECT` switched to Music, Wordwise, Logo and back to the stored MegaROM, and `RESTART STORED` started it again. Every byte served was right each time, and a BASIC program and its variable were kept. It refused MOS 3.20, and BASIC 2 while in BASIC. The last crashed the Master until it was corrected: see [the guide](../acorn-one-rom-guide.md). `RESTART` with another MOS has only been tried in emulators.
+On a real Master on 29 December 2026, `COLLECT` switched to Music, Wordwise, Logo and back to the stored MegaROM, and `RESTART STORED` started it again. Every byte served was right each time, and a BASIC program and its variable were kept. It refused MOS 3.20, and BASIC 2 while in BASIC. The last crashed the Master until it was corrected: see [the guide](../acorn-one-rom-guide.md). `RESTART` started MOS 3.20, MOS 3.50 and OS 1.20, each ready within 6 seconds, and `*MASTER` came back from the last. It has never been tried with a real second processor on. A name without `COLLECT` has only been tried in One ROM's emulator.

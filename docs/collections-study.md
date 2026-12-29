@@ -110,7 +110,7 @@ The Master's owner suggested this. The ROM on the Master knows one word, `*ONERO
 | --- | --- |
 | `*ONEROM` | Lists its commands |
 | `*ONEROM LIST` | Lists the collections, and marks the running one and the one for power-on |
-| `*ONEROM COLLECT Music` | Switches to it. `COLLECT STORED` goes back |
+| `*ONEROM Music` | Switches to it. `*ONEROM STORED` goes back. `*ONEROM COLLECT Music` is the same, for a collection with the name of a command |
 | `*ONEROM RESTART Music` | The same, with a restart |
 | `*ONEROM START Music` | Has it from the next power-on. `START STORED` stops that |
 
