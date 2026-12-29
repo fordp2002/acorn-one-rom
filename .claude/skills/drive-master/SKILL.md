@@ -101,7 +101,8 @@ tools/onerom_trace.py trigger 70 NAME --on write --value 0     # what wrote 0 to
 
 **The library:** if the MegaROM's One ROM has one, the manager on the Master starts OS 1.20, MOS 3.20 and others from it, and puts single ROMs in. `docs/reference/manager.md` has its keys, and `tools/onerom_library.py show` says what is in the library.
 
-- It needs the second processor off: `run '*CONFIGURE NOTUBE'`, then `break`. Put the setting back when you finish.
+- **To switch collections, `*ONEROM` is quicker than the manager,** and works with a second processor on: `run '*ONEROM LIST'`, `run '*ONEROM Music'`, `run '*ONEROM STORED'` to go back. For another OS, `type '*ONEROM RESTART MOS 3.20'`: ask first, as memory is lost. Don't send `*ONEROM` by itself with `run`, as it waits for a key: that is its menu. `docs/reference/onerom-command.md` has the rest.
+- The manager needs the second processor off: `run '*CONFIGURE NOTUBE'`, then `break`. Put the setting back when you finish.
 - To load the manager with no disc, where `*ROMS` shows `RAM 4 ?`: `load manager/build/manager.rom 3000`, `run '*SRWRITE 3000 7000 8000 4'`, `write 2A5 C2`. Then `type '*MEGAROM'`, and look at `screen` before you press any key.
 - Work it with `press f5`, `press down`, `press return`, reading `screen` each time. Another OS restarts the Master and clears its memory: ask first. MOS 3.5 clears the manager too.
 - OS 1.20 from the library uses a second processor only if its DFS was made to: see `dfs-for-master-tube` in `docs/reference/library.md`. `*MASTER` comes back.

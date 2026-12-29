@@ -20,7 +20,7 @@ Run everything from the top of the repository.
 tools/rfs_rom.py [--remote] OUT.rom FILE[,NAME[,LOAD[,EXEC]]] ...
 ```
 
-- `--remote` adds remote control for a Master. Ask whether the user wants it; tracing doesn't need it.
+- `--remote` adds remote control for a Master, and `*ONEROM`. Ask whether the user wants it; tracing doesn't need it.
 - About 15,600 bytes in all, or 13,000 with `--remote`. The tool refuses anything too big.
 - Names are 1 to 10 characters, no spaces. Addresses are hex.
 - BASIC programs must be tokenised, and need no addresses. Machine code needs both.
@@ -52,13 +52,14 @@ Needed only to keep the files after the One ROM restarts, or for a Model B.
 ```
 onerom firmware build --board BOARD --plugin usb --plugin file=plugin/build/trace_plugin.bin \
   --slot file=OUT.rom,type=27128,label=NAME --reserve-pin x1 --reserve-pin x2 --out plugin/build/IMAGE.bin
-onerom program --board BOARD --firmware plugin/build/IMAGE.bin
+tools/onerom_remote.py program plugin/build/IMAGE.bin       # in a Master that is on. It is reset
+onerom program --board BOARD --firmware plugin/build/IMAGE.bin      # ONLY out of the computer
 onerom inspect peek live --address 0 --length 16384 --output CHECK.bin     # compare with OUT.rom
 ```
 
 - `BOARD` is what `onerom scan` shows, such as `fire-28-d`. **On revision A or B, reserve `sel_a` and `sel_b` instead of `x1` and `x2`**: with leads on those pads, an image without that could choose the wrong ROM at power-up. See `docs/revisions-a-and-b.md`.
 - Keep the trace plugin and the reserved pins in the image.
-- Programming replaces everything on the One ROM, and stops it serving for a few seconds. **Ask first:** it may be in a running BBC. `onerom inspect gpio` run twice shows whether the address lines are changing.
+- Programming replaces everything on the One ROM, and stops it serving for a few seconds. **Ask first.** `onerom program` crashes a computer that is on, so find out: `onerom inspect gpio` run twice shows whether the address lines are changing.
 - USB can stay connected while the One ROM is in a powered BBC. Unplug it before the BBC is switched off.
 
 ## 5. On the BBC

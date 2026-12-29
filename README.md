@@ -21,10 +21,12 @@ This is a separate project, not part of either. Please report problems with thes
 | Put files on a machine with no disc, in a ROM | Works on a real Master |
 | Read a Master's 128 KB system ROM, the MegaROM | Works on a real Master |
 | Program the One ROM that serves the MegaROM, with the Master on | Works on a real Master |
+| Keep up to 99 more ROMs, and other operating systems, in the MegaROM's One ROM, and switch between collections of them from the Master, with a manager or `*ONEROM` | Works on a real Master, with MOS 3.20, MOS 3.50 and OS 1.20. The menu of `*ONEROM` is tested in emulators only |
+| Run a Model B's OS 1.20 on a Master, with discs and a second processor | Works on a real Master |
 | Change one ROM in the MegaROM from the PC, and use it without a Break | Works on a real Master |
 | Change one ROM in the MegaROM from the Master itself | Works on a real Master with MOS 3.50. MOS 3.20 is tested in an emulator only |
 | Record and decode what a Master's 6502 does | Works on a real Master. Recording from a reset needs the RESET lead |
-| Read and write files on a Master's own discs, from the PC | Works on a real Master with DFS. ADFS is tested on emulated Masters only |
+| Read and write files on a Master's own discs, from the PC | Works on a real Master with DFS and ADFS |
 | Debug a Master's program from VS Code, forwards and backwards | Works on a real Master, in its MOS, in a program in RAM and in a sideways ROM, with their own source |
 | Test ROM to diagnose a broken Model B | Tested on made-up captures only |
 
@@ -91,7 +93,7 @@ No further tests are added until these are proven on hardware.
 | `rom/rfs_header.6502` | Service code for a ROM Filing System ROM, with and without remote control |
 | `rom/rfs_demo.rom`, `rom/rfs_demo_remote.rom` | Demo ROM with five files in it, without and with remote control |
 | `tools/rfs_rom.py` | Packs files into a ROM Filing System ROM |
-| `tools/onerom_remote.py` | Types on a Master and resets it, over USB |
+| `tools/onerom_remote.py` | Types on a Master, reads and writes its memory, and resets it, over USB |
 | `tools/selftest_remote.py` | Tests it with a made-up Master |
 | `tools/clean_start.py` | What `onerom_remote.py rescue --clean` puts in the MegaROM's One ROM for a moment |
 | `tools/selftest_clean.mjs` | Tests that on an emulated Master, with crashes that Break can't cure |
@@ -107,20 +109,20 @@ No further tests are added until these are proven on hardware.
 | `tools/onerom_library.py` | Makes and reads a library of ROMs for the flash of the MegaROM's One ROM: see the [reference](docs/reference/library.md) |
 | `tools/selftest_library.py` | Tests that with made-up ROMs |
 | `examples/library.json` | An example of a list for it |
-| `rom/mega_put.6502` | Puts a ROM in a bank of a One ROM's MegaROM, from the Master, using its Host Control plugin |
+| `rom/mega_put.6502`, `rom/check_mos.6502` | Puts a ROM in a bank of a One ROM's MegaROM, from the Master, using its Host Control plugin |
 | `rom/hello_rom.6502` | A small sideways ROM to try that with: `*MEGA` |
 | `tools/selftest_mega_put.mjs` | Tests both on an emulated Master |
-| `manager/megaman.bas` | A program for the Master that shows what is in the MegaROM, saves its ROMs as files, and changes them until the power goes off: see the [reference](docs/reference/megarom.md#the-manager). `./build.sh` puts it on `manager/build/megaman.ssd` |
+| `manager/megaman.bas` | A program for the Master that shows what is in the MegaROM, saves its ROMs as files, and changes them until the power goes off: see the [reference](docs/reference/megarom.md#the-manager). `./build.sh` puts it on `manager/build/megaman.ssd`, with `manager/disc.6502` |
+| `manager/megacode.6502` | Its machine code, with `mega_put` after it |
 | `manager/os120.bas` | Starts OS 1.20 on a Master: see the [reference](docs/reference/megarom.md#os-120-on-a-master) |
-| `rom/os_switch.6502`, `rom/os120_back.6502` | Its machine code, and the ROM with `*MASTER` to come back |
+| `rom/os_switch.6502`, `rom/restart.6502`, `rom/os120_back.6502` | Its machine code, and the ROM with `*MASTER` to come back |
 | `rom/rbcp.6502`, `rom/rbcp_slot.6502`, `rom/rbcp_talk.6502`, `rom/rbcp_defs.6502` | How those and `mega_put` talk to the One ROM |
 | `tools/selftest_os120.mjs` | Tests going to OS 1.20 and back on an emulated Master |
-| `manager/megacode.6502` | Its machine code, with `mega_put` after it |
-| `tools/crunch_basic.py`, `tools/make_manager_rom.py` | Used by `build.sh`: they make the manager small enough, and put it in a ROM |
-| `tools/selftest_manager.mjs` | Tests that on emulated Masters |
+| `tools/crunch_basic.py`, `tools/make_manager_rom.py` | Used by `build.sh`: they make `MEGAMAN` small enough, and put it in a ROM |
+| `tools/selftest_manager.mjs` | Tests `MEGAMAN` on emulated Masters |
 | `manager/manager.6502`, `manager/talk.6502` | The manager with its library screens as one sideways ROM, `*MEGAROM`: see the [reference](docs/reference/manager.md). `./build.sh` makes `manager/build/manager.rom`. |
 | `tools/selftest_manager_rom.mjs` | Tests it on emulated Masters |
-| `rom/onerom_command.6502`, `rom/onerom_ram.6502`, `rom/onerom_wait.6502`, `rom/onerom_defs.6502` | `*ONEROM`, in the ROM with remote control: see the [reference](docs/reference/onerom-command.md) |
+| `rom/onerom_command.6502`, `rom/onerom_ram.6502`, `rom/onerom_wait.6502`, `rom/onerom_defs.6502` | `*ONEROM`, which switches collections from a menu or the command line, in the ROM with remote control: see the [reference](docs/reference/onerom-command.md) |
 | `rom/onerom_file.6502`, `rom/onerom_file.bin` | `*ONEROM` as a file on a disc, for a Master with nowhere to put that ROM |
 | `tools/selftest_onerom.mjs` | Tests it on emulated Masters |
 | `tools/dfs_for_master.py` | Changes DFS 2.26 for OS 1.20 on a Master, for the library |
@@ -134,12 +136,13 @@ No further tests are added until these are proven on hardware.
 | `docs/user-guide.md` | How to set it up and use it on a Master |
 | `docs/vscode-guide.md` | VS Code from an empty folder: assemble, test, load and debug a program on a Master |
 | `docs/reference/` | The reference guide: every command and option, and how each part works |
-| `docs/collections-study.md` | A study, not built: switching to a collection with a `*` command, and at power-on |
+| `docs/collections-study.md` | A study: switching to a collection with a `*` command, which is now built, and at power-on, which isn't |
 | `docs/flash-library-study.md` | A study, now built: a library of ROMs in the flash of the MegaROM's One ROM |
 | `docs/revisions-a-and-b.md` | What is different on a One ROM Fire 28 revision A or B. Not recommended |
 | `vscode/` | A debugger for VS Code: its own page has the details |
 | `tools/onerom_usb.py` | Reads and writes the ROM being served, straight over USB |
 | `tools/onerom_files.py`, `rom/files.6502` | Files in the Master's own filing system, and the helper it runs there |
+| `tools/selftest_files.py`, `tools/emulated_master.mjs` | Tests that on emulated Masters |
 | `tools/onerom_gotek.py` | Changes the disc image in a Gotek with FlashFloppy |
 | `tools/selftest_gotek.py` | Tests that against a pretend Gotek |
 | `AGENTS.md` | Where any AI should start: the skills below, and the rules for a real machine |
@@ -163,6 +166,9 @@ The [reference guide](docs/reference/README.md) has every command and option, in
 | [ROMs in the One ROM](docs/reference/roms.md) | Files with no disc, and your own sideways ROMs |
 | [Gotek](docs/reference/gotek.md) | Changing the disc image |
 | [MegaROM](docs/reference/megarom.md) | Reading the system ROM, and changing it |
+| [ROM library](docs/reference/library.md) | Many ROMs and operating systems in the MegaROM's One ROM |
+| [The manager](docs/reference/manager.md) | Looking at, saving and changing ROMs from the Master |
+| [`*ONEROM`](docs/reference/onerom-command.md) | Switching to a collection, from a menu or the command line |
 | [Debugger](vscode/README.md) | Debugging from VS Code |
 
 The rest of this page is about the test ROM for a Model B.
@@ -263,7 +269,7 @@ It does not see text drawn straight into screen memory, or code that calls the o
 
 ## Verified so far for the test ROM (no hardware yet)
 
-- The ROM builds with BeebASM 1.11.
+- The ROM builds with BeebASM 1.11, and is the same from 1.12rc1.
 - hoglet's decode6502 decodes a synthetic 200,000-cycle capture with no prediction or memory-model failures, so this cycle model and the decoder agree independently.
 - decode6502's memory model flags the same faulty addresses as the checker for an A8 fault.
 - All 21 self-tests pass. The clock timings the generator makes are measured the way the PIO will measure them, from edge times rounded to whole ticks, so the tolerances match what real hardware will give.

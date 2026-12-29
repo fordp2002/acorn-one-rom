@@ -45,14 +45,14 @@ ORG &0900
 	LDX #1
 	JSR OSBYTE
 	CPX #OS_MASTER
-	BCS on_a_master				\ a 6502 has got this far
+	BCS new_line				\ a 6502 has got this far
 	BRK
 	EQUB ERROR_NUMBER
 	EQUS "Not a Master", 0
 
 CPU 1							\ 65C12
 
-.on_a_master
+.new_line
 	STZ line_next
 	JSR banks_in_use
 
@@ -63,7 +63,8 @@ CPU 1							\ 65C12
 	LDA line_kind
 	CMP #LINE_WAIT
 	BEQ escape					\ it is back, so that was Escape
-	BCS too_old
+	CMP #LINE_LAST + 1
+	BCS wrong_version
 	STZ line_place
 	CMP #LINE_ERROR
 	BEQ its_error
@@ -76,7 +77,32 @@ CPU 1							\ 65C12
 	JSR OSWRCH
 	INC line_place
 	BIT ESCAPE_FLAG
-	BPL next_said
+	BMI escape_pressed
+	BRA next_said
+
+.all_said
+	LDX line_kind
+	DEX							\ LINE_MORE is 1
+	BEQ next_reply
+	CPX #LINE_KEY - 1
+	BNE finished
+
+	\ What the key is for is up to the One ROM. The new line is where an error would go
+	JSR OSRDCH
+	BCS escape_pressed
+	STA ERROR_AT + 1
+	JSR OSNEWL					\ this leaves A = 13
+	STA ERROR_AT + 2
+	LDA #LINE_KEY_MARK			\ and HI(ERROR_AT)
+	STA ERROR_AT
+	STZ line_typed
+	STA line_typed + 1
+	BRA new_line
+
+.finished
+	RTS
+
+.escape_pressed
 	LDA #126
 	JSR OSBYTE
 
@@ -85,10 +111,25 @@ CPU 1							\ 65C12
 	EQUB 17
 	EQUS "Escape", 0
 
-.too_old
+.failed
+	CMP #12
+	BEQ no_room
+	CMP #LINE_REFUSED
+	BEQ wrong_version
 	BRK
 	EQUB ERROR_NUMBER
-	EQUS "Old ONEROM file", 0
+	EQUS "No answer", 0
+
+.no_room
+	BRK
+	EQUB ERROR_NUMBER
+	EQUS "No room to reply", 0
+
+\ One of the two is older than the other
+.wrong_version
+	BRK
+	EQUB ERROR_NUMBER
+	EQUS "Wrong version", 0
 
 .its_error
 	STZ ERROR_AT
@@ -108,30 +149,6 @@ CPU 1							\ 65C12
 
 .error_ready
 	JMP ERROR_AT
-
-.all_said
-	DEC line_kind				\ LINE_MORE is 1
-	BEQ next_reply
-	RTS
-
-.failed
-	CMP #12
-	BEQ no_room
-	CMP #LINE_REFUSED
-	BEQ old_control
-	BRK
-	EQUB ERROR_NUMBER
-	EQUS "No answer from One ROM", 0
-
-.no_room
-	BRK
-	EQUB ERROR_NUMBER
-	EQUS "No room to reply", 0
-
-.old_control
-	BRK
-	EQUB ERROR_NUMBER
-	EQUS "Old Host Control", 0
 
 \ Character line_place of the reply
 .said
@@ -261,7 +278,7 @@ CPU 1							\ 65C12
 	LDA line_kind
 	CMP #LINE_SWITCH
 	BCC end_session
-	CMP #LINE_LAST + 1
+	CMP #LINE_WAIT + 1
 	BCS end_session
 	JSR switch
 	LDA line_kind

@@ -39,11 +39,13 @@ CPU 1						\ 65C12. A machine with less has gone back by now
 	JMP not_remote
 
 .on_a_master
-	STZ line_next
 	LDA ROMPTR
 	PHA
 	LDA ROMPTR + 1
 	PHA
+
+.new_line
+	STZ line_next
 	JSR banks_in_use
 	JSR choose_rom
 	BCS no_reply_room
@@ -70,6 +72,8 @@ CPU 1						\ 65C12. A machine with less has gone back by now
 	INC line_place
 	BIT ESCAPE_FLAG
 	BPL next_said
+
+.escape_pressed
 	LDA #126					\ acknowledge it
 	JSR OSBYTE
 
@@ -82,6 +86,8 @@ CPU 1						\ 65C12. A machine with less has gone back by now
 	LDA line_kind
 	CMP #LINE_MORE
 	BEQ next_reply
+	CMP #LINE_KEY
+	BEQ get_key
 	PLA
 	STA ROMPTR + 1
 	PLA
@@ -92,6 +98,22 @@ CPU 1						\ 65C12. A machine with less has gone back by now
 	PLA
 	LDA #0
 	RTS
+
+\ What the key is for is up to the One ROM. The new line is where an error would go.
+.get_key
+	JSR OSRDCH
+	BCS escape_pressed
+	STA ERROR_AT + 1
+	JSR OSNEWL
+	LDA #13
+	STA ERROR_AT + 2
+	LDA #LINE_KEY_MARK
+	STA ERROR_AT
+	STZ COMMAND
+	LDA #HI(ERROR_AT)
+	STA COMMAND + 1
+	STZ line_place
+	BRA new_line
 
 .not_known
 	LDY #old_rom_text - messages

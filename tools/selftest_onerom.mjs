@@ -5,8 +5,9 @@
 // ROM, and as a file on a disc. What the One ROM makes of a command is tested in
 // host_control_master/.
 //
-//   node tools/selftest_onerom.mjs [mos320|mos350|mos353|tube|waits|waitstube|others|file320|
-//       file350|file353|filetube|filewaits|filewaitstube|fileothers] ...
+//   node tools/selftest_onerom.mjs [mos320|mos350|mos353|tube|waits|waitstube|menu320|menu350|
+//       menutube|others|file320|file350|file353|filetube|filewaits|filewaitstube|filemenu320|
+//       filemenu350|filemenutube|fileothers] ...
 //
 // Build first, with ./build.sh. JSBEEB and OSROMS are as in selftest_manager_rom.mjs.
 
@@ -26,7 +27,7 @@ console.log = () => {};
 const BANK = 0x4000;
 const TYPES = 0x2a1;
 const OWN = 8; // MOS 3.5 clears 4 to 7 at power-on
-const [DONE, MORE, ERROR, SWITCH, RESTART, WAIT] = [0, 1, 2, 3, 4, 5];
+const [DONE, MORE, ERROR, SWITCH, RESTART, WAIT, KEY] = [0, 1, 2, 3, 4, 5, 6];
 const remote = fs.readFileSync(path.join(here, "../rom/rfs_demo_remote.rom"));
 const program = fs.readFileSync(path.join(here, "../rom/onerom_file.bin"));
 const image = (name) => fs.readFileSync(path.join(osroms, `${name}.rom`));
@@ -171,8 +172,9 @@ async function commands(name, { os = name, tube = false, file = false } = {}) {
 		}
 		return false;
 	});
-	// Or DEC &A8: BEQ: RTS
-	const done = file ? 0x900 + program.indexOf(Buffer.from([0xc6, 0xa8, 0xf0])) + 4 : 0x8000 + remote.indexOf(Buffer.from([0x68, 0x85, 0xf6, 0xa6, 0xf4, 0x68, 0xa8, 0x68, 0xa9, 0, 0x60]), entry - 0x8000) + 10;
+	// Or where LDX &A8: DEX: BEQ: CPX #5: BNE goes to
+	const last = program.indexOf(Buffer.from([0xa6, 0xa8, 0xca, 0xf0])) + 9;
+	const done = file ? 0x900 + last + program.readInt8(last - 1) : 0x8000 + remote.indexOf(Buffer.from([0x68, 0x85, 0xf6, 0xa6, 0xf4, 0x68, 0xa8, 0x68, 0xa9, 0, 0x60]), entry - 0x8000) + 10;
 	let left = 0;
 	await t.type("*ONEROM LONG", 3);
 	t.line = () => ({ kind: DONE });
@@ -246,6 +248,100 @@ async function commands(name, { os = name, tube = false, file = false } = {}) {
 	t.line = () => ({ kind: DONE, text: "from there too\r\n" });
 	got = await t.type("*ONEROM");
 	t.check("*ONEROM works there", got.includes("from there too"), got);
+}
+
+// It waits for a key, and sends it as a new line
+async function menu(name, { os = "mos350", tube = false, file = false } = {}) {
+	const t = await start(name, { os, tube, file });
+	const { m } = t;
+	const tool = madeUp("Tool");
+	const prompt = "Which? ";
+	t.line = (typed, next, value, slot) => {
+		const line = typed?.toLowerCase();
+		if (line === "") {
+			return { kind: MORE, next: [0x41, 9], text: "A  Stored\r\n" };
+		}
+		if (next) {
+			return { kind: KEY, text: `B  Tool\r\n${prompt}` };
+		}
+		if (line === "\x01b") {
+			build(t, slot, { 10: tool });
+			return { kind: SWITCH, banks: 4 };
+		}
+		if (line === "\x01e") {
+			return { kind: ERROR, text: "It is damaged" };
+		}
+		return line === "\x01a" ? { kind: DONE } : { kind: KEY, text: `\x0b${prompt}` };
+	};
+	const key = async (code, seconds = 2) => {
+		m.keyDown(code);
+		await m.runFor(100_000);
+		m.keyUp(code);
+		await m.runFor(seconds * 2_000_000);
+	};
+	const shown = [];
+	m.onVduChar((c) => shown.push(c));
+	const since = () => Buffer.from(shown.splice(0)).toString("latin1");
+	const wholeMenu = `A  Stored\r\nB  Tool\r\n${prompt}`;
+	await t.type("10 PRINT \"kept\"", 1);
+	const memory = () => [t.bytes(0x70, 0xa8), t.bytes(0x400, 0x700)];
+
+	// Loading the file changes the DFS's own memory
+	await t.type("*ONEROM Z");
+	await m.type("a");
+	await m.runFor(4_000_000);
+	const before = memory();
+	t.asked.length = 0;
+	since();
+	let got = await t.type("*ONEROM");
+	t.check("it shows the menu, and waits", got === `\n\r${wholeMenu}` && t.asked.length === 2, [got, t.asked]);
+	const inUse = t.asked[0][2];
+	await m.runFor(4_000_000);
+	t.check("for as long as it takes", t.asked.length === 2, t.asked);
+	since();
+	// One that isn't in it, and RETURN, which would end the line early
+	for (const [code, line] of [["KeyZ", "\x01z"], ["Enter", "\x01"]]) {
+		t.asked.length = 0;
+		await key(code);
+		got = since();
+		t.check(`${code} is sent, and it asks again`, got === `\n\r\x0b${prompt}` && t.asked.length === 1 && t.asked[0][0].toLowerCase() === line, [got, t.asked]);
+	}
+	t.asked.length = 0;
+	await key("KeyA");
+	t.check("a key that needs no change", since() === "\n\r>" && t.asked[0][0].toLowerCase() === "\x01a" && t.device.active === 0, t.asked);
+	t.check("memory is as it was", memory().every((now, i) => now.equals(before[i])), memory().map((now, i) => [...now.keys()].filter((n) => now[n] !== before[i][n])));
+
+	await t.type("*ONEROM");
+	since();
+	await key("Escape");
+	got = since();
+	t.check("Escape changes nothing", got === "\n\rEscape\n\r>" && t.device.active === 0, got);
+	got = await start.typing(t);
+	t.check("and all is well after it", got.includes("kept") && got.includes("17") && got.includes("moved"), got);
+
+	await t.type("*ONEROM");
+	since();
+	await key("KeyE");
+	got = since();
+	t.check("an error", got === "\n\r\n\rIt is damaged\n\r>" && t.device.active === 0, got);
+
+	// The ROMs in use are found again, and the ROMs changed
+	await t.type("*ONEROM");
+	t.asked.length = 0;
+	await key("KeyB", 3);
+	t.check("a key that switches", t.device.active !== 0 && t.asked[0][0].toLowerCase() === "\x01b" && t.asked[0][2] === inUse && m.readbyte(TYPES + 10) === tool[6], [t.asked, inUse]);
+	got = await t.type("*HERE", 4);
+	t.check("the new ROM works at once", got.includes("!") && !got.includes("Bad"), got);
+	got = await t.type("RUN", 1);
+	t.check("and the program is kept", got.includes("kept"), got);
+
+	// From a program, with the line in a string
+	await t.type("20 OSCLI\"ONEROM\"\r30 PRINT \"went on\"", 1);
+	await t.type("RUN", 3);
+	since();
+	await key("KeyA");
+	got = since();
+	t.check("a program goes on after it", got.includes("went on"), got);
 }
 
 // It switches, and waits for a reset or Escape
@@ -346,7 +442,7 @@ async function others() {
 	t.check("says so", got.includes("No room for replies"), got);
 
 	t = await start("a kind of reply it doesn't know");
-	t.line = () => ({ kind: 6, text: "?" });
+	t.line = () => ({ kind: 7, text: "?" });
 	got = await t.type("*ONEROM LIST");
 	t.check("says so", got.includes("ROM is too old"), got);
 
@@ -365,16 +461,16 @@ async function others() {
 async function fileothers() {
 	const file = true;
 	const cases = [
-		["an older Host Control", { faults: { line: null } }, "Old Host Control"],
-		["no One ROM", { device: false }, "No answer from One ROM"],
-		["a stuck One ROM", { faults: { hangsOn: "129,6" } }, "No answer from One ROM"],
+		["an older Host Control", { faults: { line: null } }, "Wrong version"],
+		["no One ROM", { device: false }, "No answer"],
+		["a stuck One ROM", { faults: { hangsOn: "129,6" } }, "No answer"],
 		["full", { faults: { full: true } }, "No room to reply"],
-		["a new kind of reply", {}, "Old ONEROM file"],
+		["a new kind of reply", {}, "Wrong version"],
 		["a Model B", { os: null, model: "B-DFS1.2", device: false }, "Not a Master"],
 	];
 	await Promise.all(cases.map(async ([name, options, says]) => {
 		const t = await start(`file, ${name}`, { ...options, file });
-		t.line = () => ({ kind: 6, text: "?" });
+		t.line = () => ({ kind: 7, text: "?" });
 		const got = await t.type("*ONEROM LIST", name.includes("stuck") ? 25 : 4);
 		t.check(`says ${says}`, got.includes(says), got);
 		t.check("and goes on", (await t.type("PRINT 6*7", 1)).includes("42"));
@@ -388,6 +484,9 @@ const tests = {
 	tube: () => commands("tube", { os: "mos353", tube: true }),
 	waits: () => waits("waits"),
 	waitstube: () => waits("waitstube", { tube: true }),
+	menu320: () => menu("menu320", { os: "mos320" }),
+	menu350: () => menu("menu350"),
+	menutube: () => menu("menutube", { os: "mos353", tube: true }),
 	others,
 	file320: () => commands("file320", { os: "mos320", file: true }),
 	file350: () => commands("file350", { os: "mos350", file: true }),
@@ -395,6 +494,9 @@ const tests = {
 	filetube: () => commands("filetube", { os: "mos353", tube: true, file: true }),
 	filewaits: () => waits("filewaits", { file: true }),
 	filewaitstube: () => waits("filewaitstube", { tube: true, file: true }),
+	filemenu320: () => menu("filemenu320", { os: "mos320", file: true }),
+	filemenu350: () => menu("filemenu350", { file: true }),
+	filemenutube: () => menu("filemenutube", { os: "mos353", tube: true, file: true }),
 	fileothers,
 };
 const wanted = process.argv.slice(2);

@@ -77,7 +77,7 @@ ORG LINE_RAM
 	LDA line_kind
 	CMP #LINE_SWITCH
 	BCC all_done
-	CMP #LINE_LAST + 1
+	CMP #LINE_WAIT + 1
 	BCS all_done
 
 .switch_now

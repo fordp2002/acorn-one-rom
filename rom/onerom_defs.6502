@@ -21,9 +21,13 @@ LINE_SWITCH		= 3				\ the One ROM now serves other ROMs
 LINE_RESTART	= 4				\ and another MOS
 LINE_WAIT		= 5				\ the same, but the user starts it, or presses Escape to go back
 
+LINE_KEY		= 6				\ wait for a key, and send LINE_KEY_MARK and that as a new line
+
 LINE_REFUSED	= 5				\ in line_failed: Host Control doesn't know the command
 
-LINE_LAST		= LINE_WAIT
+LINE_LAST		= LINE_KEY
+LINE_KEY_MARK	= 1
+OSRDCH			= &FFE0
 
 \ In onerom_ram.6502's zero page, for onerom_wait.6502: the RAM slot that was being served
 was_served		= &85

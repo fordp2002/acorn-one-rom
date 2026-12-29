@@ -6,7 +6,7 @@ One ROM's stock Host Control plugin lets a computer change the ROMs in the One R
 
 This is Host Control 0.1.8 with three changes. It has [commands for a library of ROMs](../docs/reference/library.md#commands) in the flash, it does what is typed after [`*ONEROM`](../docs/reference/onerom-command.md) on the Master, and its address monitor watches an **address line** instead of the chip select. On the Master that is A16 (pin 22). For a program running from RAM, A16 looks to be high except when it reads the MOS or ROMs 9 to 11. Serving the ROM is unchanged, and so is One ROM's firmware.
 
-**Status: it hears a real Master.** With it in a Master 128's MegaROM One ROM (Fire 28 A, 150 ns setting), each read of ROMs 9 to 11 and the MOS was captured exactly once. The Master has also changed one of its own ROMs through it. The library commands work there too: a Master has listed a library, and started collections of ROMs and three other operating systems from it. One has saved a ROM to it too.
+**Status: it hears a real Master.** With it in a Master 128's MegaROM One ROM (Fire 28 A, 150 ns setting), each read of ROMs 9 to 11 and the MOS was captured exactly once. The Master has also changed one of its own ROMs through it. The library commands work there too: a Master has listed a library, and started collections of ROMs and three other operating systems from it. One has saved ROMs to it too, and switched collections with `*ONEROM`.
 
 ## Build and test
 
@@ -39,7 +39,7 @@ onerom firmware build --board BOARD --plugin usb --plugin file=build/host_contro
 
 The patches go on in this order: `always-selected.patch`, `library.patch`, `command.patch`.
 
-`command.patch` adds `DO_LINE` to group &81, with 6 tests. It writes nothing to flash. It uses no more of the plugin's working memory, which is all in use, and less of its stack than the deepest command. **It has only been run in the emulator.**
+`command.patch` adds `DO_LINE` to group &81, with 8 tests. It writes nothing to flash. It uses no more of the plugin's working memory, which is all in use, and less of its stack than the deepest command. It works on a real Master, but for the menu, which has only been run in the emulator.
 
 `library.patch` adds group &81 to the plugin, and 20 tests of it to One ROM's tester. Two of the commands write to flash: only to the library's 99 places and the two copies of its directory. They use no more stack than the plugin's own settings do, as it has almost none to spare.
 
@@ -59,7 +59,7 @@ These run the real plugin and firmware code against an emulated chip.
 | Ordinary bus | 228 passed | Not for use there |
 | Always selected | 5 passed, 233 failed | 226 passed, 2 failed |
 
-That was before the library commands. With all three patches, on the always-selected bus with some skew and noise, it is 251 passed and the same 2 failed as a Fire 28 A. As a Fire 28 D it is 256 passed and 1 failed. The library commands save by a different way on each, so run both if you change them.
+That was before the library commands. With all three patches, on the always-selected bus with some skew and noise, it is 253 passed and the same 2 failed as a Fire 28 A. As a Fire 28 D it is 258 passed and 1 failed. The library commands save by a different way on each, so run both if you change them.
 
 Those can't pass: they put commands where A16 is high, or drive the chip select in a way of their own.
 

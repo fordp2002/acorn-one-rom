@@ -4,9 +4,9 @@
 
 [Reference guide](README.md) · **Runs on:** the Master
 
-Switch to a collection of ROMs from the command line, a program or a `!BOOT` file. The collections are those of the [ROM library](library.md), which the [manager](manager.md) makes.
+Switch to a collection of ROMs from a menu, the command line, a program or a `!BOOT` file. The collections are those of the [ROM library](library.md), which the [manager](manager.md) makes.
 
-> **Tried on one Master,** with an FPGA second processor on and off.
+> **Tried on one Master,** with an FPGA second processor on and off. **The menu has been tried in emulators only.**
 
 **It needs** two things, and the older versions of both don't have it:
 
@@ -22,13 +22,25 @@ You type the same for both. If you have both, the ROM answers. `*RUN ONEROM LIST
 
 | Type | Does |
 | --- | --- |
-| `*ONEROM` | Lists the commands |
+| `*ONEROM` | Shows a menu of the collections: press the letter of one to switch to it, or Escape to leave things as they are |
+| `*ONEROM HELP` | Lists the commands |
 | `*ONEROM LIST` | Lists the collections, with `*` beside the one that is running. `Stored` is what the One ROM starts with |
 | `*ONEROM Music` | Switches to the collection called `Music`, until the power goes off. `*ONEROM STORED` goes back |
 | `*ONEROM COLLECT Music` | The same. Only needed if the collection has the name of a command, such as `List` |
 | `*ONEROM MOS 3.20` | Another OS needs a restart, so this asks you to press Ctrl-Break to start it, or Escape to stay where you are |
 | `*ONEROM RESTART MOS 3.20` | Starts it at once, for a `!BOOT` file or the PC. What is in memory is lost |
 
+- **The menu** looks like this, with `*` beside the one that is running. With more than 16 it has two columns. A key that isn't in it asks again:
+
+  ```
+  A* Stored
+  B  Manager
+  C  Wordwise
+  D  MOS 3.20
+  Press a letter, or Escape:
+  ```
+
+- **Any mode with 40 or 80 columns will do.** The menu is printed where the cursor is, and doesn't clear the screen. In one with 20 columns two columns are a muddle.
 - **Capitals make no difference,** and a word can be cut short with a full stop: `*ONEROM C.MUSIC`. `ONEROM` itself can't, and the name of a collection can't be either. It can have spaces in it.
 - **Nothing happens if that collection is running,** with `RESTART` too. So either can stay in a `!BOOT` file.
 - **When you are asked for Ctrl-Break,** the Master does nothing else until you press it or Escape. Break does the same. The other OS starts as at power-on, so what is in memory is lost. After Escape your program is as it was.
@@ -58,7 +70,7 @@ Each is an error, number 199, so `ON ERROR` sees it. None of them changes what i
 
 | Message | What to do |
 | --- | --- |
-| `No such collection`, `Which collection?` | `*ONEROM LIST` shows their names, and `*ONEROM` the commands. A mistyped command is taken as a name |
+| `No such collection`, `Which collection?` | `*ONEROM LIST` shows their names, and `*ONEROM HELP` the commands. A mistyped command is taken as a name |
 | `Escape` | You pressed it. The ROMs are as they were |
 | `A ROM in it is damaged` | Its CRC is wrong, or it isn't finished. Delete it in the manager, and add it again |
 | `Can't load the stored MegaROM` | The One ROM didn't start with a MegaROM in its first slot |
@@ -69,7 +81,7 @@ Each is an error, number 199, so `ON ERROR` sees it. None of them changes what i
 | `No room for replies in ROMs 9 to 11` | What is running now fills all three |
 | `The *ONEROM ROM is too old` | Make the ROM again with `rfs_rom.py` |
 
-The file is short of room, so some of its messages are shorter: `Old Host Control`, `No answer from One ROM`, `No room to reply` and `Old ONEROM file`.
+The file is short of room, so some of its messages are shorter: `No answer`, `No room to reply`, and `Wrong version` if the file or the One ROM's Host Control is older than the other.
 
 ## How it works
 
@@ -92,8 +104,10 @@ It puts the line in a RAM slot that isn't being served, with `SLOT_POKE`, and se
 | 3 | Switches to the slot, and corrects the MOS's table of ROM types |
 | 4 | Switches, and starts the MOS as at power-on |
 | 5 | Switches, and waits for a reset. Escape switches back, and is an error |
+| 6 | Waits for a key, and starts again as if a new line had been typed: byte 1, the key, and a RETURN |
 
-- **It only looks at the keyboard while it waits for a reset,** and only for Escape. Interrupts are off and the user's MOS has gone, so it reads the hardware. It turns off all the VIAs' interrupts, which makes a MOS take any reset for power-on, and puts them back after Escape. What to press is printed first, as the text of a reply of kind 1, since nothing can print after the switch.
+- **The menu is the One ROM's.** The ROM prints what it is sent, and sends back one key from `OSRDCH`, without knowing what it is for. So a key can come from `*EXEC`, or from the PC.
+- **While it waits for a reset it reads the keyboard itself,** and only for Escape. Interrupts are off and the user's MOS has gone, so it reads the hardware. It turns off all the VIAs' interrupts, which makes a MOS take any reset for power-on, and puts them back after Escape. What to press is printed first, as the text of a reply of kind 1, since nothing can print after the switch.
 - **What it borrows is put back** after each reply, before anything is printed: 512 bytes at &0400, for the part that has to run from RAM, and &70 to &8F. It keeps them in HAZEL at &DD00 to &DEFF, which the MOS leaves for `*` commands, and on the stack. &A8 to &AF are for `*` commands, and aren't put back.
 - **The ROMs in use** go with the first `DO_LINE`, as the One ROM can't see them: the language, and each ROM that a vector points to.
 
@@ -101,8 +115,8 @@ Source: `rom/onerom_command.6502` in the ROM, `rom/onerom_ram.6502` and `rom/one
 
 ## Tests
 
-- `make -C host_control_master test` runs the real plugin and One ROM's firmware in its emulator. Six of its tests are of this.
-- `node tools/selftest_onerom.mjs` runs 119 checks of the ROM and 122 of the file, on emulated Masters with MOS 3.20, 3.50 and 3.53, and with a second processor on. The file was on a DFS disc there. A stand-in gives the One ROM's replies.
+- `make -C host_control_master test` runs the real plugin and One ROM's firmware in its emulator. Eight of its tests are of this.
+- `node tools/selftest_onerom.mjs` runs 158 checks of the ROM and 161 of the file, on emulated Masters with MOS 3.20, 3.50 and 3.53, and with a second processor on. The file was on a DFS disc there. A stand-in gives the One ROM's replies.
 
 **The file** did all of this on a real Master with MOS 3.53, from a DFS disc in a Gotek: `LIST`, three collections and back, `RESTART` with MOS 3.50 and back, and waiting for MOS 3.20, with Escape and with a plain Break. It then went back from MOS 3.20. Every byte served was right each time, and the program was kept. A command took about 2 seconds longer than with the ROM. With ADFS 2.03, on an ADFS L disc in the Gotek, `LIST`, three collections and back, and `RESTART` with MOS 3.20 and back were right too, and so was running it from the library with another directory selected. Waiting for Ctrl-Break or Escape from there has only been tried in an emulator.
 

@@ -118,7 +118,7 @@ Capitals make no difference to the Master: `GAME` replaces `Game`.
 
 ## How it works
 
-**The helper.** The PC puts a 610-byte program (`rom/files.6502`) in free memory and has BASIC `CALL` it. It uses only `OSFILE`, `OSFIND`, `OSBGET`, `OSBPUT`, `OSGBPB` and `OSARGS`, so the filing system does the rest.
+**The helper.** The PC puts a 625-byte program (`rom/files.6502`) in free memory and has BASIC `CALL` it. It uses only `OSFILE`, `OSFIND`, `OSBGET`, `OSBPUT`, `OSGBPB` and `OSARGS`, so the filing system does the rest.
 
 **With a second processor** (&27A is &FF), `CALL` would run code in the second processor. So the PC puts the helper in the Master's own memory, between the page in &244 and the screen (the page in &34E, or &80 with a shadow screen), points USERV (&200) at it, and types `*CODE`, which the Master does itself. USERV is put back after each call, also after an error. That adds about half a second to each. On a real Master 20,000 bytes took 29 seconds with the check, and 55 in pieces in mode 0.
 

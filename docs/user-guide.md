@@ -19,7 +19,7 @@ Loading files needs no wiring. The others need one extra wire.
 
 | | Notes |
 | --- | --- |
-| BBC Master 128 | Tried with MOS 3.50. The remote control and live decoding don't work on a Model B |
+| BBC Master 128 | Tried with MOS 3.50, and some of it with MOS 3.20. The remote control and live decoding don't work on a Model B |
 | [One ROM](https://onerom.org) Fire 28 | The 28-pin RP2350 version, **revision C or D**. See the note below |
 | A free sideways ROM socket | An ordinary one inside the Master, not the system ROM's (the MegaROM) |
 | A PC with Linux | Tried on Ubuntu. The tools don't run on Windows |
@@ -433,6 +433,16 @@ For a Master 128 with a second One ROM in its MegaROM socket. It has been tried 
 6. Press f5, choose a collection, and press RETURN. It says what will change, and asks first.
 
 `Stored MegaROM`, at the top of the list, goes back. From OS 1.20, type `*MASTER`.
+
+**To switch without the manager,** use [`*ONEROM`](reference/onerom-command.md). It is in the ROM with remote control, and in the file `ONEROM` on the manager's disc:
+
+| Type | Does |
+| --- | --- |
+| `*ONEROM` | Shows a menu: press the letter of a collection, or Escape |
+| `*ONEROM Music` | Switches to the collection called `Music` |
+| `*ONEROM STORED` | Goes back |
+
+For another operating system it asks you to press Ctrl-Break. What is in memory is then lost.
 
 To add a ROM from a disc to the library, press f4, then f2. Leave the power on until it says that the ROM is in the library.
 

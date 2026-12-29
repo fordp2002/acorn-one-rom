@@ -120,4 +120,4 @@ After `break` with `*ROM` in use, the Master is on tape: type `*DISC` or `*ADFS`
 - A program that reads the keyboard's hardware itself doesn't see the keys.
 - Without PHI2 the keys can still be sent, but nothing is checked, and only 127 characters at once at most.
 
-**Tried on** a real Master with MOS 3.50: typing, Escape, the resets and `rescue`. MOS 3.20 is tested in an emulator only.
+**Tried on** a real Master with MOS 3.50: typing, Escape, the resets and `rescue`. With MOS 3.20 on the same Master, typing, keys, `state` and `screen`. The rest is tested with MOS 3.20 in an emulator only.

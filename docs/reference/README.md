@@ -13,9 +13,9 @@ Every command and option, its limits, and how it works underneath. To learn the 
 | [ROMs in the One ROM](roms.md) | Files in a ROM, your own sideways ROMs, and programming the One ROM in place | `rfs_rom.py`, `onerom_remote.py` |
 | [Gotek](gotek.md) | Changing the disc image | `onerom_gotek.py` |
 | [MegaROM](megarom.md) | Reading a Master's system ROM, and changing it when a One ROM serves it | `read_megarom.py`, `change_megarom.py`, `program_megarom.py` |
-| [ROM library](library.md) | A library of ROMs and operating systems in a One ROM's flash. **Not finished** | `onerom_library.py` |
+| [ROM library](library.md) | A library of ROMs and operating systems in a One ROM's flash | `onerom_library.py` |
 | [The manager as a ROM](manager.md) | `*MEGAROM`: looking at, saving and changing the MegaROM from the Master, and adding to its library | `manager.rom`, on the Master |
-| [`*ONEROM`](onerom-command.md) | Switching to a collection of ROMs from the command line | The ROM from `rfs_rom.py --remote`, or a file on a disc, on the Master |
+| [`*ONEROM`](onerom-command.md) | Switching to a collection of ROMs, from a menu or the command line | The ROM from `rfs_rom.py --remote`, or a file on a disc, on the Master |
 | [Debugger](../../vscode/README.md) | Breakpoints, stepping and memory in VS Code. This is the extension's own page | `vscode/` |
 
 Wiring, building the plugin and its serial protocol are on the [plugin's page](../../plugin/README.md). Why things are as they are is in the [project guide](../acorn-one-rom-guide.md).
@@ -33,7 +33,8 @@ Wiring, building the plugin and its serial protocol are on the [plugin's page](.
 | `onerom_remote.py`: `rescue` | Yes | No | Yes |
 | `onerom_remote.py`: `files`, `rom` | Only to change a ROM that has remote control | No | No |
 | `onerom_files.py`, `onerom_gotek.py`, and the MegaROM's tools | Yes | Yes | No |
-| `rfs_rom.py`, and `onerom_library.py` `build` and `extract` | No One ROM at all | No | No |
+| `onerom_library.py`: `show` with no file, and `read` | No: only the MegaROM's One ROM, on USB | No | No |
+| `rfs_rom.py`, and `onerom_library.py` `build`, `extract` and `show FILE` | No One ROM at all | No | No |
 
 ## What they have in common
 
