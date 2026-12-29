@@ -335,6 +335,11 @@ def record_of(name):
 	return dict(line.rstrip("\n").split(" = ", 1) for line in open(name + ".txt"))
 
 
+def cold_lines(name):
+	"""What the C decoder makes of a whole file of bus bytes: its -v lines."""
+	return subprocess.run([DECODE, name, "-v"], capture_output=True, text=True, timeout=100).stdout.splitlines()
+
+
 def bus_positions(name, pc):
 	"""Where the C decoder finds the program at an address, in a file of bus bytes."""
 	p = subprocess.run([DECODE, "--stop", name, "%x" % pc], capture_output=True, text=True, timeout=100)
@@ -628,6 +633,91 @@ def tst_bus(tst):
 	return bus, count
 
 
+def store_bus():
+	"""Stores of every value to the slow &FE2B, among them the opcode of the instruction
+	that follows, and reads of &FE28 and of &FEC0, which isn't slow. Returns the bus, where
+	each instruction starts, and how many stores a decoder could take to be a cycle longer."""
+	bus = bytearray()
+	starts = []
+	doubtful = count = 0
+
+	def add(*data):
+		starts.append(len(bus))
+		bus.extend(data)
+
+	def extra(first):
+		"""Cycles after the first of an access that begins there, to end with the 1 MHz clock."""
+		return 1 + (first & 1)
+
+	for n in range(3 * 256):
+		value = n & 0xFF
+		add(0xA9, value)											# LDA #value
+		if (n * 7 >> 2) & 1:
+			add(0xA6, 0x72, 0x00)									# LDX &72
+		long = extra(len(bus) + 3)
+		add(0x8D, 0x2B, 0xFE, *[value] * (1 + long))				# STA &FE2B
+		if n & 1:
+			add(0x49, 0x01)											# EOR #1
+			following = 0x49
+		else:
+			add(0xEE, 0x3A, 0x0D, count, count, (count + 1) & 0xFF)	# INC &0D3A
+			count = (count + 1) & 0xFF
+			following = 0xEE
+		doubtful += long == 1 and value == following
+		if n % 5 == 0:
+			add(0x2C, 0xC0, 0xFE, 0x54)								# BIT &FEC0
+		add(0xAD, 0x28, 0xFE, *[0x20] * extra(len(bus) + 3), 0x83)	# LDA &FE28
+		add(0x29, 0x5F)												# AND #&5F
+		add(0xC9, 0x03)												# CMP #3
+	return bytes(bus), starts, doubtful
+
+
+def store_next_opcode(folder, bus):
+	"""A slow store of the byte that is the next opcode doesn't hide the 1 MHz clock."""
+	name = os.path.join(folder, "stores.bin")
+	data, starts, doubtful = store_bus()
+	expect(doubtful >= 2, "it doesn't test that")
+	# A jump first, so that the decoders know the PC.
+	first = bytes([0x4C, 0x00, 0x20])
+	proof = bytes([0xA9, 0x01, 0x20, 0x00, 0x5A, 0x40, 0x04, 0x41, 0x60, 0x5A, 0x5A, 0x04, 0x40, 0x5A]) * 8 + first
+	proof += bytes(0) if len(proof) % 2 == 0 else bytes([0xA6, 0x72, 0x00])
+	with open(name, "wb") as f:
+		f.write(proof + data)
+	starts = [at + len(proof) for at in starts if at + 40 < len(data)]
+	got = {int(line.split(":")[-1].split()[0]) for line in cold_lines(name) if re.match(r"(\d+:)?\d+ \d+ PC", line)}
+	missing = [at for at in starts if at not in got]
+	expect(not missing[1:] and len([at for at in got if at > starts[0]]) <= len(starts) + 12, "the plugin's decoder lost its place", (len(missing), missing[:5]))
+	if HAS_STATUS:
+		lines = onerom_trace.decoded(proof + data, DECODE6502)
+		got = {int(line[:8], 16) - 1 for line in lines if not onerom_trace.is_fault(line)}
+		missing = [at for at in starts if at not in got]
+		expect(not missing, "decode6502 lost its place", (len(missing), missing[:5]))
+
+
+def pull_like_interrupt(folder, bus):
+	"""PLA of the low byte of its own address, with the high byte below that on the stack, isn't
+	an interrupt. A recording of DFS did this. A real one at the same place is still seen."""
+	name = os.path.join(folder, "pull.bin")
+	# At &20A3: PLA, LDY #0, STA (&BA),Y, LDA #2, LDX #&C3, JMP &20A3. The N that LDX sets is
+	# in the &A0 that would be the flags.
+	start = bytes([0x4C, 0xA3, 0x20])
+	loop = bytes([0x68, 0xA0, 0x20, 0xA3, 0xA0, 0x00, 0x91, 0xBA, 0xA2, 0x44, 0x44, 0xA3, 0xA9, 0x02, 0xA2, 0xC3, 0x4C, 0xA3, 0x20])
+	# INC &70 proves its place.
+	proof = bytes([0xA9, 0x01, 0x85, 0x70, 0x01, 0xE6, 0x70, 0x01, 0x01, 0x02])
+	for vector, interrupts in (((0x9C, 0xE5), 1), ((0x00, 0x0D), 1), (None, 0)):
+		body = proof * 40 + start + loop * 30
+		if vector:
+			body += bytes([0x68, 0xA0, 0x20, 0xA3, 0xA0, *vector, 0xA9, 0x02, 0xA2, 0x03]) + bytes([0xEA, 0xEA]) * 20
+		with open(name, "wb") as f:
+			f.write(body)
+		summary = subprocess.run([DECODE, name], capture_output=True, text=True, timeout=100).stderr
+		record = dict(re.findall(r"(\w+)=(\d+)", summary))
+		expect(record["interrupts"] == str(interrupts) and record["mismatches"] == "0", "the plugin's decoder is wrong with vector %s" % (vector,), summary)
+		if HAS_STATUS:
+			lines = onerom_trace.decoded(body, DECODE6502)
+			expect(sum("INTERRUPT" in line for line in lines) == interrupts and not any(map(onerom_trace.is_fault, lines)), "decode6502 is wrong with vector %s" % (vector,), [line for line in lines if "INTERRUPT" in line or onerom_trace.is_fault(line)][:4])
+
+
 def tst(folder, bus):
 	"""ACCCON's TST bit: which accesses to &FC00 to &FEFF are slow."""
 	# It has to be off to start with. Once the decoder is fairly sure of its place it
@@ -876,7 +966,7 @@ def trigger_stall(folder, bus):
 	expect(len(got) > 1000 and got in real, "%d bytes, not one piece of the bus" % len(got))
 
 
-CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, no_crc, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc, decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, decode_reset, vdu, trigger, start_state, watch, paging, tst, sequence, stack, cache, cache_paging, trigger_no_phi2, trigger_master, trigger_stall]
+CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, no_crc, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc, decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, decode_reset, vdu, trigger, start_state, watch, paging, tst, store_next_opcode, pull_like_interrupt, sequence, stack, cache, cache_paging, trigger_no_phi2, trigger_master, trigger_stall]
 
 NEED_RECORDINGS = [decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, start_state, trigger_master, trigger_stall]
 

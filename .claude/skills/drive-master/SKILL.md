@@ -133,7 +133,7 @@ tools/onerom_remote.py type '*MASTER'              # back to the Master's OS. Le
 
 **Only on a Master, whatever the OS:** the disc controller at &FE28 and drive select at &FE24 (Model B: &FE84 and &FE80, with other bits), ACCCON at &FE34 (on a Model B a write there changes the ROM), and &FF read from an empty &FEE0 (not measured on a Model B). So a Model B needs DFS 2.26 as Acorn made it, not as `GO120` changes it.
 
-**Known faults:** under OS 1.20 `run` can say "lost track of the BBC" when a command writes to a disc. Look at the file with `get` before writing it again. No tool here has been tried on a real Model B, and the trace plugin can't follow its 6502 live.
+**Known faults:** with a trace plugin older than 0.11.2, `run` can say "lost track of the BBC" when a command writes to a disc. Look at the file with `get` before writing it again. No tool here has been tried on a real Model B, and the trace plugin can't follow its 6502 live.
 
 **If OS 1.20 hangs,** see "If it hangs" in `docs/reference/megarom.md`. `rescue` alone starts OS 1.20 again. Ask first.
 

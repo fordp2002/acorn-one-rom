@@ -122,7 +122,7 @@ Capitals make no difference to the Master: `GAME` replaces `Game`.
 
 **With a second processor** (&27A is &FF), `CALL` would run code in the second processor. So the PC puts the helper in the Master's own memory, between the page in &244 and the screen (the page in &34E, or &80 with a shadow screen), points USERV (&200) at it, and types `*CODE`, which the Master does itself. USERV is put back after each call, also after an error. That adds about half a second to each. On a real Master 20,000 bytes took 29 seconds with the check, and 55 in pieces in mode 0.
 
-Whether a call worked is read from the Master's memory. So it doesn't matter if the One ROM lost track of what was printed, as it does when DFS 2.26 writes under OS 1.20.
+Whether a call worked is read from the Master's memory. So it doesn't matter if the One ROM lost track of what was printed, as a trace plugin before 0.11.2 can when the DFS writes.
 
 **`put`** sends the file over USB to free memory just below the helper, wherever the program will run in the end, and the Master saves it from there. A file that is too big for that goes in pieces as big as there is room for, each written with one `OSGBPB`. On a real Master with a Gotek, 40,000 bytes took 55 seconds with the check, of which about 31 were writing, in DFS and in ADFS. DFS's own save is as slow there, probably because of the Gotek: see the [open questions](../acorn-one-rom-guide.md#12-open-questions). A filing system that can't do that gets a byte at a time, which is much slower. Don't stop it part of the way: the file is left open, and then the Master says `Can't - File open` until you type `*CLOSE`.
 

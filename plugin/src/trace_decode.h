@@ -106,6 +106,7 @@ struct Decoder
 	int32_t acccon;
 	// Which half of the 1 MHz clock the next instruction starts in.
 	uint32_t phase;
+	// 0 if it isn't known, or 2 if a store has proven it.
 	uint32_t phase_known;
 
 	// The instruction just decoded.

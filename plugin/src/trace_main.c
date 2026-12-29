@@ -24,8 +24,8 @@
 
 #define VERSION_MAJOR		0
 #define VERSION_MINOR		11
-#define VERSION_PATCH		0
-#define VERSION_TEXT		"0.11.0"
+#define VERSION_PATCH		2
+#define VERSION_TEXT		"0.11.2"
 
 #define TX_CHANNEL			ORA_LOG_CHANNEL_2
 #define RX_CHANNEL			ORA_LOG_CHANNEL_3

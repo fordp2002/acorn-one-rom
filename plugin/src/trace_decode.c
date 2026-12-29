@@ -582,7 +582,9 @@ static INLINE uint32_t is_slow(uint32_t address, uint32_t store)
 
 // Extra cycles for a 1 MHz device, used in the cycle "last". A store holds its
 // byte on the bus for all of them, which shows which half of the 1 MHz clock it
-// was in. The phase is for a device used in an odd cycle, as absolute addressing
+// was in. If it is there once more than it must be, that may be the next opcode
+// instead, such as INC after a store of &EE. So that can't change what is proven.
+// The phase is for a device used in an odd cycle, as absolute addressing
 // does. In an even one it's the opposite.
 static INLINE uint32_t wait_for_slow(Decoder *d, uint32_t shows_phase, uint32_t last)
 {
@@ -593,8 +595,12 @@ static INLINE uint32_t wait_for_slow(Decoder *d, uint32_t shows_phase, uint32_t 
 		uint32_t value = bus(d, last);
 		if (value == bus(d, last + 1u))
 		{
-			d->phase = (value == bus(d, last + 2u)) ^ even;
-			d->phase_known = 1;
+			uint32_t longer = (value == bus(d, last + 2u));
+			if ((longer + d->phase_known) != 3u)
+			{
+				d->phase = longer ^ even;
+				d->phase_known = 2u - longer;
+			}
 		}
 	}
 	if (!d->phase_known)
@@ -1201,11 +1207,14 @@ static INLINE DecodeResult decode_step(Decoder *d)
 	d->opcode = opcode;
 	d->operand = op1;
 
-	// An interrupt fetches an opcode it doesn't use, then pushes PC and flags.
+	// An interrupt fetches an opcode it doesn't use, then pushes PC and flags. PLA at
+	// &9AA3 looks the same if it pulls &A3 and the byte below that is &9A, so see too
+	// that it goes on at &0D00 or in the MOS, as the vectors of all of Acorn's do.
 	if ((pc >= 0) && (bus(d, 2) == (uint32_t)pc >> 8) && (bus(d, 3) == ((uint32_t)pc & 0xFFu)))
 	{
 		uint32_t p = bus(d, 4);
-		if (((p & 0x30u) == 0x20u) && flags_match(d, p))
+		uint32_t vector = bus(d, 5) | (bus(d, 6) << 8);
+		if (((p & 0x30u) == 0x20u) && ((vector >= 0xC000u) || (vector == 0x0D00u)) && flags_match(d, p))
 		{
 			if (d->in_step && (d->watch != 0u) && stack_watched(d, OP_BRK) && may_have_value(d) && in_place(d, pc) && !skipped(d))
 			{
