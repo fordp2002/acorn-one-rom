@@ -3,4 +3,5 @@
 *.bin binary
 *.rom binary
 *.ssd binary
+*.adl binary
 *.png binary

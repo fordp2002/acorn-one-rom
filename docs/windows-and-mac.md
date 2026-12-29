@@ -6,6 +6,8 @@ Everything for [the OneMegaROM](onemegarom-manual.md) is meant to work on Window
 
 **Not tried on a real Windows PC or Mac yet.** The code for them has been tried with real One ROMs, but on Linux.
 
+**You don't need any of this to set up a new One ROM.** [Follow these steps](onemegarom-setup.md) in Chrome or Edge instead. This page is for making or changing a whole library on the PC.
+
 ## Setting up
 
 1. Install Python 3 from <https://python.org>. On Windows, tick **Add python.exe to PATH**.

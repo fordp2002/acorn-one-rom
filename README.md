@@ -30,7 +30,7 @@ This is a separate project, not part of either. Please report problems with thes
 | Debug a Master's program from VS Code, forwards and backwards | Works on a real Master, in its MOS, in a program in RAM and in a sideways ROM, with their own source |
 | Test ROM to diagnose a broken Model B | Tested on made-up captures only |
 
-**To switch ROMs and operating systems on a Master, see [the OneMegaROM manual](docs/onemegarom-manual.md),** which has pictures:
+**To switch ROMs and operating systems on a Master, start with [Setting up a OneMegaROM](docs/onemegarom-setup.md).** It needs only a One ROM, Chrome or Edge (not Firefox or Safari), and a disc. [The OneMegaROM manual](docs/onemegarom-manual.md) shows how to use it:
 
 ![The menu of ROM collections on a Master](docs/images/onemegarom/menu.png)
 
@@ -140,6 +140,10 @@ No further tests are added until these are proven on hardware.
 | `tools/check_loop.py` | Checks a capture of the demo ROM's `LOOP` program |
 | `tools/selftest_rfs.mjs` | Runs the demo ROM on emulated machines |
 | `docs/user-guide.md` | How to set it up and use it on a Master |
+| `docs/onemegarom-setup.md` | From a new One ROM to a Master that starts from it, step by step, with only Chrome or Edge |
+| `onemegarom/` | What that needs: `onemegarom.html`, the page that puts your own MegaROM in our firmware, and a disc for DFS (`.ssd`) or ADFS (`.adl`) |
+| `tools/make_loader_page.py`, `tools/loader_page.html`, `tools/make_discs.py` | Make those |
+| `tools/selftest_loader_page.mjs`, `tools/selftest_discs.mjs` | Test the page in a browser, and the discs on emulated Masters |
 | `docs/onemegarom-manual.md`, `docs/images/onemegarom/` | The ROM library, for whoever uses the Master, with pictures |
 | `docs/vscode-guide.md` | VS Code from an empty folder: assemble, test, load and debug a program on a Master |
 | `docs/reference/` | The reference guide: every command and option, and how each part works |

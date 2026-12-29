@@ -35,7 +35,7 @@ jobs:
         run: |
           python -m pip install pyserial pyusb libusb-package
           ONEROM_LIBRARIES=1 python -c "import sys; sys.path.insert(0, 'tools'); import onerom_system as s; print(s.trace_ports())"
-          python tools/onerom_remote.py state 2>&1 | grep "no One ROM running the trace plugin"
+          { python tools/onerom_remote.py state 2>&1 || true; } | grep "no One ROM running the trace plugin"
       - name: Make a library file with One ROM's own tool
         run: |
           case "$RUNNER_OS" in

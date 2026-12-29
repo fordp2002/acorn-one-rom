@@ -139,6 +139,16 @@ The new image must hold **the same MegaROM as the one running**. If it doesn't, 
 
 **Replies left in the running one.** Host Control's replies stay in the last 264 bytes of ROM 11, 10 or 9 until a switch loads a clean copy, so after the manager the running MegaROM's sum isn't the image's. The program copies the last 512 bytes of each to &2200. The PC puts them in a copy of the image, and accepts them only if they differ in nothing but those 264 bytes, the 32 bytes before are unused, and the sum is then the one that the Master found. The PC also tells the Master which sum to wait for. The program used to wait for the one it started with, so with replies there it would have waited for ever for a clean MegaROM. `tools/selftest_program_megarom.py` and `tools/selftest_mega_wait.mjs` test this without hardware. On 29 December 2026 a rehearsal on a real Master, after the manager, found replies in ROM 11 and accepted them, and refused another MOS's image. The same day a One ROM was programmed with replies in ROM 11, and the Master came back as it should.
 
+### The page that sets one up
+
+`onemegarom/onemegarom.html` puts someone's own MegaROM in our firmware, so that all they need is this page and One ROM's own web page. `tools/make_loader_page.py` makes it.
+
+- **Why it is needed.** One ROM's web page has a builder, but that drops a plugin it doesn't know and our 150 ns setting. Its **Local Firmware Image** programs a finished file as it is. A finished file can't have Acorn's ROMs in it, so the user's own go in on their PC.
+- **How.** Changing the MegaROM changes nothing in the file but the MegaROM's own part, from &30000. On a revision C or D that is 128 KB, with the data bits in order. On an A or B it is 256 KB, with the data bits in another order. Each address bit of the flash is one of the ROM's, or unused. The tool works this out from made-up MegaROMs, and stops if a board doesn't fit it.
+- **The library is there, but empty:** a heading in both copies of the directory. The manager can then save to it.
+- **Tested on the PC only,** on 29 December 2026: for revisions A to D, with MOS 3.20, 3.50 and 3.53, the page's file is byte for byte what `onerom_library.py` makes. Not yet programmed from One ROM's web page into a real One ROM.
+- **An `.adl` file has a track of each side in turn.** ADFS fills all of one side first, so its own sector numbers aren't the file's. Acorn's Welcome disc is the same.
+
 ## 4. Changing a MegaROM bank
 
 ### From the PC

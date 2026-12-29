@@ -24,11 +24,15 @@ Type `*ONEROM`, and press a letter. **A switch lasts until the power goes off,**
 ## What you need
 
 - A BBC Master 128, and a One ROM Fire 28 for its MegaROM socket. Choose revision C or D. For a revision A, see [its page](revisions-a-and-b.md).
-- A PC with Windows or Linux, or a Mac.
+- A PC or a Mac.
 - Your own copies of the ROMs, as files. That includes the 128 KB MegaROM that your Master has now. They are copyright, so they aren't here.
 - For `*ONEROM`, a disc, or a free ROM slot that isn't part of the MegaROM.
 
 ## Setting it up
+
+**To start from a new One ROM, follow [Setting up a OneMegaROM](onemegarom-setup.md).** It needs only Chrome or Edge (not Firefox or Safari) and one of our discs, and you add your ROMs on the Master.
+
+The rest of this section is for making a whole library on the PC at once.
 
 **1. Get the software.** You need Python 3, One ROM's [`onerom` tool](https://onerom.org/cli), and this project: **Code**, then **Download ZIP**, on its GitHub page. Everything in it is ready to use. [Using Windows or a Mac](windows-and-mac.md) has the steps for those.
 
