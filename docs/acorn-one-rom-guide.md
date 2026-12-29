@@ -457,6 +457,8 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 29 December 2026 | A save to the library cut short by a real power cut, then completed, and a ROM deleted, on a real Master. To stop it at a known step, a `JMP` to itself was put in the manager's code in RAM while it waited for a key |
+| 29 December 2026 | A collection made, saved and switched to with MOS 3.20 running, on a real Master |
 | 29 December 2026 | A skill for measuring a Master with an oscilloscope read over USB, with a program that marks bad reads on the user port. The trigger pulses were checked in an emulator only |
 | 29 December 2026 | Why an FPGA second processor's start-up message is damaged: it depends on the address on the bus before the read, and a 22 pF capacitor on its clock cures it. Measured on a real Master |
 | 29 December 2026 | 20 switches between collections on a real Master, through MOS 3.20, 3.50, 3.53 and OS 1.20. Every byte was right each time |

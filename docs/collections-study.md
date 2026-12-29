@@ -197,8 +197,8 @@ Steps 2, 5 and 7 program the MegaROM's One ROM, so each needs approval on the da
 **For step 3,** these were still to do on a real Master:
 
 - Program the MegaROM's One ROM with the new `program_megarom.py`. It has only been rehearsed.
-- Delete a ROM, and complete a save that was cut short.
-- Make a collection from MOS 3.20, and use the manager there.
+- ~~Delete a ROM, and complete a save that was cut short.~~ Done on 29 December 2026. The power was cut between two steps of the save, not during a write to flash.
+- ~~Make a collection from MOS 3.20, and use the manager there.~~ Done on 29 December 2026: MOS 3.20 with Wordwise in slot A. The save changed only its 28-byte record, in both copies of the directory. Switching to it needed no restart, and every byte was right.
 - ~~Switch between collections 20 times, some with a restart, and compare every ROM.~~ Done on 29 December 2026, on the revision A: 13 with no restart and 7 with one, through all nine collections. All 128 KB being served was read over USB after each, and every byte was right. The 2 MB of flash hadn't changed.
 - ~~Find out why the second processor's messages are damaged.~~ Narrowed down on 29 December 2026: it is an electrical fault on the second processor's clock, which a small capacitor cured, and collections don't cause it. See section 7 of [the guide](acorn-one-rom-guide.md).
 
