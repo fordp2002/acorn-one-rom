@@ -5,7 +5,7 @@
 //
 //   node tools/selftest_mega_wait.mjs MEGAROM.rom [TEST...]
 //
-// TEST is 0 to 3. JSBEEB is a checkout of jsbeeb with its packages installed.
+// TEST is 0 to 7. JSBEEB is a checkout of jsbeeb with its packages installed.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -29,15 +29,41 @@ const swapped = Buffer.from(stock);
 stock.copy(swapped, 0x4000, 0x4100, 0x4200);
 stock.copy(swapped, 0x4100, 0x4000, 0x4100);
 
+// With a One ROM's replies left at the end of ROM 11
+const replied = Buffer.from(stock);
+Buffer.from([0x81, 5, 9, 0, 0x5b, 0x5b, 0, 0]).copy(replied, 0xfef8);
+
+// As the program works it out, but written from what its comments say
+function sumOf(image) {
+	let check = 0;
+	for (let page = 0; page < image.length; page += 256) {
+		if (page >= 0x3c00 && page < 0x3f00) {
+			continue;
+		}
+		let total = 0;
+		let totals = 0;
+		for (const byte of image.subarray(page, page + 256)) {
+			total = (total + byte) & 255;
+			totals = (totals + total) & 255;
+		}
+		check = (((check << 1) | (check >> 15)) & 0xffff) ^ (total | (totals << 8));
+	}
+	return check;
+}
+
 // [seconds, what the MegaROM reads as from then on]
 const tests = [
 	{ name: "goes for 12 s", steps: [[12, floating], [0, stock]], says: "MegaROM is back", result: 0 },
 	{ name: "comes back wrong at first", steps: [[3, noise], [5, nearly], [5, swapped], [0, stock]], says: "MegaROM is back", result: 0 },
 	{ name: "comes and goes", steps: [[2, floating], [1, stock], [0.2, noise], [1, stock], [1, floating], [0, stock]], says: "MegaROM is back", result: 0 },
 	{ name: "doesn't go", steps: [], says: "didn't go", result: 1 },
+	{ name: "has replies in it, and goes", first: replied, steps: [[5, floating], [0, stock]], says: "MegaROM is back", result: 0 },
+	{ name: "has replies in it, and changes with no gap", first: replied, steps: [[0, stock]], says: "MegaROM is back", result: 0 },
+	{ name: "has replies in it, and comes back with them first", first: replied, steps: [[3, floating], [6, replied], [0, stock]], says: "MegaROM is back", result: 0, notBefore: 9 },
+	{ name: "has replies in it, and doesn't go", first: replied, steps: [], says: "didn't go", result: 1 },
 ];
 
-async function test({ steps, says, result }) {
+async function test({ first = stock, steps, says, result, notBefore }) {
 	const m = new TestMachine("Master");
 	await m.initialise();
 	const cpu = m.processor;
@@ -66,6 +92,7 @@ async function test({ steps, says, result }) {
 		}
 		return false;
 	});
+	serve(first);
 	m.startCapture();
 	let text = "";
 	const until = async (words, seconds) => {
@@ -77,12 +104,15 @@ async function test({ steps, says, result }) {
 			throw new Error(`no "${words}" in ${seconds} s: ${text}`);
 		}
 	};
-	await m.type("?&70=99:?&7E=20:CALL &2000");
+	await m.type(`?&70=99:?&7E=20:?&78=${sumOf(stock) & 255}:?&79=${sumOf(stock) >> 8}:CALL &2000`);
 	await until("Waiting", 5);
 	for (const [seconds, image] of steps) {
 		away = image !== stock;
 		serve(image);
 		await m.runFor(seconds * SECOND);
+	}
+	if (notBefore && m.drainText().includes(says)) {
+		throw new Error("it went on before the right one was there");
 	}
 	if (strayed) {
 		throw new Error(`${strayed} instructions ran from the MegaROM while it was away`);
@@ -91,6 +121,13 @@ async function test({ steps, says, result }) {
 	await m.runFor(SECOND / 5);
 	if (m.readbyte(0x70) !== result || entered !== left) {
 		throw new Error(`result ${m.readbyte(0x70)}, found ${entered}, left ${left}`);
+	}
+	const ends = Buffer.concat([1, 2, 3].map((n) => first.subarray((n + 1) * BANK - 512, (n + 1) * BANK)));
+	if (ends.some((byte, i) => m.readbyte(0x2200 + i) !== byte)) {
+		throw new Error("the ends of ROMs 9 to 11 aren't right");
+	}
+	if ((m.readbyte(0x80) | (m.readbyte(0x81) << 8)) !== sumOf(first)) {
+		throw new Error("the first sum is wrong");
 	}
 	process.stdout.write(`sum ${m.readbyte(0x79).toString(16).padStart(2, "0")}${m.readbyte(0x78).toString(16).padStart(2, "0")}  `);
 	text = "";

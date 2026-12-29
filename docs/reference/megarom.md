@@ -146,9 +146,9 @@ tools/program_megarom.py IMAGE.rom                         rehearse: programs no
 tools/program_megarom.py IMAGE.rom --firmware NEW.bin
 ```
 
-`IMAGE.rom` is the MegaROM image inside `NEW.bin`. It must be what the Master is running now, and that is checked first. So undo any change to a bank before you start. **If you have used the manager** and it says that the sum is wrong, switch to a collection and back to `Stored MegaROM`: the One ROM's replies stay in unused bytes at the end of ROM 11, 10 or 9 until then.
+`IMAGE.rom` is the MegaROM image inside `NEW.bin`. It must be what the Master is running now, and that is checked first. So undo any change to a bank before you start. The one difference it accepts is the One ROM's replies, which the manager leaves in unused bytes at the end of ROM 11, 10 or 9. It says so when it finds them.
 
-The Master waits in RAM with interrupts off until the same MegaROM is back, then carries on without a reset. The program goes at &2000, so save your work first. **Switch a second processor off first,** with `*CONFIGURE NOTUBE` and Ctrl-Break, as the program must run in the Master itself.
+The Master waits in RAM with interrupts off until the MegaROM in `IMAGE.rom` is there, then carries on without a reset. The program uses &2000 to &27FF, so save your work first. **Switch a second processor off first,** with `*CONFIGURE NOTUBE` and Ctrl-Break, as the program must run in the Master itself.
 
 > **If the programming fails, don't press Break.** The Master goes on waiting. Program the One ROM again, with `onerom program`, as this tool can't while the Master is waiting.
 

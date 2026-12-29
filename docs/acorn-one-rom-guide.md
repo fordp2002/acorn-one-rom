@@ -126,12 +126,14 @@ tools/program_megarom.py MEGAROM.rom                      # rehearse: programs n
 tools/program_megarom.py MEGAROM.rom --firmware NEW.bin
 ```
 
-1. The PC loads `rom/mega_wait.bin` at &2000 and runs it. It adds up the whole MegaROM. The PC goes on only if the sum matches `MEGAROM.rom`.
+1. The PC loads `rom/mega_wait.bin` at &2000 and runs it. It adds up the whole MegaROM. The PC goes on only if the sum matches `MEGAROM.rom`, or does once a One ROM's replies are allowed for (below).
 2. It prints "Waiting", turns interrupts off and uses nothing but RAM.
 3. The PC programs the One ROM.
-4. When the same MegaROM has gone, come back and been read twice, the program returns to BASIC.
+4. When the sum has changed, and then `MEGAROM.rom`'s has been read twice, the program returns to BASIC.
 
 The new image must hold **the same MegaROM as the one running**. If it doesn't, or the programming fails, the Master waits for ever. Don't press Break: program it again. If that One ROM no longer answers on USB, it must come out for recovery.
+
+**Replies left in the running one.** Host Control's replies stay in the last 264 bytes of ROM 11, 10 or 9 until a switch loads a clean copy, so after the manager the running MegaROM's sum isn't the image's. The program copies the last 512 bytes of each to &2200. The PC puts them in a copy of the image, and accepts them only if they differ in nothing but those 264 bytes, the 32 bytes before are unused, and the sum is then the one that the Master found. The PC also tells the Master which sum to wait for. The program used to wait for the one it started with, so with replies there it would have waited for ever for a clean MegaROM. `tools/selftest_program_megarom.py` and `tools/selftest_mega_wait.mjs` test this without hardware. On 29 December 2026 a rehearsal on a real Master, after the manager, found replies in ROM 11 and accepted them, and refused another MOS's image. No One ROM has yet been programmed with replies there, or with this version of the program.
 
 ## 4. Changing a MegaROM bank
 
@@ -378,7 +380,7 @@ Each of these was learnt by getting it wrong, or from the machine's owner.
 10. **When a One ROM doesn't respond, look inside it.** `onerom inspect gpio` shows its pins, and `inspect peek memory` its RAM. Host Control's 64 captured addresses are at 0x20081C00 (version 0.1.8).
    To see a slot that isn't being served, read the RAM it is in. With a 231024 on a Fire 28 A, slot *n* is 256 KB at 0x20000000 + *n* × 0x40000. Bit *i* of a byte's place there is GPIO *i* + 8, and bit *i* of the byte is GPIO *i*: `inspect gpio` names the address and data lines on them. Chip select is one of those lines, so use the half with it low. Prove your sums on the slot being served, which `peek live` shows unscrambled.
 11. **Don't run two `onerom` commands at once,** even for different One ROMs. Either can fail with "could not be read" while the other starts.
-12. **Before `program_megarom.py`, undo any change made with `poke live`.** The MegaROM that comes back must be the same as the one that went, or the Master waits for ever. The rehearsal refuses if the live one differs from the image. Clear the bank's entry in the table at &2A1 first if its ROM is unplugged.
+12. **Before `program_megarom.py`, undo any change made with `poke live`.** The rehearsal refuses if the live one differs from the image, except by a One ROM's replies. Clear the bank's entry in the table at &2A1 first if its ROM is unplugged.
 
 ### When a USB hub went down
 
@@ -411,7 +413,7 @@ Take these, with their tests:
 | For | Files |
 | --- | --- |
 | Files and remote control | `rom/rfs_header.6502`, `tools/rfs_rom.py`, `tools/onerom_remote.py`, `tools/onerom_usb.py`, `tools/onerom_trace.py`, `tools/vdu_text.py`, `tools/selftest_rfs.mjs`, `tools/selftest_remote.py` |
-| The MegaROM | `rom/megarom_reader.6502`, `rom/mega_wait.6502`, `rom/mega_put.6502`, `rom/hello_rom.6502`, `tools/read_megarom.py`, `tools/program_megarom.py`, `tools/change_megarom.py`, `tools/selftest_mega*.mjs`, `tools/selftest_change_megarom.py` |
+| The MegaROM | `rom/megarom_reader.6502`, `rom/mega_wait.6502`, `rom/mega_put.6502`, `rom/hello_rom.6502`, `tools/read_megarom.py`, `tools/program_megarom.py`, `tools/change_megarom.py`, `tools/selftest_mega*.mjs`, `tools/selftest_change_megarom.py`, `tools/selftest_program_megarom.py` |
 | Changing ROMs from the Master | `host_control_master/`. Works on a real Master |
 | Tracing | `plugin/`, and `decode6502` from 6502Decoder |
 | Files on the Master's discs | `tools/onerom_files.py`, `rom/files.6502`, `rom/files_1.bin`, `rom/files_2.bin`, `tools/onerom_remote.py`, `tools/onerom_usb.py`, `tools/onerom_trace.py`, `tools/vdu_text.py` |

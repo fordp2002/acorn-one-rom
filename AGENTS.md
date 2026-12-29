@@ -40,7 +40,7 @@ Every tool in `tools/` that is run from the command line has `--help`.
 
 ## Changing this repository
 
-- Try it without the real machine first. These need no hardware: `tools/selftest_remote.py`, `tools/selftest_files.py`, `tools/selftest_gotek.py`, `tools/selftest_change_megarom.py`, `tools/selftest_library.py`, and `make -C plugin test`. Code that runs on the Acorn is tested in jsbeeb with `tools/selftest_*.mjs`.
+- Try it without the real machine first. These need no hardware: `tools/selftest_remote.py`, `tools/selftest_files.py`, `tools/selftest_gotek.py`, `tools/selftest_change_megarom.py`, `tools/selftest_program_megarom.py`, `tools/selftest_library.py`, and `make -C plugin test`. Code that runs on the Acorn is tested in jsbeeb with `tools/selftest_*.mjs`.
 - **Never commit** Acorn's ROMs, recordings of a machine (they contain parts of them), or One ROM serial numbers. This repository is public.
 - Say what was tested on a real machine and what only in an emulator.
 - Add what you learn to `docs/acorn-one-rom-guide.md`. If you change what a command does, change its page in `docs/reference/` too.

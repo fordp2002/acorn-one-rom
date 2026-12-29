@@ -99,6 +99,7 @@ No further tests are added until these are proven on hardware.
 | `rom/megarom_reader.6502` | The program it runs on the Master |
 | `tools/selftest_megarom.mjs` | Tests both on an emulated Master |
 | `tools/program_megarom.py` | Programs the One ROM that serves the MegaROM, with the Master on |
+| `tools/selftest_program_megarom.py` | Tests how that checks what is running, with a made-up Master |
 | `rom/mega_wait.6502` | What keeps the Master in RAM meanwhile |
 | `tools/selftest_mega_wait.mjs` | Tests that on an emulated Master |
 | `tools/change_megarom.py` | Puts a ROM in a bank of a Master's MegaROM with one command |

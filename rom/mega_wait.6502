@@ -7,13 +7,15 @@
 \ tools/program_megarom.py runs this, to program the One ROM that serves the
 \ MegaROM without turning the Master off. It adds up all of the MegaROM and
 \ prints "Waiting". From then on it uses only RAM, with interrupts off, until the
-\ MegaROM has gone and the same one has been read twice. Then it returns.
+\ MegaROM has gone and the right one has been read twice. Then it returns.
 \
 \   ?&7E = how many times to look before giving up, 1.7 seconds each
+\   &78 and &79 = the sum of the MegaROM that is to come
 \   CALL &2000
-\ ?&70 = 0 if the MegaROM went and came back, or 1 if it didn't go. &78 and &79
-\ hold the sum. If it goes and doesn't come back, this waits for ever: program the One
-\ ROM again.
+\ ?&70 = 0 if the MegaROM went and that one came, or 1 if it didn't go. &80 and &81
+\ hold the sum of the first one, and &2200 to &27FF the last 512 bytes of ROMs 9 to 11,
+\ where a One ROM may have left its replies. If the right one doesn't come, this waits for
+\ ever: program the One ROM again.
 \ ============================================================================
 
 CPU 1						\ 65C12
@@ -31,6 +33,8 @@ gone		= &7C				\ bit 7: the MegaROM has been different
 good		= &7D				\ sums still needed
 passes		= &7E
 bank		= &7F
+first		= &80				\ and &81
+ends		= &2200
 
 ROMSEL_COPY	= &F4
 ROMSEL		= &FE30
@@ -46,9 +50,10 @@ ORG &2000
 	SEI
 	JSR add_up
 	LDA check
-	STA wanted
+	STA first
 	LDA check + 1
-	STA wanted + 1
+	STA first + 1
+	JSR copy_ends
 	PLP
 	LDX #waiting - messages
 	JSR print
@@ -64,23 +69,31 @@ ORG &2000
 .look
 	JSR add_up
 	LDA check
-	CMP wanted
-	BNE different
+	CMP first
+	BNE has_gone
 	LDA check + 1
-	CMP wanted + 1
-	BNE different
+	CMP first + 1
+	BNE has_gone
 	BIT gone
 	BPL still_there
+	BRA is_it_right
+
+.has_gone
+	LDA #&80
+	STA gone
+
+.is_it_right
+	LDA check
+	CMP wanted
+	BNE look_again
+	LDA check + 1
+	CMP wanted + 1
+	BNE look_again
 	DEC good
 	BNE look
 	LDX #0
 	LDY #back - messages
 	BRA finish
-
-.different
-	LDA #&80
-	STA gone
-	BRA look_again
 
 .still_there
 	DEC passes
@@ -103,6 +116,38 @@ ORG &2000
 
 .end_of_text
 	JMP OSNEWL
+
+\ Copy the last two pages of ROMs 9 to 11. Interrupts must be off.
+.copy_ends
+	LDA ROMSEL_COPY
+	STA old_bank
+	LDX #9
+	LDY #0
+
+.copy_end
+	STX ROMSEL
+
+.copy_byte
+	LDA &BE00, Y
+
+.to_low
+	STA ends, Y
+	LDA &BF00, Y
+
+.to_high
+	STA ends + &100, Y
+	INY
+	BNE copy_byte
+	INC to_low + 2
+	INC to_low + 2
+	INC to_high + 2
+	INC to_high + 2
+	INX
+	CPX #12
+	BNE copy_end
+	LDA old_bank
+	STA ROMSEL
+	RTS
 
 \ check = a sum of the MOS, but not its I/O pages, and ROMs 9 to 15. Interrupts
 \ must be off.
@@ -186,5 +231,7 @@ ORG &2000
 	EQUS "The MegaROM didn't go", 0
 
 .end
+
+ASSERT end <= ends
 
 SAVE "mega_wait.bin", start, end

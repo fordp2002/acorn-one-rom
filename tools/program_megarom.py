@@ -8,11 +8,12 @@ Program the One ROM that serves a Master's MegaROM, with the Master on.
   program_megarom.py IMAGE.rom --firmware NEW.bin
 
 IMAGE.rom is the 128 KB MegaROM inside NEW.bin. It must be the same as the one
-the Master is running, which is checked first. The Master waits in RAM, running
-rom/mega_wait.bin, until the same MegaROM is back.
+the Master is running, which is checked first, except that a One ROM may have left its
+replies in ROM 9, 10 or 11. The Master waits in RAM, running rom/mega_wait.bin, until
+the MegaROM in IMAGE.rom is there.
 
 The BBC must be at BASIC's prompt, with another One ROM on USB that has the trace
-plugin and serves an RFS ROM with remote control. The program goes at &2000.
+plugin and serves an RFS ROM with remote control. The program uses &2000 to &27FF.
 """
 
 import argparse
@@ -27,8 +28,13 @@ from onerom_trace import NoReply, TraceError
 HERE = os.path.dirname(os.path.abspath(__file__))
 WAITER = os.path.join(HERE, "..", "rom", "mega_wait.bin")
 RESULT = 0x70
-SUM = 0x78
+FIRST_SUM = 0x80
 SIZE = 131072
+BANK = 0x4000
+ENDS = 0x2200								# it copies the ends of ROMs 9 to 11 there
+END_SIZE = 512
+REPLY_SIZE = 8 + 256						# as rom/rbcp_defs.6502 has it
+UNUSED = 32									# bytes before the replies that are all the same
 
 
 def sum_of(image: bytes) -> int:
@@ -46,8 +52,27 @@ def sum_of(image: bytes) -> int:
 	return check
 
 
-def wait_program(passes: int, timeout: float, on_waiting=None) -> bytes:
-	"""Run the waiting program. Call on_waiting when it no longer needs the MegaROM."""
+def replies_in(image: bytes, ends: bytes, found: int) -> list:
+	"""The ROMs whose ends have a One ROM's replies in them, if the sum found shows
+	that the running MegaROM is the same as the image but for those. ends is the last
+	512 bytes of ROMs 9 to 11."""
+	live = bytearray(image)
+	changed = []
+	for n in range(3):
+		end = (n + 2) * BANK
+		was, now = image[end - END_SIZE:end], ends[n * END_SIZE:(n + 1) * END_SIZE]
+		if was == now:
+			continue
+		if was[:-REPLY_SIZE] != now[:-REPLY_SIZE] or len(set(was[-REPLY_SIZE - UNUSED:-REPLY_SIZE])) != 1:
+			return []
+		live[end - END_SIZE:end] = now
+		changed.append(9 + n)
+	return changed if sum_of(live) == found else []
+
+
+def wait_program(image: bytes, passes: int, timeout: float, on_waiting=None) -> bytes:
+	"""Run the waiting program, to wait for this image. Call on_waiting when it no
+	longer needs the MegaROM."""
 	heard = bytearray()
 	called = []
 
@@ -57,24 +82,29 @@ def wait_program(passes: int, timeout: float, on_waiting=None) -> bytes:
 			called.append(True)
 			on_waiting()
 
-	return onerom_remote.run("?&70=99:?&7E=%d:CALL &2000" % passes, timeout=timeout, on_bytes=listen)
+	wanted = sum_of(image)
+	return onerom_remote.run("?&70=99:?&7E=%d:?&78=%d:?&79=%d:CALL &2000" % (passes, wanted & 255, wanted >> 8), timeout=timeout, on_bytes=listen)
 
 
 def rehearse(image: bytes):
 	link = onerom_remote.need_trace()
 	onerom_remote.prompt(link)
 	onerom_remote.write_memory(link, 0x2000, open(WAITER, "rb").read())
-	reply = wait_program(3, 30)
+	reply = wait_program(image, 3, 30)
 	if b"didn't go" not in reply:
 		raise RemoteError("the waiting program said %r" % reply)
-	found = int.from_bytes(onerom_remote.read_memory(link, SUM, 2), "little")
+	found = int.from_bytes(onerom_remote.read_memory(link, FIRST_SUM, 2), "little")
 	wanted = sum_of(image)
 	if found != wanted:
+		replies = replies_in(image, onerom_remote.read_memory(link, ENDS, 3 * END_SIZE), found)
+		if replies:
+			print("The Master's MegaROM is this image, but for the One ROM's replies in ROM %s" % " and ".join(map(str, replies)))
+			return
 		raise RemoteError("the Master's MegaROM isn't this image: its sum is %04X, not %04X" % (found, wanted))
 	print("The Master's MegaROM is this image, sum %04X" % found)
 
 
-def program(firmware: str, serial: str):
+def program(image: bytes, firmware: str, serial: str):
 	running = []
 
 	def start():
@@ -83,7 +113,7 @@ def program(firmware: str, serial: str):
 
 	fault = reply = None
 	try:
-		reply = wait_program(100, 200, start)
+		reply = wait_program(image, 100, 200, start)
 	except (RemoteError, TraceError, NoReply) as e:
 		fault = e
 	if not running:
@@ -121,7 +151,7 @@ def main() -> int:
 			onerom_remote.check_board(args.firmware, serial)
 		rehearse(image)
 		if args.firmware:
-			program(args.firmware, serial)
+			program(image, args.firmware, serial)
 	except (RemoteError, TraceError, NoReply, OSError, subprocess.TimeoutExpired) as e:
 		print(e, file=sys.stderr)
 		return 1
