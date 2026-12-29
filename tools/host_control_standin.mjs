@@ -13,13 +13,15 @@ const BANK = 0x4000;
 const PLACES = 99;
 const MEGAROM = 8 * BANK;
 const KNOCK = [...Buffer.from("!RBCP!")];
-const ARGS = { "0,0": 0, "0,1": 9, "0,2": 0, "0,3": 0, "0,4": 1, "0,5": 2, "1,3": 0, "1,7": 5, "1,8": 0, "2,0": 5, "2,1": 1, "2,2": 2, "3,1": 3, "129,0": 0, "129,1": 1, "129,2": 2, "129,3": 3, "129,4": 3, "129,5": 3, "170,170": 0 };
+const ARGS = { "0,0": 0, "0,1": 9, "0,2": 0, "0,3": 0, "0,4": 1, "0,5": 2, "1,3": 0, "1,7": 5, "1,8": 0, "2,0": 5, "2,1": 1, "2,2": 2, "3,1": 3, "129,0": 0, "129,1": 1, "129,2": 2, "129,3": 3, "129,4": 3, "129,5": 3, "129,6": 3, "170,170": 0 };
 
 export class StandIn {
 	// stock is the MegaROM stored in the One ROM. library is { directory, places } if its Host
 	// Control has the library commands: 4 KB, and all the ROMs one after another. It is
 	// changed as flash would be. The fault power is how many changes there are before the
 	// power fails, part is how much of the last is done, and cantSave is for a Host Control that has only the reading commands.
+	// The fault line does DO_LINE: it is given what was typed, or null for more of a reply, the two
+	// bytes that come with it and the slot. It returns { kind, next, banks, text }.
 	constructor(cpu, stock, faults, library) {
 		this.library = library;
 		if (library) {
@@ -257,6 +259,19 @@ export class StandIn {
 					return false;
 				}
 				return name === "129,4" ? this.saveBank(...args) : this.writeEntry(...args);
+			case "129,6": {
+				if (!this.faults.line) {
+					return false;
+				}
+				if (args[2] === this.active || args[2] >= this.faults.slots) {
+					this.errors.push(`DO_LINE ${args}`);
+					return false;
+				}
+				const typed = this.slots[args[2]];
+				const line = args[0] ? null : typed.toString("latin1", 0, typed.indexOf(13));
+				const { kind, next = [0, 0], banks = 0, text = "" } = this.faults.line(line, args[0], args[1], args[2]);
+				return data([kind, ...next, banks, text.length, ...Buffer.from(text, "latin1")]);
+			}
 			default:
 				this.errors.push(`${name} isn't expected`);
 				return false;

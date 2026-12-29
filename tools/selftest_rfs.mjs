@@ -25,8 +25,8 @@ console.log = () => {};
 const plainRom = fs.readFileSync(path.join(here, "../rom/rfs_demo.rom"));
 const remoteRom = fs.readFileSync(path.join(here, "../rom/rfs_demo_remote.rom"));
 const BANK = 0x4000;
-const FILES = 0x600;
-const PAGES = 58;
+const FILES = 0xb00;
+const PAGES = 53;
 const machines = {
 	b: { model: "B-DFS1.2", bank: 3 },
 	// OS 1.20 and BASIC 2 in a Master, with nothing else in the MegaROM
@@ -398,13 +398,11 @@ async function test(name) {
 			}
 		}
 		// Write, to both kinds of memory and across a page, and only once.
-		// Not with m.readbyte: what that sees depends on where the MOS's code is just then
+		// Not with m.readbyte or writebyte: what they reach depends on where the MOS's code is just then
 		const there = (at, shadow) => cpu.ramRomOs[(shadow ? 0x8000 : 0) + at];
 		for (const [shadow, at, count] of kinds([[0, 0x2ff0, 255], [4, 0x5ff0, 100], [0, 0x5ff0, 1]])) {
 			const pointer = word(0xf6);
-			cpu.writeAcccon(acccon | shadow);
-			m.writebyte(at + count, 0x77);
-			cpu.writeAcccon(acccon);
+			cpu.ramRomOs[(shadow ? 0x8000 : 0) + at + count] = 0x77;
 			for (let i = 0; i < 256; i++) {
 				cpu.ramRomOs[base + 0x300 + i] = (i * 13 + at + shadow) & 255;
 			}

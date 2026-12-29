@@ -5,7 +5,7 @@
 # Run One ROM's own Host Control tests on a bus like that of a BBC Master 128's
 # MegaROM socket. "make test" runs this.
 #
-#   test.sh COPY        COPY is One ROM with both patches
+#   test.sh COPY        COPY is One ROM with all the patches
 #
 # BOARD is the One ROM: fire-28-d, which is the same as a revision C here, or fire-28-a.
 #
@@ -62,11 +62,11 @@ else
 fi
 
 library=$(grep "extensions\.library\." ../suite.log | grep -c "^PASS" || true)
-if [ "$library" = 20 ]
+if [ "$library" = 26 ]
 then
 	report "ok   " "library commands: all $library tests passed"
 else
-	report "FAIL " "library commands: $library of 20 tests passed"
+	report "FAIL " "library commands: $library of 26 tests passed"
 fi
 
 flow() {

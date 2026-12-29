@@ -129,6 +129,7 @@ ORG CODE_AT
 INCLUDE "restart.6502"
 
 INCLUDE "rbcp.6502"
+INCLUDE "rbcp_slot.6502"
 
 .messages
 	EQUB 0, 0, m2 - message_text, m3 - message_text, m4 - message_text, m5 - message_text, m6 - message_text, m7 - message_text, m8 - message_text, 0, 0, 0, m12 - message_text

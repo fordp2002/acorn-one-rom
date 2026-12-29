@@ -177,6 +177,8 @@ It should work in an ordinary ROM socket, whose selects are normal, but that has
 **Rules for any RBCP program on a Master:**
 
 - Run from RAM with interrupts off for the whole session, because replies appear in the ROM being served.
+- After a switch, correct the MOS's table of ROM types *before* interrupts are on again, and take out all the old ones before putting in a new one. If any ROM has asked for polls, the MOS calls every ROM in that table 100 times a second, and it ran into a blank one. Found on an emulated Master.
+- In a session, reading HAZEL does no harm, though the One ROM takes it for a read of the MOS: it isn't in the page that commands go in. Don't *run* from there.
 - Clear bit 3 (&08) of ACCCON (&FE34) before reading the MOS at &C000 to &DFFF, or RAM may be there instead. Put it back afterwards. A real DFS left its RAM there while a language ran, which the emulator hadn't.
 - &FC00 to &FEFF is I/O. Never read it as if it were ROM.
 - Pick the "complete" and "OK" values so that they differ from what is already there, and never use &AA as a command's last argument.
@@ -254,7 +256,7 @@ tools/onerom_remote.py read 2FF0 30     # memory; also write, and load FILE ADDR
   - C set and V clear, "is key X down?", with X = &80 for Shift and &81 for Ctrl: X and A come back the same if it is, or without bit 7. `INKEY(-1)` and `INKEY(-2)` use this.
 - *Two kinds of Shift.* The one that `run` holds answers only the first question, so that long lists don't stop. If it answered the second too, a program started by `run` would think that somebody was holding Shift. `hold shift` answers both.
 - *Ctrl with a letter* needs no hook. It is a character, 1 to 26, as function and cursor keys are &80 to &8F, with &10 added for Shift and &20 for Ctrl.
-- *Where the files start* depends on the version: &8400 up to 6, &8500 in 7 and 8, &8600 from 9. `files_at` in `onerom_remote.py` knows.
+- *Where the files start* depends on the version: &8400 up to 6, &8500 in 7 and 8, &8600 in 9, &8B00 from 10, which has `*ONEROM`. The version is one hexadecimal digit, so 10 is `A`. A tool from before then says that such a ROM has no remote control. `files_at` in `onerom_remote.py` knows.
 - *Reading memory:* the ROM reads the bytes and the PC takes them from the bus, with their addresses to check them by. About 700 bytes a second.
 - *Files, without changing the ROM:* put a small program in the free memory between BASIC's variables (`VARTOP`, &02) and `HIMEM` (&06), have BASIC `CALL` it, and use only the standard filing system calls. An error comes back as BASIC's own message. Assemble it for two addresses: the bytes that differ are the high bytes to change when moving it.
 - *Reading a lot of memory quickly:* a loop of `LDA page,X: INX: BNE` with interrupts off puts a byte on the bus every 9 cycles, with a pattern that can't be mistaken. Record from its first instruction with `trigger pc=`. That should be 25 KB in one recording. Proven on a real Master with small files.

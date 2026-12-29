@@ -113,13 +113,15 @@ No further tests are added until these are proven on hardware.
 | `manager/megaman.bas` | A program for the Master that shows what is in the MegaROM, saves its ROMs as files, and changes them until the power goes off: see the [reference](docs/reference/megarom.md#the-manager). `./build.sh` puts it on `manager/build/megaman.ssd` |
 | `manager/os120.bas` | Starts OS 1.20 on a Master: see the [reference](docs/reference/megarom.md#os-120-on-a-master) |
 | `rom/os_switch.6502`, `rom/os120_back.6502` | Its machine code, and the ROM with `*MASTER` to come back |
-| `rom/rbcp.6502`, `rom/rbcp_defs.6502` | How those and `mega_put` talk to the One ROM |
+| `rom/rbcp.6502`, `rom/rbcp_slot.6502`, `rom/rbcp_defs.6502` | How those and `mega_put` talk to the One ROM |
 | `tools/selftest_os120.mjs` | Tests going to OS 1.20 and back on an emulated Master |
 | `manager/megacode.6502` | Its machine code, with `mega_put` after it |
 | `tools/crunch_basic.py`, `tools/make_manager_rom.py` | Used by `build.sh`: they make the manager small enough, and put it in a ROM |
 | `tools/selftest_manager.mjs` | Tests that on emulated Masters |
 | `manager/manager.6502`, `manager/talk.6502` | The manager with its library screens as one sideways ROM, `*MEGAROM`: see the [reference](docs/reference/manager.md). `./build.sh` makes `manager/build/manager.rom`. |
 | `tools/selftest_manager_rom.mjs` | Tests it on emulated Masters |
+| `rom/onerom_command.6502`, `rom/onerom_ram.6502`, `rom/onerom_defs.6502` | `*ONEROM`, in the ROM with remote control: see the [reference](docs/reference/onerom-command.md) |
+| `tools/selftest_onerom.mjs` | Tests it on emulated Masters |
 | `tools/dfs_for_master.py` | Changes DFS 2.26 for OS 1.20 on a Master, for the library |
 | `manager/megalib.bas`, `rom/library.6502` | The manager's library screens, and their machine code: see the [reference](docs/reference/library.md#on-the-master). Not tried on a real Master |
 | `tools/selftest_megalib.mjs` | Tests them on emulated Masters. `make_test_library.py` makes the library for it |

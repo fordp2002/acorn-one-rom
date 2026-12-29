@@ -25,7 +25,7 @@ LINE := 16
 BOARD ?= fire-28-d
 
 # In this order
-PATCHES := always-selected.patch library.patch
+PATCHES := always-selected.patch library.patch command.patch
 
 COPY := build/one-rom
 PLUGIN := $(COPY)/plugins/user/host-control
@@ -39,7 +39,7 @@ $(COPY)/.patched: $(PATCHES) Makefile
 	mkdir -p build
 	git clone --quiet --shared $(ONE_ROM) $(COPY)
 	git -C $(COPY) -c advice.detachedHead=false checkout --quiet $(COMMIT)
-	git -C $(COPY) apply $(abspath $(PATCHES))
+	for patch in $(abspath $(PATCHES)); do git -C $(COPY) apply $$patch || exit 1; done
 	touch $@
 
 build/host_control_master.bin: $(COPY)/.patched

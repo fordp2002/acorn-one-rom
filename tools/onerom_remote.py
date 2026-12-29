@@ -80,10 +80,10 @@ MAILBOX, MAILBOX_SIZE = 0x100, 128
 END = 0x180
 SIGNATURE = b"ONEROM REMOTE "
 NO_REMOTE_SIGNATURE = b"ONEROM RFS"		# in the same place in a ROM without remote control
-# After it comes the version, a digit. 2 has Shift and parking, 3 reads memory,
+# After it comes the version, a hexadecimal digit. 2 has Shift and parking, 3 reads memory,
 # 4 shadow memory too, 5 writes memory, 6 writes whole pages, 7 has *REMOTE OFF, 8 is on after every reset,
-# 9 has Ctrl, and shows held keys to programs.
-OLDEST, READS_MEMORY, READS_SHADOW, WRITES_MEMORY, WRITES_PAGES, HAS_SWITCH, HOLDS_KEYS = 2, 3, 4, 5, 6, 7, 9
+# 9 has Ctrl, and shows held keys to programs, A has *ONEROM.
+OLDEST, READS_MEMORY, READS_SHADOW, WRITES_MEMORY, WRITES_PAGES, HAS_SWITCH, HOLDS_KEYS, HAS_ONEROM = 2, 3, 4, 5, 6, 7, 9, 10
 PEEK_COUNT, PEEK_ADDRESS, PEEK_SHADOW = 0x190, 0x191, 0x193
 WRITE_COUNT, WRITE_DATA = 0x194, 0x300
 PAGE_PLACE = 0x197
@@ -230,11 +230,13 @@ def poke(address: int, data: bytes):
 def version_of(data: bytes) -> int:
 	"""The version of remote control in the bytes after the mailbox, or 0."""
 	digit = data[1 + len(SIGNATURE):2 + len(SIGNATURE)]
-	return int(digit) if data[1:1 + len(SIGNATURE)] == SIGNATURE and digit.isdigit() else 0
+	return int(digit, 16) if data[1:1 + len(SIGNATURE)] == SIGNATURE and digit in b"0123456789ABCDEF" and digit else 0
 
 
 def files_at(version: int) -> int:
 	"""Where the files start in the ROM."""
+	if version >= HAS_ONEROM:
+		return 0xB00
 	if version >= HOLDS_KEYS:
 		return 0x600
 	return 0x500 if version >= HAS_SWITCH else 0x400

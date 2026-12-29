@@ -43,6 +43,7 @@
 \ program that reads the keyboard's own hardware doesn't see them.
 \ While peek_count isn't 0, each poll also reads that many bytes of memory from
 \ peek_address, so that the PC can see them on the bus.
+\ *ONEROM is in the same ROM: see onerom_command.6502.
 \ OS 1.20 has no such polling. There the ROM takes EVNTV, and does the same at each
 \ vertical sync, 50 times a second, unless a program takes the event for itself.
 \ ============================================================================
@@ -273,6 +274,8 @@ IF REMOTE
 
 .name
 	EQUS "REMOTE", 0
+.onerom_name
+	EQUS "ONEROM", 0
 
 ASSERT P% <= &8100
 SKIPTO &8100
@@ -283,7 +286,7 @@ SKIPTO &8100
 .mailbox_end				\ place after the last byte the PC has put in
 	EQUB 0
 .signature
-	EQUS "ONEROM REMOTE 9"
+	EQUS "ONEROM REMOTE A"
 
 .peek_count					\ write this last
 	EQUB 0
@@ -699,22 +702,48 @@ SKIPTO &8300
 	PLA
 	RTS
 
-\ *REMOTE ON and *REMOTE OFF, in capitals or not. Anything else is left for others.
+\ *REMOTE ON, *REMOTE OFF and *ONEROM, in capitals or not. Anything else is left for others.
 .command
 	PHA
 	TYA
 	PHA
+	LDX #onerom_name - name
+	JSR match_name
+	BEQ is_onerom
 	LDX #0
+	PLA
+	PHA
+	TAY
+	JSR match_name
+	BEQ name_matched
+	JMP not_remote
 
+.is_onerom
+	LDA (COMMAND), Y
+	CMP #13
+	BEQ to_onerom
+	CMP #' '
+	BNE not_onerom
+
+.to_onerom
+	JMP onerom
+
+.not_onerom
+	JMP not_remote
+
+\ Z is set if the name at X is at (COMMAND), Y. Y is moved on past it.
 .match_name
 	LDA name, X
-	BEQ name_matched
+	BEQ name_done
 	EOR (COMMAND), Y
 	AND #&DF
-	BNE not_remote
+	BNE name_done
 	INX
 	INY
 	BNE match_name
+
+.name_done
+	RTS
 
 .name_matched
 	LDA (COMMAND), Y
@@ -863,12 +892,14 @@ SKIPTO &8300
 .off_text
 	EQUS "Remote control is off", 13
 
-ASSERT P% <= &8600
-SKIPTO &8600
+INCLUDE "onerom_command.6502"
+
+ASSERT P% <= &8B00
+SKIPTO &8B00
 
 .files
 
-ASSERT files = &8600		\ onerom_remote.py and selftest_rfs.mjs know this
+ASSERT files = &8B00		\ onerom_remote.py and selftest_rfs.mjs know this
 
 ELSE
 \ Say that remote control is off, in case the PC later puts in the ROM that has it.

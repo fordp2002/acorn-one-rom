@@ -187,6 +187,7 @@ INCLUDE "check_mos.6502"
 	RTS
 
 INCLUDE "rbcp.6502"
+INCLUDE "rbcp_slot.6502"
 
 .messages_low
 	EQUB LO(m0), LO(m1), LO(m2), LO(m3), LO(m4), LO(m5), LO(m6), LO(m7), LO(m8), LO(m9), LO(m10), LO(m11), LO(m12), LO(m13)

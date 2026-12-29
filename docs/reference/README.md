@@ -15,6 +15,7 @@ Every command and option, its limits, and how it works underneath. To learn the 
 | [MegaROM](megarom.md) | Reading a Master's system ROM, and changing it when a One ROM serves it | `read_megarom.py`, `change_megarom.py`, `program_megarom.py` |
 | [ROM library](library.md) | A library of ROMs and operating systems in a One ROM's flash. **Not finished** | `onerom_library.py` |
 | [The manager as a ROM](manager.md) | `*MEGAROM`: looking at, saving and changing the MegaROM from the Master, and adding to its library | `manager.rom`, on the Master |
+| [`*ONEROM`](onerom-command.md) | Switching to a collection of ROMs from the command line. **Emulators only** so far | The ROM from `rfs_rom.py --remote`, on the Master |
 | [Debugger](../../vscode/README.md) | Breakpoints, stepping and memory in VS Code. This is the extension's own page | `vscode/` |
 
 Wiring, building the plugin and its serial protocol are on the [plugin's page](../../plugin/README.md). Why things are as they are is in the [project guide](../acorn-one-rom-guide.md).

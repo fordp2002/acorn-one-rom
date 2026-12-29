@@ -167,7 +167,7 @@ The same command changes between a ROM with remote control and one without. If r
 | A BASIC program that the Master saved | `CHAIN "NAME"` |
 | Machine code | `*RUN NAME`. Give its addresses in hex when you pack it: `tools/rfs_rom.py my.rom GAME,GAME,3000,3000` |
 
-There is room for about 15,600 bytes, or 14,800 with remote control. `*DISC` or `*ADFS` goes back to your discs.
+There is room for about 15,600 bytes, or 13,500 with remote control. `*DISC` or `*ADFS` goes back to your discs.
 
 ## 6. Fit the PHI2 lead
 

@@ -1,0 +1,907 @@
+diff --git a/plugins/user/host-control/src/host_control_main.c b/plugins/user/host-control/src/host_control_main.c
+index 2e89c7e9..962c9f1e 100644
+--- a/plugins/user/host-control/src/host_control_main.c
++++ b/plugins/user/host-control/src/host_control_main.c
+@@ -334,10 +334,37 @@ _Static_assert(NV_STORAGE_SIZE <= 32768u, "Max NV_STORAGE_SIZE is 32KB per the R
+ #define CMD_COPY_TO_BANK                0x03u
+ #define CMD_SAVE_BANK                   0x04u
+ #define CMD_WRITE_ENTRY                 0x05u
++#define CMD_DO_LINE                     0x06u
+ 
+ // The version of these commands, for GET_LIBRARY_INFO.
+ #define LIBRARY_COMMANDS_VERSION        1u
+ 
++// DO_LINE does a command that was typed on the host, which is at the start of a RAM slot
++// that isn't being served, with a CR after it.  Its response is these bytes, then text.
++#define LINE_REPLY_KIND                 0u
++#define LINE_REPLY_NEXT                 1u  // 2 bytes to give DO_LINE to go on, after LINE_MORE
++#define LINE_REPLY_BANKS                3u  // LINE_SWITCH: a bit for each bank that changes
++#define LINE_REPLY_LENGTH               4u
++#define LINE_REPLY_TEXT                 5u
++#define LINE_REPLY_SMALLEST             128u  // room there must be for all that
++#define LINE_LONGEST                    128u
++
++// The kinds of response.  The host prints the text, then does this.
++#define LINE_DONE                       0u
++#define LINE_MORE                       1u  // ask again for the rest
++#define LINE_ERROR                      2u  // give the text as an error instead
++#define LINE_SWITCH                     3u  // switch to the RAM slot it gave
++#define LINE_RESTART                    4u  // and start its operating system
++
++// Things to run: a collection's number, or one of these.
++#define LIBRARY_STORED                  0xFFu  // the stored image.  Also a bank's place
++#define LIBRARY_UNKNOWN                 0xFEu
++
++// The end of a bank can have responses in it, from when it was served.  They go at the
++// end of banks 1 to 3, after some bytes that are all the same.
++#define LIBRARY_REPLY_SIZE              264u
++#define LIBRARY_REPLY_GAP               32u
++
+ // Where the ROMs are.  It must match tools/onerom_library.py.
+ #define LIBRARY_FLASH_OFFSET            0x74000u
+ #define LIBRARY_PLACES                  99u
+@@ -364,6 +391,7 @@ _Static_assert(LIBRARY_FLASH_OFFSET + LIBRARY_PLACES * LIBRARY_ROM_SIZE == 0x200
+ #define LIBRARY_ENTRY_SIZE              32u
+ #define LIBRARY_COLLECTIONS             32u
+ #define LIBRARY_COLLECTION_SIZE         28u
++#define LIBRARY_NAME_SIZE               16u  // the start of a collection.  Its banks are next
+ #define LIBRARY_RECORDS                 (LIBRARY_PLACES + LIBRARY_COLLECTIONS)
+ _Static_assert((1u + LIBRARY_PLACES) * LIBRARY_ENTRY_SIZE +
+                LIBRARY_COLLECTIONS * LIBRARY_COLLECTION_SIZE == NV_STORAGE_SIZE,
+@@ -448,14 +476,17 @@ typedef enum {
+     NV_DEFER_NOSLOT = 2u,  // stage on the stack
+     LIBRARY_DEFER_SAVE  = 3u,
+     LIBRARY_DEFER_ENTRY = 4u,
++    LIBRARY_DEFER_LINE  = 5u,
+ } __attribute__((packed)) nv_defer_kind_t;
+ _Static_assert(sizeof(nv_defer_kind_t) == 1,
+                "nv_defer_kind_t must be one byte");
+ 
+ typedef struct {
+     nv_defer_kind_t kind;
+-    uint8_t byte;    // NOSLOT: the byte to write.  LIBRARY: the place or record
+-    uint8_t offset;  // NOSLOT: where in the window to write it.  LIBRARY: the bank
++    uint8_t byte;    // NOSLOT: the byte to write.  LIBRARY: the place or record.
++                     // LINE: the first byte of where to go on from, 0 to start
++    uint8_t offset;  // NOSLOT: where in the window to write it.  LIBRARY: the bank.
++                     // LINE: the second byte, or to start, the banks the host is using
+     uint8_t slot;    // LIBRARY: the RAM slot
+ } nv_deferred_t;
+ 
+@@ -1233,6 +1264,7 @@ static bool __attribute__((noinline)) exec_slot_peek(void) {
+ 
+ // Defined with the Modify group, whose LOAD_SLOT is the same copy.
+ static bool load_slot_impl(const char *name);
++static bool load_slot(const char *name, uint8_t ram_slot, uint8_t flash_slot);
+ 
+ // Reload a RAM slot and leave command-response mode without writing the
+ // response header.  Where the slot named is the one being served, that puts
+@@ -1411,6 +1443,10 @@ static bool load_slot_impl(const char *name) {
+         return false;
+     }
+ 
++    return load_slot(name, ram_slot, flash_slot);
++}
++
++static bool load_slot(const char *name, uint8_t ram_slot, uint8_t flash_slot) {
+     ora_check_flash_slot_fn_t check_flash_slot = s_lookup(ORA_ID_CHECK_FLASH_SLOT);
+     ora_result_t rc = check_flash_slot(flash_slot, ORA_FLASH_SLOT_FLAG_EXCLUDE_PLUGINS);
+     if (rc == ORA_RESULT_OK) {
+@@ -1928,6 +1964,7 @@ static bool __attribute__((noinline)) nv_deferred_run(void) {
+     case NV_DEFER_NONE:
+     case LIBRARY_DEFER_SAVE:
+     case LIBRARY_DEFER_ENTRY:
++    case LIBRARY_DEFER_LINE:
+         // LCOV_UNREACHABLE_START - run_command calls this only for the kinds
+         // above.
+         return false;
+@@ -3599,6 +3636,367 @@ static bool __attribute__((noinline)) library_write_entry(void) {
+     return library_entry_done();
+ }
+ 
++// ---------------------------------------------------------------------------
++// DO_LINE: a command typed on the host
++//
++// The host passes on what was typed without looking at it, so a new command is
++// only a change here.  Nothing is kept from one DO_LINE to the next, as there is
++// no static RAM for it: a command with more to say gives the host two bytes to
++// hand back.  The slot is taken from s_nv_deferred, as above.
++// ---------------------------------------------------------------------------
++
++// Take the arguments.  library_line does the rest from where dispatch isn't on the stack.
++static bool __attribute__((noinline)) library_defer_line(void) {
++    uint8_t next  = ring_read_byte();
++    uint8_t value = ring_read_byte();
++    uint8_t slot  = ring_read_byte();
++
++    if ((s_state.cfg.data_size < LINE_REPLY_SMALLEST) || !library_bank_valid(7u, slot)) {
++        return false;
++    }
++    if (slot == active_ram_slot()) {
++        s_log("DO_LINE failed: slot %u is being served", (unsigned)slot);
++        return false;
++    }
++    if (s_nv_state.active) {
++        s_log("DO_LINE failed: NV transaction in progress");
++        return false;
++    }
++    s_nv_deferred.kind   = LIBRARY_DEFER_LINE;
++    s_nv_deferred.byte   = next;
++    s_nv_deferred.offset = value;
++    s_nv_deferred.slot   = slot;
++    return true;
++}
++
++static void line_reply(uint32_t at, uint8_t byte) {
++    hdr_write(s_state.active_slot, HDR_SIZE + at, byte, false);
++}
++
++// Add up to max characters to the response, and return how long its text is then.
++static uint32_t __attribute__((noinline)) line_say(uint32_t length, const char *text, uint32_t max) {
++    for (uint32_t i = 0u; (i < max) && (text[i] != '\0') && (length < 255u) &&
++                          (LINE_REPLY_TEXT + length < s_state.cfg.data_size); i++) {
++        line_reply(LINE_REPLY_TEXT + length, (uint8_t)text[i]);
++        length++;
++    }
++    line_reply(LINE_REPLY_LENGTH, (uint8_t)length);
++    return length;
++}
++
++// A whole response.
++static bool __attribute__((noinline)) line_answer(uint8_t kind, uint8_t banks, const char *text) {
++    line_reply(LINE_REPLY_KIND, kind);
++    line_reply(LINE_REPLY_NEXT, 0u);
++    line_reply(LINE_REPLY_NEXT + 1u, 0u);
++    line_reply(LINE_REPLY_BANKS, banks);
++    (void)line_say(0u, text, 255u);
++    return true;
++}
++
++static bool line_error(const char *text) {
++    return line_answer(LINE_ERROR, 0u, text);
++}
++
++static uint8_t capital(uint8_t c) {
++    return ((c >= 'a') && (c <= 'z')) ? (uint8_t)(c - 0x20u) : c;
++}
++
++// A character of what was typed, as a capital.
++static uint8_t __attribute__((noinline)) line_typed(uint32_t at) {
++    uint8_t c = '\r';
++    if ((at >= LINE_LONGEST) || !library_slot_byte(library_image(), at, &c)) {
++        return '\r';
++    }
++    return capital(c);
++}
++
++static uint32_t line_skip_spaces(uint32_t at) {
++    while (line_typed(at) == ' ') {
++        at++;
++    }
++    return at;
++}
++
++// Where what follows a word starts, or 0 if this isn't the word.  It can be cut short
++// with a full stop.
++static uint32_t __attribute__((noinline)) line_word(uint32_t at, const char *word) {
++    uint32_t i = 0u;
++    while ((word[i] != '\0') && (line_typed(at + i) == (uint8_t)word[i])) {
++        i++;
++    }
++    uint8_t c = line_typed(at + i);
++    if ((i != 0u) && (word[i] != '\0') && (c == '.')) {
++        return line_skip_spaces(at + i + 1u);
++    }
++    if ((word[i] == '\0') && ((c == ' ') || (c == '\r'))) {
++        return line_skip_spaces(at + i);
++    }
++    return 0u;
++}
++
++// A collection that is finished, or NULL.
++static const uint8_t *library_collection(uint8_t number) {
++    const uint8_t *entry = &__nv_storage_start[(1u + LIBRARY_PLACES) * LIBRARY_ENTRY_SIZE +
++                                               number * LIBRARY_COLLECTION_SIZE];
++    return (entry[LIBRARY_COLLECTION_SIZE - 1u] == LIBRARY_MARK_FINISHED) ? entry : NULL;
++}
++
++// The collection whose name is the rest of what was typed.
++static uint8_t __attribute__((noinline)) line_collection(uint32_t at) {
++    uint32_t after = line_word(at, "STORED");
++    if ((after != 0u) && (line_typed(after) == '\r')) {
++        return LIBRARY_STORED;
++    }
++    for (uint8_t number = 0u; number < LIBRARY_COLLECTIONS; number++) {
++        const uint8_t *name = library_collection(number);
++        uint32_t i = 0u;
++        while ((name != NULL) && (i < LIBRARY_NAME_SIZE) && (name[i] != 0u) &&
++               (capital(name[i]) == line_typed(at + i))) {
++            i++;
++        }
++        if ((i != 0u) && ((i == LIBRARY_NAME_SIZE) || (name[i] == 0u)) &&
++            (line_typed(line_skip_spaces(at + i)) == '\r')) {
++            return number;
++        }
++    }
++    return LIBRARY_UNKNOWN;
++}
++
++static uint8_t library_bank_place(uint8_t collection, uint8_t bank) {
++    return (collection == LIBRARY_STORED) ? LIBRARY_STORED
++                                          : library_collection(collection)[LIBRARY_NAME_SIZE + bank];
++}
++
++static const uint8_t *library_served_image(void) {
++    uint32_t slot_base = 0u;
++    (void)s_get_ram_slot_info(active_ram_slot(), &slot_base, NULL, NULL);
++    return ORA_SRAM_PTR(slot_base);
++}
++
++// Whether the ROM being served in a bank is the one from this place, looking at one byte
++// in every step.  For a stored one, the slot must have the stored image in that bank.
++static bool __attribute__((noinline)) library_bank_is(uint8_t bank, uint8_t place, uint32_t step) {
++    const uint8_t *served = library_served_image();
++    const uint8_t *stored = library_image();
++    uint32_t size = LIBRARY_ROM_SIZE;
++    if ((bank >= 1u) && (bank <= 3u)) {
++        size -= LIBRARY_REPLY_SIZE;
++    }
++    for (uint32_t i = 0u; i < size; i += step) {
++        uint32_t phys = s_map_addr_to_phys((uint32_t)bank * LIBRARY_ROM_SIZE + i);
++        uint8_t byte;
++        if (place == LIBRARY_STORED) {
++            if (served[phys] != stored[phys]) {
++                return false;
++            }
++        } else if ((s_demangle_data(served[phys], &byte) != ORA_RESULT_OK) ||
++                   (byte != ((place < LIBRARY_PLACES) ? library_place(place)[i] : 0xFFu))) {
++            return false;
++        }
++    }
++    return true;
++}
++
++// The banks that would change.
++static uint8_t __attribute__((noinline)) library_changes(uint8_t collection, uint32_t step) {
++    uint8_t banks = 0u;
++    for (uint8_t bank = 0u; bank < 8u; bank++) {
++        if (!library_bank_is(bank, library_bank_place(collection, bank), step)) {
++            banks |= (uint8_t)(1u << bank);
++        }
++    }
++    return banks;
++}
++
++// What is running.  The slot must have the stored image.  A few bytes of each ROM rule out
++// nearly all the others quickly.
++static uint8_t __attribute__((noinline)) library_running(void) {
++    uint8_t number = LIBRARY_STORED;
++    do {
++        if (((number == LIBRARY_STORED) || (library_collection(number) != NULL)) &&
++            (library_changes(number, 61u) == 0u) && (library_changes(number, 1u) == 0u)) {
++            return number;
++        }
++        number++;
++    } while (number < LIBRARY_COLLECTIONS);
++    return LIBRARY_UNKNOWN;
++}
++
++// Whether a ROM's title has DFS, ADFS, NFS, VFS or MMFS in it.  The last ROM a filing
++// system was in can't be told from its number, as each has a different one.
++static bool __attribute__((noinline)) library_is_filing_system(const uint8_t *image, uint8_t bank) {
++    uint32_t start = (uint32_t)bank * LIBRARY_ROM_SIZE;
++    uint32_t last  = 0u;  // the last three characters
++    for (uint32_t i = 9u; i < 41u; i++) {
++        uint8_t c;
++        if (!library_slot_byte(image, start + i, &c) || (c == 0u)) {
++            break;
++        }
++        last = ((last << 8u) | c) & 0xFFFFFFu;
++        uint32_t first = last >> 16u;
++        if (((last & 0xFFFFu) == (((uint32_t)'F' << 8u) | 'S')) &&
++            ((first == 'D') || (first == 'N') || (first == 'V') || (first == 'M'))) {
++            return true;
++        }
++    }
++    return false;
++}
++
++// Whether a change to these banks needs a restart: the operating system, ROMs 9 and 15,
++// which it can keep code in, a ROM that the host is using, and any filing system, as it
++// claims its memory when the machine starts.
++static bool __attribute__((noinline)) library_needs_restart(uint8_t banks) {
++    if ((banks & (0x83u | s_nv_deferred.offset)) != 0u) {
++        return true;
++    }
++    for (uint8_t bank = 1u; bank < 7u; bank++) {
++        if (((banks & (1u << bank)) != 0u) &&
++            (library_is_filing_system(library_served_image(), bank) ||
++             library_is_filing_system(library_image(), bank))) {
++            return true;
++        }
++    }
++    return false;
++}
++
++// Put a ROM in a bank of the slot, and check it.
++static bool __attribute__((noinline)) library_put(uint8_t bank, uint8_t place) {
++    if (place >= LIBRARY_PLACES) {
++        const uint8_t blank = 0xFFu;
++        for (uint32_t i = 0u; i < LIBRARY_ROM_SIZE; i++) {
++            if (s_reprogram(s_nv_deferred.slot, (uint32_t)bank * LIBRARY_ROM_SIZE + i,
++                            &blank, 1u, 0u) != ORA_RESULT_OK) {
++                return false;
++            }
++        }
++        return true;
++    }
++    const uint8_t *entry = &__nv_storage_start[(1u + place) * LIBRARY_ENTRY_SIZE];
++    uint32_t crc;
++    return (entry[LIBRARY_ENTRY_SIZE - 1u] == LIBRARY_MARK_FINISHED) &&
++           (s_reprogram(s_nv_deferred.slot, (uint32_t)bank * LIBRARY_ROM_SIZE,
++                        library_place(place), LIBRARY_ROM_SIZE, 0u) == ORA_RESULT_OK) &&
++           library_bank_crc(bank, library_image(), &crc) && (crc == library_entry_crc(entry));
++}
++
++// Whether the host could still talk to this from the slot: one of banks 1 to 3 must have
++// room for responses.
++static bool __attribute__((noinline)) library_can_reply(void) {
++    const uint8_t *image = library_image();
++    for (uint32_t bank = 1u; bank <= 3u; bank++) {
++        uint32_t at = (bank + 1u) * LIBRARY_ROM_SIZE - LIBRARY_REPLY_SIZE - LIBRARY_REPLY_GAP;
++        uint32_t i  = 1u;
++        while ((i < LIBRARY_REPLY_GAP) &&
++               (image[s_map_addr_to_phys(at)] == image[s_map_addr_to_phys(at + i)])) {
++            i++;
++        }
++        if (i == LIBRARY_REPLY_GAP) {
++            return true;
++        }
++    }
++    return false;
++}
++
++static bool __attribute__((noinline)) line_collect(uint32_t at, bool restart) {
++    if (line_typed(at) == '\r') {
++        return line_error("Which collection?");
++    }
++    uint8_t collection = line_collection(at);
++    if (collection == LIBRARY_UNKNOWN) {
++        return line_error("No such collection");
++    }
++    // What was typed is lost here.
++    if (!load_slot("DO_LINE", s_nv_deferred.slot, s_boot_flash_slot)) {
++        return line_error("Can't load the stored MegaROM");
++    }
++    uint8_t banks = library_changes(collection, 1u);
++    if (banks == 0u) {
++        return line_answer(LINE_DONE, 0u, "");
++    }
++    for (uint8_t bank = 0u; bank < 8u; bank++) {
++        uint8_t place = library_bank_place(collection, bank);
++        if (place != LIBRARY_STORED) {
++            ram_slot_changed(s_nv_deferred.slot);
++            if (!library_put(bank, place)) {
++                return line_error("A ROM in it is damaged");
++            }
++        }
++    }
++    if (!library_can_reply()) {
++        return line_error("No room for replies in it");
++    }
++    if (restart) {
++        return line_answer(LINE_RESTART, banks, "");
++    }
++    if (library_needs_restart(banks)) {
++        return line_error("That needs a restart: use *ONEROM RESTART");
++    }
++    return line_answer(LINE_SWITCH, banks, "");
++}
++
++// List the collections, from number.  The first time, find what is running: it is handed
++// back with the number.
++static bool __attribute__((noinline)) line_list(uint8_t number, uint8_t running) {
++    uint32_t length = 0u;
++    (void)line_answer(LINE_DONE, 0u, "");
++    if (number == 0u) {
++        if (!load_slot("DO_LINE", s_nv_deferred.slot, s_boot_flash_slot)) {
++            return line_error("Can't load the stored MegaROM");
++        }
++        running = library_running();
++        length = line_say(length, (running == LIBRARY_STORED) ? "* Stored\r\n" : "  Stored\r\n", 10u);
++    }
++    for (; number < LIBRARY_COLLECTIONS; number++) {
++        const uint8_t *name = library_collection(number);
++        if (name == NULL) {
++            continue;
++        }
++        if (LINE_REPLY_TEXT + length + LIBRARY_NAME_SIZE + 4u > s_state.cfg.data_size) {
++            line_reply(LINE_REPLY_KIND, LINE_MORE);
++            line_reply(LINE_REPLY_NEXT, number);
++            line_reply(LINE_REPLY_NEXT + 1u, running);
++            return true;
++        }
++        length = line_say(length, (number == running) ? "* " : "  ", 2u);
++        length = line_say(length, (const char *)name, LIBRARY_NAME_SIZE);
++        length = line_say(length, "\r\n", 2u);
++    }
++    return true;
++}
++
++// Always answers, so that the host has something to say.
++static bool __attribute__((noinline)) library_line(void) {
++    if (!library_there(__nv_storage_start)) {
++        return line_error("No library in the One ROM");
++    }
++    // Going on with a list, which is the only command with more to say.  Its first response
++    // has room for more than the stored one, so it never goes on from number 0.
++    if (s_nv_deferred.byte != 0u) {
++        return line_list(s_nv_deferred.byte, s_nv_deferred.offset);
++    }
++    uint32_t start = line_skip_spaces(0u);
++    if (line_typed(start) == '\r') {
++        return line_answer(LINE_DONE, 0u,
++                           "*ONEROM LIST\r\n"
++                           "*ONEROM COLLECT <name>\r\n"
++                           "*ONEROM RESTART <name>\r\n");
++    }
++    uint32_t after = line_word(start, "LIST");
++    if ((after != 0u) && (line_typed(after) == '\r')) {
++        return line_list(0u, 0u);
++    }
++    after = line_word(start, "COLLECT");
++    if (after != 0u) {
++        return line_collect(after, false);
++    }
++    after = line_word(start, "RESTART");
++    if (after != 0u) {
++        return line_collect(after, true);
++    }
++    return line_error("Bad command");
++}
++
+ // ---------------------------------------------------------------------------
+ // Command dispatch
+ // ---------------------------------------------------------------------------
+@@ -3675,7 +4073,8 @@ static uint8_t cmd_arg_count(uint8_t group, uint8_t cmd) {
+             case CMD_GET_BANK_CRC:  return 2u;
+             case CMD_COPY_TO_BANK:
+             case CMD_SAVE_BANK:
+-            case CMD_WRITE_ENTRY:   return 3u;
++            case CMD_WRITE_ENTRY:
++            case CMD_DO_LINE:       return 3u;
+             default:                return 0u;
+         }
+     }
+@@ -4039,6 +4438,9 @@ static bool dispatch(
+                 case CMD_WRITE_ENTRY:
+                     ok = library_defer(LIBRARY_DEFER_ENTRY, LIBRARY_RECORDS);
+                     break;
++                case CMD_DO_LINE:
++                    ok = library_defer_line();
++                    break;
+                 default:
+                     ok = false;
+                     break;
+@@ -4115,6 +4517,9 @@ static bool run_command(uint8_t group, uint8_t cmd) {
+     } else if (s_nv_deferred.kind == LIBRARY_DEFER_ENTRY) {
+         s_nv_deferred.kind = NV_DEFER_NONE;
+         ok = library_write_entry();
++    } else if (s_nv_deferred.kind == LIBRARY_DEFER_LINE) {
++        s_nv_deferred.kind = NV_DEFER_NONE;
++        ok = library_line();
+     } else if (s_nv_deferred.kind != NV_DEFER_NONE) {
+         ok = nv_deferred_run();
+     }
+diff --git a/rust/rbcp-tester/src/suites/extensions/library.rs b/rust/rbcp-tester/src/suites/extensions/library.rs
+index f9d80df9..2e2e001d 100644
+--- a/rust/rbcp-tester/src/suites/extensions/library.rs
++++ b/rust/rbcp-tester/src/suites/extensions/library.rs
+@@ -14,6 +14,7 @@ const GET_BANK_CRC: u8 = 0x02;
+ const COPY_TO_BANK: u8 = 0x03;
+ const SAVE_BANK: u8 = 0x04;
+ const WRITE_ENTRY: u8 = 0x05;
++const DO_LINE: u8 = 0x06;
+ 
+ const PLACES: u8 = 99;
+ const NO_ROM: u8 = 0xFE;
+@@ -317,7 +318,7 @@ pub fn crcs_fail_without_room_for_the_response(
+     Ok(Outcome::Pass)
+ }
+ 
+-fn every_command(spare: u8) -> [(u8, Vec<u8>); 6] {
++fn every_command(spare: u8) -> [(u8, Vec<u8>); 7] {
+     [
+         (GET_LIBRARY_INFO, vec![]),
+         (GET_PLACE_CRC, vec![0]),
+@@ -325,6 +326,7 @@ fn every_command(spare: u8) -> [(u8, Vec<u8>); 6] {
+         (COPY_TO_BANK, vec![0, 5, spare]),
+         (WRITE_ENTRY, vec![1, 1, spare]),
+         (SAVE_BANK, vec![1, 0, spare]),
++        (DO_LINE, vec![0, 0, spare]),
+     ]
+ }
+ 
+@@ -798,3 +800,343 @@ fn power_cuts(bus: &mut Bus, s: &Session, spare: u8, place: u8) -> Result<(), St
+     }
+     expect_no_bad_flash_calls(bus)
+ }
++
++// ---------------------------------------------------------------------------
++// DO_LINE
++// ---------------------------------------------------------------------------
++
++const DONE: u8 = 0;
++const MORE: u8 = 1;
++const ERROR: u8 = 2;
++const SWITCH: u8 = 3;
++const RESTART: u8 = 4;
++/// The bank with the responses in it: ROM 11 in a Master.
++const TALK: u8 = 3;
++const REPLIES: usize = 264;
++const STORED: u8 = 0xFF;
++/// A stored bank, but for some.
++const ALL_STORED: [u8; 8] = [STORED; 8];
++
++/// What DO_LINE said.
++#[derive(Debug, PartialEq)]
++struct Reply {
++    kind: u8,
++    banks: u8,
++    text: String,
++}
++
++fn collection(name: &str, banks: [u8; 8], mark: u8) -> Vec<u8> {
++    let mut c = vec![0u8; 28];
++    c[..name.len()].copy_from_slice(name.as_bytes());
++    c[16..24].copy_from_slice(&banks);
++    c[24..27].copy_from_slice(&[b'R', 0x12, 0x34]);
++    c[27] = mark;
++    c
++}
++
++/// Stored banks, but for these.
++fn with(changes: &[(usize, u8)]) -> [u8; 8] {
++    let mut banks = ALL_STORED;
++    for (bank, place) in changes {
++        banks[*bank] = *place;
++    }
++    banks
++}
++
++/// The directory for these tests, and the collections in it in order.
++///
++/// The stored image is random, so it has nowhere for replies.  Bank 3 is hidden in most of
++/// these, which makes room.
++fn line_directory(collections: &[Vec<u8>]) -> Vec<u8> {
++    let mut d = empty_directory();
++    for (place, crc) in FILLED {
++        d[record_range(place)].copy_from_slice(&entry(place, crc, FINISHED));
++    }
++    for (i, c) in collections.iter().enumerate() {
++        d[record_range(PLACES + i as u8)].copy_from_slice(c);
++    }
++    d
++}
++
++fn some_collections() -> Vec<Vec<u8>> {
++    vec![
++        collection("Music", with(&[(2, 7), (3, NO_ROM)]), FINISHED),
++        collection("Gone", with(&[(2, 7), (3, NO_ROM)]), 0),
++        collection("Two words", with(&[(5, 98), (3, NO_ROM)]), FINISHED),
++        collection("SIXTEEN letters!", with(&[(6, 0), (3, NO_ROM)]), FINISHED),
++        collection("Other OS", with(&[(0, 0), (3, NO_ROM)]), FINISHED),
++        collection("Nine", with(&[(1, 0), (3, NO_ROM)]), FINISHED),
++        collection("Fifteen", with(&[(7, 0), (3, NO_ROM)]), FINISHED),
++        collection("No room", with(&[(2, 7)]), FINISHED),
++        collection("Unfinished", with(&[(3, NO_ROM)]), 0xFF),
++        collection("Missing ROM", with(&[(2, 50), (3, NO_ROM)]), FINISHED),
++        collection("Damaged", with(&[(2, 51), (3, NO_ROM)]), FINISHED),
++        collection("Mus", with(&[(4, 7), (3, NO_ROM)]), FINISHED),
++    ]
++}
++
++/// As [`prepare`], but with the replies at the end of bank 3 as a Master has them, and
++/// a library with these collections.
++fn prepare_line(
++    bus: &mut Bus,
++    ctx: &Ctx,
++    collections: &[Vec<u8>],
++) -> Result<(Session, u8), Result<Outcome, String>> {
++    let (first, spare) = prepare(bus, ctx)?;
++    let mut s = first;
++    let run = |bus: &mut Bus| -> Result<Session, String> {
++        bus.issue_cmd(&s, group::CONTROL, control::EXIT_CMD_RESP_ACK, &[])
++            .map_err(|e| format!("EXIT_CMD_RESP_ACK: {e}"))?;
++        // Leave bank 0 as it is stored
++        let stored = image(bus, spare);
++        for i in 0..u32::from(s.bch_size) {
++            let at = s.bch_start + i;
++            bus.poke_verified(ctx, at, stored[at as usize])?;
++        }
++        s.bch_start = (bank_range(TALK).end - REPLIES) as u32;
++        s.bch_size = REPLIES as u16;
++        s.complete = bus.read(s.bch_start + 4)? ^ 0x55;
++        s.status_ok = bus.read(s.bch_start + 5)? ^ 0x55;
++        bus.enter_cmd_resp(&s)
++            .map_err(|e| format!("ENTER_CMD_RESP: {e}"))?;
++        let mut d = line_directory(collections);
++        // It says it is there, but its place has another ROM in it
++        d[record_range(51)].copy_from_slice(&entry(51, FILLED[0].1, FINISHED));
++        seed_directory(bus, &d);
++        Ok(s)
++    };
++    let mut run = run;
++    run(bus).map(|s| (s, spare)).map_err(Err)
++}
++
++macro_rules! prepare_line {
++    ($bus:expr, $ctx:expr, $collections:expr) => {
++        match prepare_line($bus, $ctx, $collections) {
++            Ok(ready) => ready,
++            Err(outcome) => return outcome,
++        }
++    };
++}
++
++/// Send what was typed, and go on until it is finished.  `in_use` has a bit for each bank
++/// the host is using.
++fn line(bus: &mut Bus, s: &Session, spare: u8, typed: &str, in_use: u8) -> Result<Reply, String> {
++    for (i, byte) in typed.bytes().chain([13]).enumerate() {
++        bus.poke_slot(s, spare, i as u32, byte)?;
++    }
++    let mut args = [0, in_use, spare];
++    let mut text = String::new();
++    for _ in 0..40 {
++        bus.issue_cmd(s, GROUP, DO_LINE, &args)
++            .map_err(|e| format!("DO_LINE of '{typed}': {e}"))?;
++        let head = bus.read_data(s, 0, 5)?;
++        let part = bus.read_data(s, 5, u32::from(head[4]))?;
++        text += &String::from_utf8(part).map_err(|e| format!("'{typed}': {e}"))?;
++        if head[0] != MORE {
++            return Ok(Reply { kind: head[0], banks: head[3], text });
++        }
++        args[..2].copy_from_slice(&head[1..3]);
++    }
++    Err(format!("'{typed}' never finished"))
++}
++
++fn expect_line(
++    bus: &mut Bus,
++    s: &Session,
++    spare: u8,
++    typed: &str,
++    in_use: u8,
++    kind: u8,
++    banks: u8,
++) -> Result<String, String> {
++    let got = line(bus, s, spare, typed, in_use)?;
++    if (got.kind, got.banks) != (kind, banks) {
++        return Err(format!("'{typed}' gave {got:?}, expected kind {kind} and banks 0x{banks:02X}"));
++    }
++    if (kind == ERROR) == got.text.is_empty() && kind != DONE {
++        return Err(format!("'{typed}' gave {got:?}, whose text is wrong for its kind"));
++    }
++    Ok(got.text)
++}
++
++/// The spare slot must be the stored image with these ROMs.
++fn expect_built(bus: &Bus, spare: u8, stored: &[u8], banks: &[(u8, u8)]) -> Result<(), String> {
++    let mut want = stored.to_vec();
++    for (bank, place) in banks {
++        if *place == NO_ROM {
++            want[bank_range(*bank)].fill(0xFF);
++        } else {
++            want[bank_range(*bank)].copy_from_slice(&rom(*place));
++        }
++    }
++    expect_image(&image(bus, spare), &want, "the slot it made up")
++}
++
++/// Capitals, short forms and spaces, and the ROMs are right each time.
++pub fn a_line_makes_up_a_collection(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, spare) = prepare_line!(bus, ctx, &some_collections());
++    let stored = image(bus, spare);
++    let flash = library_flash();
++    let nv = directory(bus);
++    let served = image(bus, ctx.active_ram_slot);
++    for (typed, banks, roms) in [
++        ("COLLECT Music", 0x0Cu8, [(2u8, 7u8), (3, NO_ROM)]),
++        ("  collect   MUSIC  ", 0x0C, [(2, 7), (3, NO_ROM)]),
++        ("C.music", 0x0C, [(2, 7), (3, NO_ROM)]),
++        ("coll. two words", 0x28, [(5, 98), (3, NO_ROM)]),
++        ("COLLECT sixteen LETTERS!", 0x48, [(6, 0), (3, NO_ROM)]),
++        ("COLLECT Mus", 0x18, [(4, 7), (3, NO_ROM)]),
++    ] {
++        expect_line(bus, &s, spare, typed, 0, SWITCH, banks)?;
++        expect_built(bus, spare, &stored, &roms).map_err(|e| format!("'{typed}': {e}"))?;
++    }
++    let replies = bank_range(TALK).end - REPLIES;
++    let after = image(bus, ctx.active_ram_slot);
++    expect_image(&after[..replies], &served[..replies], "the served slot")?;
++    expect_image(&after[replies + REPLIES..], &served[replies + REPLIES..], "the served slot")?;
++    expect_image(&library_flash(), &flash, "the library's flash")?;
++    expect_image(&directory(bus), &nv, "the directory")?;
++    Ok(Outcome::Pass)
++}
++
++/// Each is an error, or for nothing at all, some help.
++pub fn lines_it_cant_do_are_errors(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, spare) = prepare_line!(bus, ctx, &some_collections());
++    let long = format!("COLLECT {}", "x".repeat(200));
++    for typed in [
++        "COLLECT", "C.", "COLLECT Musi", "COLLECT Musical", "COLLECT Music x", "COLLECT Gone",
++        "COLLECT Unfinished", "COLLECT SIXTEEN letters!!", "COLLECT No room",
++        "COLLECT Missing ROM", "COLLECT Damaged", "COLLECTMusic", "COLLECTS Music", "FORMAT",
++        ".", "LIST x", "LISTS", "X.", long.as_str(),
++    ] {
++        expect_line(bus, &s, spare, typed, 0, ERROR, 0)?;
++    }
++    for typed in ["", "   "] {
++        if !expect_line(bus, &s, spare, typed, 0, DONE, 0)?.contains("COLLECT") {
++            return Err("the help doesn't have COLLECT in it".into());
++        }
++    }
++    // With no library, whatever was typed
++    bus.seed_nv(0, &[0xFF; 32]);
++    for typed in ["", "LIST", "COLLECT Music"] {
++        expect_line(bus, &s, spare, typed, 0, ERROR, 0)?;
++    }
++    Ok(Outcome::Pass)
++}
++
++/// The operating system, ROMs 9 and 15, one in use, and a filing system.
++pub fn some_changes_need_a_restart(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, spare) = prepare_line!(bus, ctx, &some_collections());
++    for (name, in_use, banks) in [
++        ("Other OS", 0u8, 0x09u8),
++        ("Nine", 0, 0x0A),
++        ("Fifteen", 0, 0x88),
++        ("Music", 0x04, 0x0C),
++        ("Music", 0xFF, 0x0C),
++    ] {
++        let text = expect_line(bus, &s, spare, &format!("COLLECT {name}"), in_use, ERROR, 0)?;
++        if !text.contains("RESTART") {
++            return Err(format!("'{name}' gave the error '{text}'"));
++        }
++        expect_line(bus, &s, spare, &format!("R.{name}"), in_use, RESTART, banks)?;
++    }
++    // Only a bank that changes matters
++    expect_line(bus, &s, spare, "COLLECT Music", 0xF2, SWITCH, 0x0C)?;
++
++    // A filing system in the ROM that goes, by its title
++    for (title, needs) in [
++        ("Acorn ADFS\0", true),
++        ("DFS\0", true),
++        ("Acorn ANFS 4\0", true),
++        ("MMFS\0", true),
++        ("OFFSET\0", false),
++        ("RFS files\0", false),
++        ("View\0DFS", false),
++    ] {
++        let at = bank_range(2).start + 9;
++        for (i, byte) in title.bytes().enumerate() {
++            bus.poke_slot(&s, ctx.active_ram_slot, (at + i) as u32, byte)?;
++        }
++        let (kind, banks) = if needs { (ERROR, 0) } else { (SWITCH, 0x0C) };
++        expect_line(bus, &s, spare, "COLLECT Music", 0, kind, banks)
++            .map_err(|e| format!("title {title:?}: {e}"))?;
++    }
++    Ok(Outcome::Pass)
++}
++
++/// It lists them all, marks the one that is running, and leaves that alone.
++pub fn the_running_collection_is_known(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, spare) = prepare_line!(bus, ctx, &some_collections());
++    let stored = image(bus, spare);
++    let names = ["Stored", "Music", "Two words", "SIXTEEN letters!", "Other OS", "Nine",
++                 "Fifteen", "No room", "Missing ROM", "Damaged", "Mus"];
++    let listed = |running: &str| {
++        names
++            .iter()
++            .map(|n| format!("{} {n}\r\n", if *n == running { '*' } else { ' ' }))
++            .collect::<String>()
++    };
++    let expect_list = |bus: &mut Bus, s: &Session, spare: u8, running: &str| {
++        let got = expect_line(bus, s, spare, "LIST", 0, DONE, 0)?;
++        if got != listed(running) {
++            return Err(format!("LIST with {running} running gave {got:?}"));
++        }
++        Ok(())
++    };
++    expect_list(bus, &s, spare, "Stored")?;
++    expect_line(bus, &s, spare, "COLLECT stored", 0, DONE, 0)?;
++    expect_line(bus, &s, spare, "RESTART stored", 0, DONE, 0)?;
++
++    // Switch as a host does
++    expect_line(bus, &s, spare, "COLLECT Music", 0, SWITCH, 0x0C)?;
++    bus.issue_cmd(&s, group::MODIFY, modify::SWITCH_SLOT, &[spare])
++        .map_err(|e| format!("SWITCH_SLOT: {e}"))?;
++    let other = ctx.active_ram_slot;
++    expect_list(bus, &s, other, "Music")?;
++    expect_line(bus, &s, other, "COLLECT Music", 0, DONE, 0)?;
++    expect_line(bus, &s, other, "COLLECT Two words", 0, SWITCH, 0x24)?;
++    expect_built(bus, other, &stored, &[(5, 98), (3, NO_ROM)])?;
++
++    // One byte of a ROM, that a quick look would miss
++    let at = bank_range(5).start + 62;
++    bus.poke_slot(&s, spare, at as u32, stored[at] ^ 1)?;
++    expect_list(bus, &s, other, "none of them")?;
++    expect_line(bus, &s, other, "COLLECT Music", 0, SWITCH, 0x20)?;
++    Ok(Outcome::Pass)
++}
++
++/// Every collection there can be, with the longest names.
++pub fn a_long_list_is_whole(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let all: Vec<_> = (0..32)
++        .map(|i| collection(&format!("Collection no. {}", (b'A' + i) as char), ALL_STORED, FINISHED))
++        .collect();
++    let (s, spare) = prepare_line!(bus, ctx, &all);
++    let got = expect_line(bus, &s, spare, "LIST", 0, DONE, 0)?;
++    let want = (0..32).fold("* Stored\r\n".to_string(), |text, i| {
++        text + &format!("  Collection no. {}\r\n", (b'A' + i) as char)
++    });
++    if got != want {
++        return Err(format!("LIST gave {got:?}"));
++    }
++    // And only the last
++    let mut last = vec![vec![0xFFu8; 28]; 31];
++    last.push(collection("Last", ALL_STORED, FINISHED));
++    seed_directory(bus, &line_directory(&last));
++    let got = expect_line(bus, &s, spare, "LIST", 0, DONE, 0)?;
++    if got != "* Stored\r\n  Last\r\n" {
++        return Err(format!("LIST gave {got:?}"));
++    }
++    Ok(Outcome::Pass)
++}
++
++pub fn a_line_needs_a_spare_slot_and_room(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, spare) = prepare!(bus, ctx);
++    for slot in [ctx.active_ram_slot, ctx.ram_slot_count, 0xAA, 0xFF] {
++        bus.expect_rejected(&s, GROUP, DO_LINE, &[0, 0, slot])?;
++    }
++    bus.issue_cmd(&s, group::CONTROL, control::EXIT_CMD_RESP_ACK, &[])
++        .map_err(|e| format!("EXIT_CMD_RESP_ACK: {e}"))?;
++    let s = bus.enter_sized(ctx, (HDR_SIZE + 127) as u16)?;
++    bus.expect_rejected(&s, GROUP, DO_LINE, &[0, 0, spare])?;
++    Ok(Outcome::Pass)
++}
+diff --git a/rust/rbcp-tester/src/suites/extensions/mod.rs b/rust/rbcp-tester/src/suites/extensions/mod.rs
+index 8e03003e..160fb1ac 100644
+--- a/rust/rbcp-tester/src/suites/extensions/mod.rs
++++ b/rust/rbcp-tester/src/suites/extensions/mod.rs
+@@ -224,4 +224,34 @@ pub static SCENARIOS: &[Scenario] = &[
+         spec_ref: "library.md: Commands",
+         run: library::a_save_can_be_completed_after_a_power_cut,
+     },
++    Scenario {
++        name: "extensions.library.a_line_makes_up_a_collection",
++        spec_ref: "library.md: Commands",
++        run: library::a_line_makes_up_a_collection,
++    },
++    Scenario {
++        name: "extensions.library.lines_it_cant_do_are_errors",
++        spec_ref: "library.md: Commands",
++        run: library::lines_it_cant_do_are_errors,
++    },
++    Scenario {
++        name: "extensions.library.some_changes_need_a_restart",
++        spec_ref: "library.md: Commands",
++        run: library::some_changes_need_a_restart,
++    },
++    Scenario {
++        name: "extensions.library.the_running_collection_is_known",
++        spec_ref: "library.md: Commands",
++        run: library::the_running_collection_is_known,
++    },
++    Scenario {
++        name: "extensions.library.a_long_list_is_whole",
++        spec_ref: "library.md: Commands",
++        run: library::a_long_list_is_whole,
++    },
++    Scenario {
++        name: "extensions.library.a_line_needs_a_spare_slot_and_room",
++        spec_ref: "library.md: Commands",
++        run: library::a_line_needs_a_spare_slot_and_room,
++    },
+ ];

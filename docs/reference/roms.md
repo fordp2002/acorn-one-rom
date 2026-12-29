@@ -30,7 +30,7 @@ tools/rfs_rom.py [--title TITLE] [--remote] OUT.rom FILE[,NAME[,LOAD[,EXEC]]] ..
 - **A `FILE.inf`** beside the file supplies what you don't give: its name, load address and execution address.
 - With neither, the load address is &FFFF1900 and the execution address &FFFF8023, which suit BASIC programs. Machine code needs its own.
 - BASIC programs must be as BASIC saves them, not text.
-- **There is room for** about 15,600 bytes, or 14,800 with `--remote`. It refuses files that don't fit.
+- **There is room for** about 15,600 bytes, or 13,500 with `--remote`. It refuses files that don't fit.
 
 On the Master or Model B, type `*ROM` first:
 
