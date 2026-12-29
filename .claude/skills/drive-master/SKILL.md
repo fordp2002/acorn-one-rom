@@ -124,6 +124,7 @@ tools/onerom_remote.py type '*MASTER'              # back to the Master's OS. Le
 **True of OS 1.20, so expect it on a Model B too:**
 
 - Remote control uses the vertical sync event: half as fast, and it stops if a program takes that event.
+- **Never load or write below &1900 with a DFS.** Its workspace is there, from &E00. A `*LOAD` to &1000 replaced it part way through, and the DFS went on by writing to the disc instead of reading.
 - `PAGE` is &1900 with a DFS, not &E00. There is no shadow memory, so `HIMEM` depends on the mode: &7C00 in mode 7, &3000 in mode 0.
 - `*ROMS`, `*STATUS`, `*CONFIGURE` and BASIC 4's additions (`EDIT`, `TIME$`) aren't there. `*HELP` lists the ROMs, but not all of them answer it.
 - With no DFS, or if it has switched itself off, the filing system is tape, and `*CAT` waits for ever: `escape`.
