@@ -7,6 +7,8 @@
 #
 #   test.sh COPY        COPY is One ROM with both patches
 #
+# BOARD is the One ROM: fire-28-d, which is the same as a revision C here, or fire-28-a.
+#
 # BUS_ALWAYS_SELECTED is skew,ram_cycles,glitch, in clocks of 6.7 ns:
 #   how far A16 is behind the other address lines, or ahead if negative
 #   RAM cycles between one ROM read and the next
@@ -15,7 +17,7 @@
 set -e
 here=$(dirname "$(realpath "$0")")
 cd "$1"
-export BASE_DIR=$PWD CONFIG=megarom.json BOARD=fire-28-a CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-8}
+export BASE_DIR=$PWD CONFIG=megarom.json BOARD=${BOARD:-fire-28-d} CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-8}
 cp "$here/test_megarom.json" $CONFIG
 mkdir -p images/test/mr
 head -c 131072 /dev/urandom > images/test/mr/a.rom
@@ -40,26 +42,31 @@ report() {
 	[ "$1" = "ok   " ] || failed=1
 }
 
-# The whole suite, with some skew and noise. These two can't pass:
+# The whole suite, with some skew and noise. These can't pass:
 # - the first puts its command page where A16 is high
-# - the second has a bus of its own, on which A16 stays low between reads
-expected="conformance.command_page.the_configured_page_is_the_one_filtered_on host.lab_c64_identity"
+# - the second has a bus of its own, on which A16 stays low between reads. It does pass
+#   as a revision C or D
+expected="conformance.command_page.the_configured_page_is_the_one_filtered_on"
+if [ "$BOARD" = fire-28-a ]
+then
+	expected="$expected host.lab_c64_identity"
+fi
 BUS_ALWAYS_SELECTED=5,2,10 ../tester_master > ../suite.log 2>&1 || true
 found=$(grep "^FAIL" ../suite.log | awk '{ print $2 }' | xargs)
 passed=$(grep -c "^PASS" ../suite.log || true)
 if [ "$found" = "$expected" ] && [ "$passed" -ge 200 ]
 then
-	report "ok   " "whole suite: $passed passed, and only the 2 that can't pass failed"
+	report "ok   " "whole suite: $passed passed, and only what can't pass failed"
 else
 	report "FAIL " "whole suite: $passed passed, failed: $found"
 fi
 
 library=$(grep "extensions\.library\." ../suite.log | grep -c "^PASS" || true)
-if [ "$library" = 19 ]
+if [ "$library" = 20 ]
 then
 	report "ok   " "library commands: all $library tests passed"
 else
-	report "FAIL " "library commands: $library of 19 tests passed"
+	report "FAIL " "library commands: $library of 20 tests passed"
 fi
 
 flow() {

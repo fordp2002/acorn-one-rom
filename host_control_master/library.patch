@@ -24,7 +24,7 @@ index 069b9e0a..ffa7a1a4 100644
      select_xip(3u, clkdiv);
      flush_cache();
 diff --git a/plugins/user/host-control/src/host_control_main.c b/plugins/user/host-control/src/host_control_main.c
-index 77ab5f0f..6d16fbf8 100644
+index 77ab5f0f..2e89c7e9 100644
 --- a/plugins/user/host-control/src/host_control_main.c
 +++ b/plugins/user/host-control/src/host_control_main.c
 @@ -135,6 +135,7 @@ const uint8_t protocol_version[4] = {
@@ -217,7 +217,7 @@ index 77ab5f0f..6d16fbf8 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -3099,6 +3161,425 @@ static bool __attribute__((noinline)) exec_get_metadata_array(void) {
+@@ -3099,6 +3161,444 @@ static bool __attribute__((noinline)) exec_get_metadata_array(void) {
      return true;
  }
  
@@ -400,6 +400,18 @@ index 77ab5f0f..6d16fbf8 100644
 +    return ok;
 +}
 +
++// The slot to make up pages for flash in: the last that is neither served nor being
++// saved from, or if there is none, the one being saved from.
++static uint8_t library_page_slot(void) {
++    uint8_t slot = s_get_ram_slot_count();
++    while (slot-- > 0u) {
++        if ((slot != active_ram_slot()) && (slot != s_nv_deferred.slot)) {
++            return slot;
++        }
++    }
++    return s_nv_deferred.slot;
++}
++
 +// Take the arguments of a command that writes to the library: a place or record,
 +// a bank, and a RAM slot that isn't being served.  library_save or library_write_entry
 +// does the rest, as a flash write needs the stack that dispatch is on.
@@ -436,20 +448,27 @@ index 77ab5f0f..6d16fbf8 100644
 +    s_nv_deferred.byte   = number;
 +    s_nv_deferred.offset = bank;
 +    s_nv_deferred.slot   = slot;
-+    // The page buffer is in the slot.
-+    ram_slot_changed(slot);
++    ram_slot_changed(library_page_slot());
 +    return true;
 +}
 +
-+// 256 bytes in a row of a RAM slot that hold nothing of this bank, to make up a
-+// page for flash in.  The bytes of a bank are scattered through the slot, but all
-+// have the same A15, so the page has the other.  NULL if A15 is in the low 8 bits
-+// of a byte's place, as no page would do.
++// 256 bytes in a row to make up a page for flash in: the start of library_page_slot().
++//
++// With only two slots it has to be in the slot that is being saved from.  The bytes of
++// a bank are scattered through that, but all have the same A15, so a page with the
++// other A15 has nothing of the bank.  NULL if A15 is in the low 8 bits of a byte's
++// place, as no page would do.
 +static uint8_t *library_page_buffer(uint8_t *image, uint8_t bank) {
++    uint8_t slot = library_page_slot();
++    if (slot != s_nv_deferred.slot) {
++        uint32_t slot_base = 0u;
++        (void)s_get_ram_slot_info(slot, &slot_base, NULL, NULL);
++        return ORA_SRAM_PTR(slot_base);
++    }
 +    uint32_t mine  = s_map_addr_to_phys((uint32_t)bank * LIBRARY_ROM_SIZE);
 +    uint32_t other = s_map_addr_to_phys(((uint32_t)bank * LIBRARY_ROM_SIZE) ^ 0x8000u);
 +    if ((mine ^ other) < NV_FLASH_PAGE) {
-+        // LCOV_UNREACHABLE_START - no board that serves a 128 KB ROM has it there.
++        // LCOV_UNREACHABLE_START - no board with two slots of 128 KB has it there.
 +        s_log("LIBRARY failed: no page buffer");
 +        return NULL;
 +        // LCOV_UNREACHABLE_STOP
@@ -643,7 +662,7 @@ index 77ab5f0f..6d16fbf8 100644
  // ---------------------------------------------------------------------------
  // Command dispatch
  // ---------------------------------------------------------------------------
-@@ -3169,6 +3650,16 @@ static uint8_t cmd_arg_count(uint8_t group, uint8_t cmd) {
+@@ -3169,6 +3669,16 @@ static uint8_t cmd_arg_count(uint8_t group, uint8_t cmd) {
              default:                             return 0u;
          }
      }
@@ -660,7 +679,7 @@ index 77ab5f0f..6d16fbf8 100644
      return 0u;
  }
  
-@@ -3503,6 +3994,38 @@ static bool dispatch(
+@@ -3503,6 +4013,38 @@ static bool dispatch(
              }
              break;
  
@@ -699,7 +718,7 @@ index 77ab5f0f..6d16fbf8 100644
          case GRP_RESET:
              switch (cmd) {
                  case CMD_RBCP_RESET:
-@@ -3566,7 +4089,14 @@ static bool run_command(uint8_t group, uint8_t cmd) {
+@@ -3566,7 +4108,14 @@ static bool run_command(uint8_t group, uint8_t cmd) {
  
      // The flash sequence needs the stack dispatch was standing on.  It runs
      // before cmd_end, so completion is not signalled early.
@@ -833,10 +852,10 @@ index 0060edde..aab20ea7 100644
      // SAFETY: as above.
 diff --git a/rust/rbcp-tester/src/suites/extensions/library.rs b/rust/rbcp-tester/src/suites/extensions/library.rs
 new file mode 100644
-index 00000000..cff44516
+index 00000000..f9d80df9
 --- /dev/null
 +++ b/rust/rbcp-tester/src/suites/extensions/library.rs
-@@ -0,0 +1,758 @@
+@@ -0,0 +1,800 @@
 +//! The library group, 0x81: ROMs kept in flash after the stored image.
 +//!
 +//! Specified in docs/reference/library.md of the acorn-one-rom repository.
@@ -865,7 +884,8 @@ index 00000000..cff44516
 +/// Entries, then collections.
 +const RECORDS: u8 = PLACES + 32;
 +const FINISHED: u8 = 0x5A;
-+/// Banks for a ROM and a record.  Each has its page buffer in the bank two away.
++/// Banks for a ROM and a record.  With only two slots, each has its page buffer in
++/// banks 2, 3, 6 and 7.
 +const ROM_BANK: u8 = 0;
 +const RECORD_BANK: u8 = 1;
 +
@@ -1376,6 +1396,47 @@ index 00000000..cff44516
 +    Ok(Outcome::Pass)
 +}
 +
++/// Pages of flash are made up in the last slot that is neither served nor being saved
++/// from. If there is none they are in the banks with the other A15. Nothing else changes.
++pub fn a_save_spoils_only_its_page(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, _) = prepare!(bus, ctx);
++    seed_directory(bus, &empty_directory());
++    let served = ctx.active_ram_slot;
++    let spares: Vec<u8> = (0..ctx.ram_slot_count).filter(|&n| n != served).collect();
++    for (n, &from) in spares.iter().enumerate() {
++        let place = 20 + n as u8;
++        for &slot in &spares {
++            bus.issue_cmd(&s, group::MODIFY, modify::LOAD_SLOT, &[slot, 0])
++                .map_err(|e| format!("LOAD_SLOT: {e}"))?;
++        }
++        copy(bus, &s, FILLED[1].0, ROM_BANK, from)?;
++        put_record(bus, &s, from, &entry(place, FILLED[1].1, 0xFF))?;
++        let before: Vec<_> = spares.iter().map(|&slot| image(bus, slot)).collect();
++        bus.issue_cmd(&s, GROUP, WRITE_ENTRY, &[place, RECORD_BANK, from])
++            .map_err(|e| format!("WRITE_ENTRY from slot {from}: {e}"))?;
++        save(bus, &s, place, from)?;
++        let page_slot = spares.iter().rev().find(|&&slot| slot != from);
++        for (&slot, before) in spares.iter().zip(&before) {
++            let after = image(bus, slot);
++            let what = format!("slot {slot}, after a save from slot {from}");
++            if Some(&slot) == page_slot {
++                let changed = (0..before.len()).filter(|&i| after[i] != before[i]).count();
++                if changed == 0 || changed > 256 {
++                    return Err(format!("{what}: {changed} bytes changed"));
++                }
++            } else if page_slot.is_some() {
++                expect_image(&after, before, &what)?;
++            } else {
++                for bank in [0, 1, 4, 5] {
++                    let range = bank_range(bank);
++                    expect_image(&after[range.clone()], &before[range], &what)?;
++                }
++            }
++        }
++    }
++    Ok(Outcome::Pass)
++}
++
 +/// A place is written only while its entry has that ROM's CRC and isn't finished.
 +pub fn a_save_needs_its_entry(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
 +    let (s, spare) = prepare!(bus, ctx);
@@ -1596,7 +1657,7 @@ index 00000000..cff44516
 +    expect_no_bad_flash_calls(bus)
 +}
 diff --git a/rust/rbcp-tester/src/suites/extensions/mod.rs b/rust/rbcp-tester/src/suites/extensions/mod.rs
-index c7c35a2f..9afadb60 100644
+index c7c35a2f..8e03003e 100644
 --- a/rust/rbcp-tester/src/suites/extensions/mod.rs
 +++ b/rust/rbcp-tester/src/suites/extensions/mod.rs
 @@ -11,6 +11,7 @@
@@ -1607,7 +1668,7 @@ index c7c35a2f..9afadb60 100644
  
  pub static SCENARIOS: &[Scenario] = &[
      Scenario {
-@@ -123,4 +124,99 @@ pub static SCENARIOS: &[Scenario] = &[
+@@ -123,4 +124,104 @@ pub static SCENARIOS: &[Scenario] = &[
          spec_ref: "EXTENSIONS.md: Group 0x80 — Device Info",
          run: device_info::argument_counts_are_consumed_exactly,
      },
@@ -1675,6 +1736,11 @@ index c7c35a2f..9afadb60 100644
 +        name: "extensions.library.any_bank_can_be_saved",
 +        spec_ref: "library.md: Commands",
 +        run: library::any_bank_can_be_saved,
++    },
++    Scenario {
++        name: "extensions.library.a_save_spoils_only_its_page",
++        spec_ref: "library.md: Commands",
++        run: library::a_save_spoils_only_its_page,
 +    },
 +    Scenario {
 +        name: "extensions.library.a_save_needs_its_entry",

@@ -18,6 +18,7 @@ import zlib
 import onerom_library as tool
 
 BASE = random.Random(1).randbytes(tool.SETTINGS) + b"\xFF" * tool.SECTOR + random.Random(2).randbytes(0x40000)
+BASE_D = BASE[:0x50000]		# a revision C or D has half as much
 
 
 def rom(title: str, seed: int = 0, size: int = 0x4000, full: bool = False, kind: int = 0x82) -> bytes:
@@ -92,6 +93,12 @@ def layout(f):
 	assert data[:tool.SETTINGS] == BASE[:tool.SETTINGS] and data[tool.MEGAROM_AT:tool.SECOND] == BASE[tool.MEGAROM_AT:]
 	assert data[tool.SETTINGS:tool.MEGAROM_AT] == data[tool.SECOND:tool.SECOND + tool.SECTOR]
 	assert data[tool.PLACES_AT:] == f.read("view.rom") + f.read("dfs.rom") + b"\xFF" * 0x1000
+	usual, tool.firmware = tool.firmware, lambda megarom, label, board: BASE_D
+	try:
+		f.build(roms=["view.rom", {"file": "dfs.rom", "name": "DFS226"}], out="d.bin")
+	finally:
+		tool.firmware = usual
+	assert f.read("d.bin") == data[:0x50000] + b"\xFF" * 0x20000 + data[0x70000:]
 	entry = data[tool.SETTINGS + entry_at(1):][:32]
 	assert entry[:4] == zlib.crc32(data[-0x4000:]).to_bytes(4, "little")
 	assert entry[4:25] == b"DFS226".ljust(21, b"\0") and entry[25:28] == b"D\0\x30" and entry[31] == tool.FINISHED

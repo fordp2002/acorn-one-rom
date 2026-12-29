@@ -24,15 +24,17 @@ Two things are wanted: a command to switch to a collection, and a collection tha
 | The stored MegaROM in flash | 256 KB | 128 KB |
 | A lead to the Master's RESET | Needs a level shifter | Straight to a pad, X1 or X2 |
 
-**Our library doesn't work on it yet.** Tried on 29 December 2026, with no board:
+**Our library didn't work on it at first.** Tried on 29 December 2026, with no board:
 
-| | Result on revision D |
+| | Result on revision D, before it was put right |
 | --- | --- |
 | The plugin's tests, in One ROM's emulator | 241 passed. Hearing the Master, and every command that only reads or copies, work |
 | **`SAVE_BANK` and `WRITE_ENTRY`** | **They always fail,** and write nothing. They make up each page of flash in a part of the slot that revision D doesn't have |
 | `onerom_library.py build` | Refuses that board, as the stored MegaROM is half the size |
 
-Both are for us to put right, and are the first step. With slots to spare, a page can be made up in one of its own. That also ends a trap: on revision A, those commands spoil another bank of the slot they are given. The library can stay where it is in flash, so it leaves 128 KB blank before the second directory.
+**Both are put right, in the emulator.** All of the plugin's tests that can pass now do, as a revision D and as an A. With slots to spare, a page is made up in one of its own. That also ends a trap: on revision A, those commands spoil other banks of the slot they are given. The library stays where it is in flash, which leaves 128 KB blank before the second directory.
+
+**A collection at power-on is only for revision C and D.** Agreed with the Master's owner. On a revision A the plugin would leave the stored MegaROM as it is, and `*ONEROM START` would say why. The rest of `*ONEROM` may work there too, but nothing is designed around it.
 
 **Keep the revision A as it is.** It works, and putting it back is a sure way out while the new one is tried.
 
@@ -182,7 +184,7 @@ It needn't have the MegaROM's One ROM programmed, SPACE is a better way out than
 
 | Step | What | Go on if |
 | --- | --- | --- |
-| 1 | Make the plugin's saving and the PC tool work for revision D, in One ROM's emulator | All tests pass as revision D |
+| 1 | **Done.** Make the plugin's saving and the PC tool work for revision D, in One ROM's emulator | All tests that can pass do, as revision D |
 | 2 | Program a revision D **on the desk,** with the library that is there now. Read it back, then fit it | The Master starts, and every ROM is right |
 | 3 | **Try what there is now, on that board:** see below | It is all right, and you have used it for a week or two |
 | 4 | The faster copy, and `*ONEROM`, in One ROM's emulator and emulated Masters | All tests pass, and every byte is right |
@@ -206,7 +208,7 @@ Steps 2, 5 and 7 program the MegaROM's One ROM, so each needs approval on the da
 
 0. **Revision D, and nothing designed around revision A.** Agreed with the Master's owner.
 1. **The ARM does the work,** for both. Advised: yes.
-2. **At power-on, only collections with the stored MOS.** Advised: yes. On revision D the other way needs only one lead, so it can be added later.
+2. **At power-on, only on revision C and D.** Agreed. And only collections with the stored MOS. Advised: yes. The other way needs only one lead, so it can be added later.
 3. **Off and on within 10 seconds is the way out.** Advised: yes, as no key can do it.
 4. **One command, passed to the ARM as typed.** Suggested by the Master's owner, and advised, with the six replies above.
 5. **Its name.** `*ONEROM` is suggested. The trace One ROM won't answer it, only the one with the MegaROM.
@@ -216,7 +218,7 @@ Steps 2, 5 and 7 program the MegaROM's One ROM, so each needs approval on the da
 ## How sure this is
 
 - **Real One ROM, revision A:** the ARM's times.
-- **One ROM's emulator:** what works on revision D and what doesn't. No revision C or D has been used here.
+- **One ROM's emulator:** what works on revision D. No revision C or D has been used here.
 - **From the plugin's build:** its flash and working memory. The stack figures are One ROM's own, in its Makefile.
 - **Emulator only:** when the MOS looks at the ROMs, and that a change before then is unseen. A real Master may differ a little.
 - **Read, not tried:** the RP2350's reset register (Raspberry Pi's own definitions), when the firmware starts plugins (its source), and how the MOS starts (its [disassembly](https://github.com/tom-seddon/acorn_mos_disassembly)).

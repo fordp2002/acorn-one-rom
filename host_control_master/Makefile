@@ -6,6 +6,7 @@
 #
 #   make                      build build/host_control_master.bin
 #   make test                 run it against the emulated firmware, about 2 minutes
+#   make test BOARD=fire-28-a the same, as a revision A board
 #
 # ONE_ROM is a checkout of https://github.com/piersfinlayson/one-rom. It isn't
 # changed: the patches go on a copy in build/. The test also needs EPIO and APIO,
@@ -20,6 +21,8 @@ APIO ?= $(WORKING)/apio
 COMMIT := 35dd9cfb
 # The address line to watch
 LINE := 16
+# The board to test it as. Revisions C and D are the same here
+BOARD ?= fire-28-d
 
 # In this order
 PATCHES := always-selected.patch library.patch
@@ -44,7 +47,7 @@ build/host_control_master.bin: $(COPY)/.patched
 	cp $(PLUGIN)/build/host_control_plugin.bin $@
 
 test: $(COPY)/.patched
-	EPIO=$(abspath $(EPIO)) APIO=$(abspath $(APIO)) LINE=$(LINE) ./test.sh $(abspath $(COPY))
+	EPIO=$(abspath $(EPIO)) APIO=$(abspath $(APIO)) LINE=$(LINE) BOARD=$(BOARD) ./test.sh $(abspath $(COPY))
 
 clean:
 	rm -rf build

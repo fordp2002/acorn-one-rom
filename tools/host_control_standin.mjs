@@ -277,9 +277,19 @@ export class StandIn {
 		}
 	}
 
-	// What the real one keeps in the slot to make up a page is two banks away
+	// The real one makes up pages of flash in the last slot that is neither served nor given,
+	// or in this one's banks with the other A15 if there are only two
 	spoil(bank, slot) {
-		this.slots[slot].fill(0x99, (bank ^ 2) * BANK, ((bank ^ 2) + 1) * BANK);
+		const others = [...Array(this.faults.slots).keys()].filter((n) => n !== this.active && n !== slot);
+		if (others.length) {
+			this.slots[others.at(-1)].fill(0x99);
+			return;
+		}
+		for (let other = 0; other < 8; other++) {
+			if ((other ^ bank) & 2) {
+				this.slots[slot].fill(0x99, other * BANK, (other + 1) * BANK);
+			}
+		}
 	}
 
 	saveBank(place, bank, slot) {

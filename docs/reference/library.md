@@ -19,7 +19,7 @@ tools/onerom_library.py extract FILE.bin FOLDER   take the ROMs out again
 - **It never writes to a One ROM.**
 - **The files hold Acorn's ROMs,** so don't share them. Git ignores `.bin` and `.rom` files here.
 - `build` needs One ROM's own tool, and our Host Control: `make -C host_control_master`.
-- **Only for a Fire 28 A so far.** `build` refuses a revision C or D, and the Master can't save to a library there. [The study](../collections-study.md#the-board-a-fire-28-revision-d) has the plan.
+- **It makes a file for a Fire 28 D,** unless you give `--board`: `fire-28-c`, or `fire-28-a` for a revision A. The library is the same in each, and at the same place in flash. So `--keep` can move one from a revision A to a D.
 
 ## On the Master
 
@@ -98,7 +98,7 @@ Each ROM has its place, kind, name, size, CRC and title. A small letter for the 
 | --- | --- |
 | &000000 | One ROM's firmware, its tables, the USB plugin and Host Control |
 | &02F000 | The directory, in Host Control's 4 KB of settings |
-| &030000 | The stored MegaROM, in One ROM's own format |
+| &030000 | The stored MegaROM, in One ROM's own format: 128 KB, or 256 KB for a revision A. After 128 KB it is blank |
 | &070000 | The second copy of the directory |
 | &074000 | 99 places of 16 KB, up to the end at &200000 |
 
@@ -154,9 +154,10 @@ For a program on the Master. Our Host Control (`host_control_master/`) has these
 - **A record** is 0 to 98 for the entry of that place, or 99 to 130 for a collection.
 - **`SAVE_BANK` works only on a place whose entry isn't finished, and has the CRC of that ROM.** So write the CRC and name first. It can't touch a finished or deleted ROM.
 - **`WRITE_ENTRY` can only change 1s to 0s,** as flash does. Leave as &FF what is still to come, such as the mark. A finished or deleted record can change no more than its mark, to 0. A ROM's can be finished only when its place has a ROM with that CRC.
-- **Both spoil the bank two away in that RAM slot,** which they use to make up each page of flash: bank 2 for bank 0, and 3 for 1. They refuse the slot being served. Fill the slot again with `LOAD_SLOT` before switching to it.
+- **Both spoil a RAM slot,** which they use to make up each page of flash. On a revision C or D it is the last one that is neither served nor the one given: slot 3, or 2 if 3 is in use. A revision A has no slot to spare, so there it is four banks of the one given: 2, 3, 6 and 7 for banks 0, 1, 4 and 5, and the other way round. Fill a slot with `LOAD_SLOT` before switching to it.
+- **Both refuse the slot being served.**
 - **To save a ROM:** put it in bank 0 of the spare slot and its entry in bank 1. Write the CRC and name, `SAVE_BANK`, then the rest of the entry, then its mark. If the place has the right CRC already, start with the rest of the entry.
 - **To read the directory,** use the protocol's own `NV_PEEK`. The second copy can't be read from the Master, only from the PC.
 - **To see if the commands are there,** send `GET_LIBRARY_INFO`. The stock Host Control answers that it failed.
 
-**Tried:** the commands passed 19 tests that run the plugin and One ROM's real firmware in its emulator (`make -C host_control_master test`). In the emulator the power was cut at 12 points of a save. In a real One ROM, on 28 December 2026, the manager read the directory, identified what was running, and copied, checked and switched ROMs with them. It saved one ROM: that was right, both directories were the same, and nothing else in the 2 MB had changed. No save has been interrupted on a real one. `MEGALIB` passed `node tools/selftest_megalib.mjs` on emulated Masters, with a stand-in for the One ROM and a library made by the PC tool. That starts MOS 3.20 and OS 1.20, and comes back to MOS 3.53. OS 1.20 with the changed DFS passed `node tools/selftest_manager_rom.mjs discs discsinside discsoutside`, with a second processor fitted and not. On a real Master with an FPGA second processor inside, it started from the library without using it, read 16 KB and wrote 4 KB on a Gotek, was the same after Break, and `*MASTER` came back. Every byte was right. `tools/selftest_library.py` uses made-up ROMs. A file made from real MegaROMs was read by One ROM's own tool, and everything before the library matched what is in a real One ROM, except for the directory. A library of 25 ROMs was programmed into a real One ROM with [`program_megarom.py`](megarom.md#programming-its-one-rom), with the Master on, in 33 seconds. It read back right in every byte.
+**Tried:** the commands passed 20 tests that run the plugin and One ROM's real firmware in its emulator (`make -C host_control_master test`), as a revision D and as an A. In the emulator the power was cut at 12 points of a save. **No real revision C or D has been tried.** In a real One ROM, a revision A, on 28 December 2026, the manager read the directory, identified what was running, and copied, checked and switched ROMs with them. It saved one ROM: that was right, both directories were the same, and nothing else in the 2 MB had changed. No save has been interrupted on a real one. `MEGALIB` passed `node tools/selftest_megalib.mjs` on emulated Masters, with a stand-in for the One ROM and a library made by the PC tool. That starts MOS 3.20 and OS 1.20, and comes back to MOS 3.53. OS 1.20 with the changed DFS passed `node tools/selftest_manager_rom.mjs discs discsinside discsoutside`, with a second processor fitted and not. On a real Master with an FPGA second processor inside, it started from the library without using it, read 16 KB and wrote 4 KB on a Gotek, was the same after Break, and `*MASTER` came back. Every byte was right. `tools/selftest_library.py` uses made-up ROMs. A file made from real MegaROMs was read by One ROM's own tool, and everything before the library matched what is in a real One ROM, except for the directory. A library of 25 ROMs was programmed into a real One ROM with [`program_megarom.py`](megarom.md#programming-its-one-rom), with the Master on, in 33 seconds. It read back right in every byte.

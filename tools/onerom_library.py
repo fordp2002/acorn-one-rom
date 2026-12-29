@@ -40,12 +40,14 @@ TOP = os.path.dirname(HERE)
 PLUGIN = os.path.join("host_control_master", "build", "host_control_master.bin")	# from TOP, as its path goes in the file
 
 # The flash, as offsets into it. One ROM's firmware, its tables and two plugins come
-# first, then the MegaROM in One ROM's own format.
+# first, then the MegaROM in One ROM's own format: 128 KB on a Fire 28 revision C or D, and
+# 256 KB on an A or B. The library starts at the same place on all of them.
 FLASH = 0x10000000				# where the RP2350 sees it
 SECTOR = 4096					# the least that can be erased
 SETTINGS = 0x2F000				# Host Control's: the last sector of its plugin
-MEGAROM_AT, MEGAROM_END = 0x30000, 0x70000
-SECOND = MEGAROM_END			# the second copy of the directory
+MEGAROM_AT = 0x30000
+MEGAROM_ENDS = (0x50000, 0x70000)
+SECOND = 0x70000				# the second copy of the directory
 PLACES_AT = 0x74000
 ROM_SIZE = 0x4000
 PLACES = 99
@@ -203,12 +205,12 @@ class Library:
 
 	def flash(self, base: bytes) -> bytes:
 		"""The whole file, from one with only the MegaROM."""
-		if len(base) != MEGAROM_END:
-			raise LibraryError("the firmware with only the MegaROM is %d bytes, not %d: this tool only knows a Fire 28 with one slot" % (len(base), MEGAROM_END))
+		if len(base) not in MEGAROM_ENDS:
+			raise LibraryError("the firmware with only the MegaROM is %d bytes, not %s: this tool only knows a Fire 28 with one slot" % (len(base), " or ".join(map(str, MEGAROM_ENDS))))
 		if set(base[SETTINGS:MEGAROM_AT]) != {0xFF}:
 			raise LibraryError("the plugin has something where its settings should be")
 		directory = self.directory()
-		data = base[:SETTINGS] + directory + base[MEGAROM_AT:] + directory.ljust(PLACES_AT - SECOND, b"\xFF")
+		data = base[:SETTINGS] + directory + base[MEGAROM_AT:].ljust(SECOND - MEGAROM_AT, b"\xFF") + directory.ljust(PLACES_AT - SECOND, b"\xFF")
 		# What comes after the last one doesn't have to be programmed.
 		for place in range(max(self.roms, default=-1) + 1):
 			data += self.roms[place].data if place in self.roms else b"\xFF" * ROM_SIZE
@@ -507,7 +509,7 @@ def main() -> int:
 	building.add_argument("list", metavar="LIST.json", help="what goes in it")
 	building.add_argument("out", metavar="OUT.bin", help="the file to make")
 	building.add_argument("--keep", metavar="FILE.bin", help="start with the library in this file, from \"read\"")
-	building.add_argument("--board", default="fire-28-a", help="the One ROM's board (default: fire-28-a)")
+	building.add_argument("--board", default="fire-28-d", help="the One ROM's board, as onerom scan shows it (default: fire-28-d)")
 	showing = sub.add_parser("show", help="what is in a library")
 	showing.add_argument("file", metavar="FILE.bin", nargs="?", help="a file from \"build\" or \"read\" (default: ask the One ROM)")
 	reading = sub.add_parser("read", help="copy the One ROM's flash to a file")

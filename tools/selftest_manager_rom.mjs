@@ -7,6 +7,7 @@
 //   node tools/selftest_manager_rom.mjs [TEST...]
 //
 // Build first, with ./build.sh. TEST is one of the names in tests, at the end.
+// The One ROM has 4 RAM slots, as a revision C or D does; RAM_SLOTS=2 is a revision A.
 // SCREENS=FOLDER saves each screen there, as the 1000 bytes of mode 7. JSBEEB and OSROMS are
 // as in selftest_manager.mjs. The ROM is in bank 7, which is sideways RAM.
 
@@ -27,6 +28,8 @@ const { discFor } = await load("fdc.js");
 const say = console.log;
 console.log = () => {};
 const BANK = 0x4000;
+// How many RAM slots the One ROM has: 4 on a revision C or D, 2 on an A
+const RAM_SLOTS = Number(process.env.RAM_SLOTS ?? 4);
 const DIRECTORY = 0x2f000;
 const PLACES_AT = 0x74000;
 const OWN = 7;
@@ -117,7 +120,7 @@ async function start(name, { from = stock, faults, lib = library(), device = tru
 	const cpu = m.processor;
 	t.cpu = cpu;
 	if (device) {
-		t.device = new StandIn(cpu, from, faults, lib);
+		t.device = new StandIn(cpu, from, { slots: RAM_SLOTS, ...faults }, lib);
 	} else if (model === "Master") {
 		cpu.ramRomOs.set(from.subarray(0, BANK), cpu.osOffset);
 		cpu.ramRomOs.set(from.subarray(BANK), cpu.romOffset + 9 * BANK);

@@ -12,7 +12,7 @@ This is Host Control 0.1.8 with two changes. It has [commands for a library of R
 
 ```
 make            # build/host_control_master.bin
-make test       # about 2 minutes
+make test       # about 2 minutes, as a Fire 28 D. BOARD=fire-28-a is a revision A
 ```
 
 `Makefile` says what these need. The patches are applied to a copy, so the One ROM checkout isn't touched.
@@ -37,7 +37,7 @@ onerom firmware build --board BOARD --plugin usb --plugin file=build/host_contro
 
 ## The changes
 
-`library.patch` goes on after the other. It adds group &81 to the plugin, and 19 tests of it to One ROM's tester. Two of the commands write to flash: only to the library's 99 places and the two copies of its directory. They use no more stack than the plugin's own settings do, as it has almost none to spare.
+`library.patch` goes on after the other. It adds group &81 to the plugin, and 20 tests of it to One ROM's tester. Two of the commands write to flash: only to the library's 99 places and the two copies of its directory. They use no more stack than the plugin's own settings do, as it has almost none to spare.
 
 `always-selected.patch` has two parts:
 
@@ -55,9 +55,9 @@ These run the real plugin and firmware code against an emulated chip.
 | Ordinary bus | 228 passed | Not for use there |
 | Always selected | 5 passed, 233 failed | 226 passed, 2 failed |
 
-That was before the library commands. With them it is 244 passed and the same 2 failed, on the always-selected bus with some skew and noise.
+That was before the library commands. With them, on the always-selected bus with some skew and noise, it is 245 passed and the same 2 failed as a Fire 28 A. As a Fire 28 D it is 250 passed and 1 failed. The library commands save by a different way on each, so run both if you change them.
 
-Those 2, and the 2 in `make test`, can't pass: they put commands where A16 is high, or drive the chip select in a way of their own.
+Those can't pass: they put commands where A16 is high, or drive the chip select in a way of their own.
 
 How far A16 may differ from the other address lines, with a complete change of ROM still working:
 

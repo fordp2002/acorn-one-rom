@@ -111,7 +111,7 @@ The versions used are firmware 0.8.2, USB plugin 0.3.5 and Host Control 0.1.8. T
 
 **Host Control can copy a plain ROM from flash to one bank of a RAM slot:** the firmware's reprogram call takes the ROM's address in flash and all 16 KB at once. Our commands for it are in the [reference](reference/library.md#commands). They work in a real One ROM. Times on a Fire 28 A, seen from the Master on 29 December 2026: a ROM's CRC in flash 5.4 ms, the copy 118 ms, the CRC of a bank in RAM 162 ms, and loading the whole stored MegaROM to a slot 13 ms.
 
-**Saving a plain ROM to flash needs 256 bytes in a row to write from.** A RAM slot's bytes are in the order of the board's address pins, so a bank is scattered through it. On a Fire 28 A, A15 is bit 8 of a byte's place, so there are pages of the slot with nothing of a given bank in them: ours uses one of those. It works in a real One ROM, which goes on serving the MegaROM meanwhile. **It doesn't work on revision C or D,** where A15 is bit 7 and every page has something of each bank: there, saving always fails, and writes nothing. Found by running the plugin's tests as a `fire-28-d`.
+**Saving a plain ROM to flash needs 256 bytes in a row to write from.** A RAM slot's bytes are in the order of the board's address pins, so a bank is scattered through it. So ours makes up each page in a RAM slot that is neither served nor being saved from. A revision A has only two slots, so there it uses a page of the same slot: A15 is bit 8 of a byte's place, so there are pages with nothing of a given bank in them. That works in a real revision A, which goes on serving the MegaROM meanwhile. On revision C or D, A15 is bit 7 and every page has something of each bank, so before it used a spare slot, saving always failed there. Found, and put right, by running the plugin's tests as a `fire-28-d`: no real one has been tried.
 
 **Host Control's stack is nearly full.** A flash write is its deepest call, so ours is made from as shallow a place as its own: `-fstack-usage` in its build shows each function's part.
 
@@ -444,6 +444,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 29 December 2026 | The Master's saving, and `onerom_library.py`, work for a Fire 28 revision C or D as well as an A. C and D in One ROM's emulator only |
 | 28 December 2026 | `onerom_library.py` makes a library of ROMs for the MegaROM's One ROM. Programmed into a real one the same day, and read back right |
 | 28 December 2026 | Host Control has commands that read the library. Tested with One ROM's real firmware in its emulator, and then used in a real One ROM |
 | 28 December 2026 | `MEGALIB` puts ROMs, collections and operating systems from the library in the MegaROM. Emulated Masters only |

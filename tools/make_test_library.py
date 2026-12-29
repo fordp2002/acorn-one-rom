@@ -19,7 +19,7 @@ def main() -> int:
 	library = tool.Library()
 	tool.Builder(sys.argv[1], library)
 	with open(sys.argv[2], "wb") as f:
-		f.write(library.flash(b"\xFF" * tool.MEGAROM_END))
+		f.write(library.flash(b"\xFF" * tool.MEGAROM_ENDS[0]))
 	return 0
 
 

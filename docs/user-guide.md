@@ -396,7 +396,7 @@ tools/onerom_trace.py trigger 80 who --on write --value 0
 
 ### A library of ROMs and operating systems
 
-For a Master 128 with a second One ROM, a Fire 28 A, in its MegaROM socket. Its flash has room for 99 more ROMs. Choose them on the Master, by name, until the power goes off.
+For a Master 128 with a second One ROM in its MegaROM socket. It has been tried on a real Master only with a Fire 28 revision A. Its flash has room for 99 more ROMs. Choose them on the Master, by name, until the power goes off.
 
 1. Copy what is in that One ROM now, in case you want it back:
 
@@ -411,6 +411,8 @@ For a Master 128 with a second One ROM, a Fire 28 A, in its MegaROM socket. Its 
    make -C host_control_master
    tools/onerom_library.py build LIST.json NEW.bin
    ```
+
+   For revision C, add `--board fire-28-c`. For revision A, see [its page](revisions-a-and-b.md).
 
 4. On the Master, type `*CONFIGURE NOTUBE` if it has a second processor, and press Ctrl-Break. Then rehearse, and program it. `MEGAROM.rom` is the one that the Master is running now, and is in your list:
 

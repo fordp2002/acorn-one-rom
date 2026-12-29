@@ -71,3 +71,9 @@ Commands that name the pads use `sel_a` and `sel_b` in place of `x2` and `x1`. T
 ## Other differences
 
 One slot for a 128 KB MegaROM takes 256 KB of the One ROM's RAM, in place of 128 KB.
+
+For [a library of ROMs](reference/library.md), name the board when you make the file. This has been tried on a real Master:
+
+```
+tools/onerom_library.py build LIST.json NEW.bin --board fire-28-a
+```
