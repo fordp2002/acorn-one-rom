@@ -6,7 +6,7 @@
 
 Switch to a collection of ROMs from a menu, the command line, a program or a `!BOOT` file. The collections are those of the [ROM library](library.md), which the [manager](manager.md) makes.
 
-> **Tried on one Master,** with an FPGA second processor on and off. **The menu has been tried in emulators only.**
+> **Tried on one Master,** with an FPGA second processor on and off. The menu has been tried there from the ROM, and from the file in emulators only.
 
 **It needs** two things, and the older versions of both don't have it:
 
@@ -123,3 +123,5 @@ Source: `rom/onerom_command.6502` in the ROM, `rom/onerom_ram.6502` and `rom/one
 **With an FPGA second processor on,** on the same Master, both the ROM and the file switched to two collections and back, with the program kept in the second processor's memory. `RESTART` started MOS 3.20 and the stored MOS 3.53 from both, and MOS 3.50 from the ROM, with it on, and OS 1.20 without it. Escape went back, from the ROM, and Ctrl-Break started MOS 3.20, from the file. Every byte served was right.
 
 **The ROM:** on a real Master on 29 December 2026, `COLLECT` switched to Music, Wordwise, Logo and back to the stored MegaROM, and `RESTART STORED` started it again. Every byte served was right each time, and a BASIC program and its variable were kept. It refused MOS 3.20, and BASIC 2 while in BASIC. The last crashed the Master until it was corrected: see [the guide](../acorn-one-rom-guide.md). `RESTART` started MOS 3.20, MOS 3.50 and OS 1.20, each ready within 6 seconds, and `*MASTER` came back from the last. Names worked without `COLLECT` too. A collection with the name of a command has only been tried in One ROM's emulator. (`COLLECT` refused a change that needs a restart until version 11 of the ROM.) Then `*ONEROM BASIC 2` and `*ONEROM MOS 3.20` waited: Escape went back with the program, its variable, the clock and the disc all right, and Ctrl-Break started MOS 3.20. A plain Break did that with the file.
+
+**The menu,** from the ROM on the same Master, with the second processor off: a key that isn't in it asked again, Escape left things as they were, and letters switched to Music, Logo and back to the stored MegaROM. Every byte served was right each time, and the program and its variable were kept. The keys were sent from the PC. Choosing another OS from it, and more than 16 collections, are tested in emulators only.

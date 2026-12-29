@@ -39,7 +39,7 @@ onerom firmware build --board BOARD --plugin usb --plugin file=build/host_contro
 
 The patches go on in this order: `always-selected.patch`, `library.patch`, `command.patch`.
 
-`command.patch` adds `DO_LINE` to group &81, with 8 tests. It writes nothing to flash. It uses no more of the plugin's working memory, which is all in use, and less of its stack than the deepest command. It works on a real Master, but for the menu, which has only been run in the emulator.
+`command.patch` adds `DO_LINE` to group &81, with 8 tests. It writes nothing to flash. It uses no more of the plugin's working memory, which is all in use, and less of its stack than the deepest command. It works on a real Master.
 
 `library.patch` adds group &81 to the plugin, and 20 tests of it to One ROM's tester. Two of the commands write to flash: only to the library's 99 places and the two copies of its directory. They use no more stack than the plugin's own settings do, as it has almost none to spare.
 

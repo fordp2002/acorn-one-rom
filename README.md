@@ -21,7 +21,7 @@ This is a separate project, not part of either. Please report problems with thes
 | Put files on a machine with no disc, in a ROM | Works on a real Master |
 | Read a Master's 128 KB system ROM, the MegaROM | Works on a real Master |
 | Program the One ROM that serves the MegaROM, with the Master on | Works on a real Master |
-| Keep up to 99 more ROMs, and other operating systems, in the MegaROM's One ROM, and switch between collections of them from the Master, with a manager or `*ONEROM` | Works on a real Master, with MOS 3.20, MOS 3.50 and OS 1.20. The menu of `*ONEROM` is tested in emulators only |
+| Keep up to 99 more ROMs, and other operating systems, in the MegaROM's One ROM, and switch between collections of them from the Master, with a manager or `*ONEROM` | Works on a real Master, with MOS 3.20, MOS 3.50 and OS 1.20. |
 | Run a Model B's OS 1.20 on a Master, with discs and a second processor | Works on a real Master |
 | Change one ROM in the MegaROM from the PC, and use it without a Break | Works on a real Master |
 | Change one ROM in the MegaROM from the Master itself | Works on a real Master with MOS 3.50. MOS 3.20 is tested in an emulator only |

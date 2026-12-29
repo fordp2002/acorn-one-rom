@@ -26,7 +26,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Use a new ROM without any Break | Proven, on MOS 3.50 | Section 5 |
 | Keep a library of ROMs and operating systems in the MegaROM's One ROM, and switch between collections of them | Proven, with MOS 3.20, MOS 3.50 and OS 1.20, on revision A. Revisions C and D are emulated | `tools/onerom_library.py`, `manager/manager.6502`, [reference](reference/library.md) |
 | Save a ROM to that library from the Master | Proven | `manager/manager.6502` |
-| Switch collections with a command | Proven, from a ROM and from a file on a disc. Its menu is emulated | `*ONEROM`, [reference](reference/onerom-command.md) |
+| Switch collections with a command | Proven, from a ROM and from a file on a disc. Its menu is proven from the ROM, and emulated from the file | `*ONEROM`, [reference](reference/onerom-command.md) |
 | Run a Model B's OS 1.20 on a Master, with discs and a second processor | Proven | [Reference](reference/megarom.md#os-120-on-a-master) |
 | Load files from a ROM, with no disc | Proven on a Master; emulated on a Model B | `tools/rfs_rom.py` |
 | Type, press Shift, Escape or Break, and read the replies, over USB | Proven on a Master, with OS 1.20 on it too. Emulated on a Model B | `tools/onerom_remote.py` |
@@ -467,7 +467,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
-| 29 December 2026 | `*ONEROM` by itself shows a menu of the collections. The One ROM draws it, and says what a key means. Emulated only |
+| 29 December 2026 | `*ONEROM` by itself shows a menu of the collections. The One ROM draws it, and says what a key means. Tried on a real Master, from the ROM only |
 | 29 December 2026 | `*ONEROM` switches collections from the command line, or waits for Ctrl-Break to start another OS. In the ROM with remote control, or as a file on a disc. Tried on a real Master with DFS, ADFS and a second processor |
 | 29 December 2026 | A save to the library cut short by a real power cut, then completed, and a ROM deleted, on a real Master. To stop it at a known step, a `JMP` to itself was put in the manager's code in RAM while it waited for a key |
 | 29 December 2026 | A collection made, saved and switched to with MOS 3.20 running, on a real Master |
