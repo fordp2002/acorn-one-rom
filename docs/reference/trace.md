@@ -47,7 +47,24 @@ In the flags, a capital is set, a small letter clear and `?` not known. Ctrl-C, 
 - **It must be the first byte of an instruction** that runs, unless you [watch memory](#watching-memory). An interrupt that comes just before the instruction there doesn't count.
 - An address from &8000 to &BFFF is in all the sideways banks. Use [`--in`](#sideways-banks-shadow-ram-and-the-moss-own-ram) to choose one.
 - **It doesn't look until it is sure of its place,** at most about 7.5 ms after it starts in normal use, nor until it has the cycles `--before` asks for. An address passed only in that time is missed.
-- `--before` and `--after` can add up to 356,336 cycles on a Fire 28 A. Without `--before` it looks at once and keeps what there is.
+- `--before` and `--after` can add up to 355,328 cycles on a Fire 28 A. Without `--before` it looks at once and keeps what there is.
+
+### The registers at the start
+
+From plugin 0.11.0, `NAME.txt` also says what the One ROM knew at the start of the recording, so that the list of instructions is right from the first one:
+
+| Line | Meaning |
+| --- | --- |
+| `start_sample` | Where the first instruction begins, counting from 0. It is within the first few cycles, unless the trigger came just after the One ROM started |
+| `start_pc`, `start_a`, `start_x`, `start_y`, `start_s` | The registers before it |
+| `start_flags` | The flags, as above |
+| `start_romsel` | ROMSEL: the sideways ROM, and whether ANDY is in |
+| `start_acccon` | ACCCON: shadow RAM and HAZEL |
+| `start_phase` | Which half of the 1 MHz clock it begins in |
+
+Any of them can be `unknown`. S often is, and so is ACCCON until the program writes it: `--acccon` gives it. `trigger` and the debugger use these lines themselves. To decode by hand, give the file to `decode6502` as `--status=NAME.txt`. That option needs a `decode6502` with our change. With an older one, or an older plugin, the first instructions have unknown registers, as before.
+
+A `capture` hasn't got these lines, because the One ROM doesn't decode while it records one.
 
 ## Watching memory
 

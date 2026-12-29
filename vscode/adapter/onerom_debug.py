@@ -356,7 +356,7 @@ class Session:
 		place, record = None, {}
 		if os.path.exists(os.path.splitext(name)[0] + ".txt"):
 			with open(os.path.splitext(name)[0] + ".txt", encoding="utf-8") as f:
-				about = dict(re.findall(r"^(trigger_sample|romsel|acccon) = (\w+)$", f.read(), re.MULTILINE))
+				about = dict(re.findall(r"^(trigger_sample|romsel|acccon|start_\w+) = ([\w?]+)$", f.read(), re.MULTILINE))
 			if "trigger_sample" in about:
 				place = int(about.pop("trigger_sample"))
 				record = about
@@ -681,7 +681,7 @@ class Session:
 
 	def show(self, samples: bytes, place, b, record: dict, copy: dict):
 		"""Have VS Code show a new recording. copy: what the One ROM knows of the Master's RAM."""
-		recording = Recording(decoded(samples, self.decoder, True), place, record.get("access_interrupt") == "1")
+		recording = Recording(decoded(samples, self.decoder, True, record), place, record.get("access_interrupt") == "1")
 		if not recording.steps:
 			raise TraceError("there is nothing to show: %s" % ("the Master's clock isn't arriving, so check the PHI2 lead and that the Master is on" if not samples else "the decoder couldn't follow the recording"))
 		self.recording = recording

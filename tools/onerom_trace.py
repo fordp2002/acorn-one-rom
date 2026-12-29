@@ -36,6 +36,7 @@ import signal
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import zlib
 
@@ -332,26 +333,67 @@ def add_names(line: str, names: Names) -> str:
 	return line.rstrip() + "  ; " + ", ".join(found) if found else line
 
 
-def decoded(samples: bytes, decoder: str, accesses: bool = False) -> list:
+EARLIER_DECODER = 64	# What decode6502 exits with if it doesn't know an option.
+# An instruction can be this far into a recording and still be its first.
+FIRST_WITHIN = 16
+
+
+def is_fault(line: str) -> bool:
+	return re.match(r"[0-9A-F]{8} : |(Rd|Wr): ", line) is None
+
+
+def run_decoder(samples: bytes, decoder: str, accesses: bool, status: dict = None) -> list:
+	"""decode6502's lines, or None if it is too old to be given status, the start_ values
+	of a trigger's record."""
+	# As 16-bit samples, because older versions of --byte get a Master's 1 MHz
+	# cycles wrong.
+	words = bytearray(2 * len(samples))
+	words[::2] = samples
+	command = [decoder, "--machine=master", "-a", "-h", "-i", "-r", "-s", "-Y", "--phi2=", "--rnw=", "--sync=", "--rdy=", "--rst="] + (["--mem=EEC"] if accesses else [])
+	with tempfile.TemporaryDirectory() as folder:
+		if status:
+			name = os.path.join(folder, "status.txt")
+			with open(name, "w", encoding="ascii") as f:
+				f.write("".join("%s = %s\n" % item for item in status.items()))
+			command.append("--status=" + name)
+		p = subprocess.run(command, input=bytes(words), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+	if status and p.returncode == EARLIER_DECODER:
+		return None
+	if p.returncode:
+		raise TraceError("decode6502 failed: %s" % p.stderr.decode("utf-8", "replace").strip())
+	return p.stdout.decode("ascii", "replace").splitlines()
+
+
+def decoded(samples: bytes, decoder: str, accesses: bool = False, record: dict = None) -> list:
 	"""What decode6502 says of a Master's bus: a line for each instruction, starting
 	with the number of its first cycle, from 1 in 8 hex digits, and lines about faults.
 	With accesses, before it come lines such as "Wr:   0070 = 9C" for its data, pointers and stack.
 
+	If the trigger's record says what the registers were at the start (plugin 0.11.0 on),
+	and decode6502 has --status, they are right from the first instruction."""
+	status = {key: value for key, value in (record or {}).items() if key.startswith("start_")}
+	if "start_sample" in status:
+		phases = [status["start_phase"]] if status.get("start_phase", "unknown") != "unknown" else ["0", "1"]
+		runs = [run_decoder(samples, decoder, accesses, {**status, "start_phase": phase}) for phase in phases]
+		if None not in runs:
+			lines = min(runs, key=lambda lines: sum(map(is_fault, lines)))
+			start = int(status["start_sample"])
+			if start > FIRST_WITHIN:
+				# The One ROM had only just begun. See what can be made of those before.
+				lines = decoded_cold(samples[:start], decoder, accesses) + lines
+			return lines
+	return decoded_cold(samples, decoder, accesses)
+
+
+def decoded_cold(samples: bytes, decoder: str, accesses: bool) -> list:
+	"""As decoded, but knowing nothing of the start.
+
 	Using the slow 1 MHz hardware takes a cycle more or less depending on which half of
 	its clock that begins in, and nothing in a recording says which half it starts in. A
 	wrong guess makes the decoder lose its place, so try both, and keep the better one."""
-	def is_fault(line: str) -> bool:
-		return re.match(r"[0-9A-F]{8} : |(Rd|Wr): ", line) is None
-
 	best = None
 	for dropped in (0, 1):
-		# As 16-bit samples, because older versions of --byte get a Master's 1 MHz
-		# cycles wrong.
-		words = bytearray(2 * len(samples[dropped:]))
-		words[::2] = samples[dropped:]
-		command = [decoder, "--machine=master", "-a", "-h", "-i", "-r", "-s", "-Y", "--phi2=", "--rnw=", "--sync=", "--rdy=", "--rst="] + (["--mem=EEC"] if accesses else [])
-		p = subprocess.run(command, input=bytes(words), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True)
-		lines = p.stdout.decode("ascii", "replace").splitlines()
+		lines = run_decoder(samples[dropped:], decoder, accesses)
 		faults = sum(map(is_fault, lines))
 		if best is None or faults < best[0]:
 			best = faults, dropped, lines
@@ -361,11 +403,11 @@ def decoded(samples: bytes, decoder: str, accesses: bool = False) -> list:
 	return [line if is_fault(line) or line[2] == ":" else "%08X%s" % (int(line[:8], 16) + dropped, line[8:]) for line in lines] if dropped else lines
 
 
-def listing(samples: bytes, place: int, show: int, decoder: str) -> list:
+def listing(samples: bytes, place: int, show: int, decoder: str, record: dict) -> list:
 	"""The instructions before the one at place, that one and a few after it, from decode6502."""
 	before = collections.deque(maxlen=show)
 	lines = []
-	for line in decoded(samples, decoder):
+	for line in decoded(samples, decoder, record=record):
 		number = line.split(" : ")[0]
 		if len(number) != 8:
 			continue
@@ -482,7 +524,7 @@ def do_trigger(link: Link, args) -> int:
 	if args.show and samples:
 		if os.path.exists(args.decoder):
 			print("Cycles from there, address, instruction, and the registers after it:")
-			lines = [add_names(line, names) for line in listing(samples, place, args.show, args.decoder)]
+			lines = [add_names(line, names) for line in listing(samples, place, args.show, args.decoder, record)]
 			print("\n".join(lines))
 			if reached and not any(line.startswith("> ") for line in lines):
 				print("Warning: decode6502 has no instruction starting at that cycle: it may not have found its place in so few")

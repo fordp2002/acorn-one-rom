@@ -14,6 +14,7 @@ they aren't in the repository, and those cases are skipped without them.
 
 import concurrent.futures
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -32,11 +33,14 @@ DECODE = os.path.join(HERE, "..", "build", "decode_file")
 PROMPT = os.path.join(ONEROM, "captures", "master-mos350-prompt.bin")
 ROMS_BIN = os.path.join(ONEROM, "captures", "master-mos353-roms.bin")
 RESET_BIN = os.path.join(ONEROM, "captures", "master-first-reset.bin")
+DISC = os.path.join(ONEROM, "captures", "master-mos353-disc-read.bin")
 LOOP_BIN = os.path.join(ONEROM, "captures", "master-mos350-loop.bin")
-DECODE6502 = os.path.join(ONEROM, "..", "6502Decoder", "decode6502")
+DECODE6502 = os.environ.get("DECODE6502") or os.path.join(ONEROM, "..", "6502Decoder", "decode6502")
 LOOP = os.path.join(ONEROM, "tools", "check_loop.py")
+HAS_STATUS = os.path.exists(DECODE6502) and "--status" in subprocess.run([DECODE6502, "--help"], capture_output=True, text=True).stdout
 sys.path.insert(0, os.path.join(ONEROM, "tools"))
 import check_loop
+import onerom_trace
 CYCLES = 24000
 QUICK = ["--hold", "10", "--bytes", str(CYCLES)]
 
@@ -337,6 +341,27 @@ def bus_positions(name, pc):
 	return [int(line.split()[0]) for line in p.stdout.splitlines()]
 
 
+def check_start(got, record, whole):
+	"""decode6502 must follow a recording from its first instruction exactly as it does the
+	same cycles of whole, a longer one that it has had time to learn from. Returns how many
+	instructions that was."""
+	start = int(record["start_sample"])
+	begins = whole.index(got)
+	expect(begins > 30000, "there isn't enough before it")
+	if not HAS_STATUS:
+		return 0
+	full = [line for line in onerom_trace.decoded(whole[:begins + len(got)], DECODE6502) if not onerom_trace.is_fault(line)]
+	full = [(int(line[:8], 16) - begins, line[8:]) for line in full]
+	full = [item for item in full if item[0] > start]
+	lines = [(int(line[:8], 16), line[8:]) for line in onerom_trace.decoded(got, DECODE6502, record=record)]
+	expect(len(lines) > 5 and lines[0][0] == start + 1, "it doesn't begin with the first instruction", (record, lines[:3]))
+	# The One ROM may know more than the long recording shows.
+	for n, (one, other) in enumerate(zip(lines, full)):
+		expect(one[0] == other[0] and re.fullmatch(re.escape(other[1]).replace("\\?", "."), one[1]), "instruction %d is wrong" % n, (record, one, other))
+	expect(len(lines) == len(full), "they don't end together", (len(lines), len(full)))
+	return len(lines)
+
+
 def trigger(folder, bus):
 	"""Stop at an address in a program that goes round for ever."""
 	name = os.path.join(folder, "cap")
@@ -349,7 +374,7 @@ def trigger(folder, bus):
 	with Device(loop, "--board", "a", "--free-run", "yes") as device:
 		# The JSR that prints "K", 26 bytes of LDA and JSR in.
 		at = 0x3000 + 5 * 10 + 2
-		for options, before, after in (([], None, 1024), (["--before", "5001", "--after", "7"], 5001, 7), (["--before", "0", "--after", "1"], 0, 1), (["--before", "1000", "--after", "50000"], 1000, 50000), (["--before", "355904", "--after", "432"], 355904, 432)):
+		for options, before, after in (([], None, 1024), (["--before", "5001", "--after", "7"], 5001, 7), (["--before", "0", "--after", "1"], 0, 1), (["--before", "1000", "--after", "50000"], 1000, 50000), (["--before", "354896", "--after", "432"], 354896, 432)):
 			status, out = device.trace("trigger", "%x" % at, name, "--show", "3", "--seconds", "5", *options)
 			expect(status == 0 and "Reached &%04X\n" % at in out, "trigger %s" % options, out)
 			got = open(name + ".bin", "rb").read()
@@ -362,13 +387,19 @@ def trigger(folder, bus):
 			# Every byte, from before to after, is the bus's and nothing is missing.
 			start = (one.index(bytes([0xA9, ord("K")])) + 2 - place) % len(one)
 			expect(got == data[start:start + len(got)], "the recording differs from the bus")
+			if record["start_sample"] == str(place):
+				# It begins there, so these are the same.
+				expect(all(record["start_" + key] == record[key] for key in ("pc", "a", "x", "y", "s", "flags", "romsel", "acccon")), "the registers at the start are wrong", record)
 		status, out = device.trace("trigger", "4000", name, "--seconds", "0.3")
 		expect(status == 1 and "no instruction at &4000: time is up" in out, "an address that isn't reached", out)
 		got = open(name + ".bin", "rb").read()
 		history = int([line for line in device.trace("status")[1].splitlines() if line.startswith("history")][0].split()[-1])
-		expect(len(got) == history + 36864 and history == 356336, "%d cycles kept" % len(got))
+		# It begins with the first instruction that the One ROM knows the registers before.
+		expect(history <= len(got) <= history + 36864 and history == 355328, "%d cycles kept" % len(got))
 		start = data.index(got[:len(one)])
 		expect(got == data[start:start + len(got)], "the history is out of order")
+		record = record_of(name)
+		expect(int(record["start_sample"]) < 12 and record["start_pc"] != "unknown" and record["start_a"] != "unknown", "it doesn't say how that begins", record)
 		# Ctrl-C keeps the last cycles.
 		p = subprocess.Popen([sys.executable, TRACE, "--port", device.port, "--timeout", "60", "trigger", "4000", name, "--before", "4000", "--show", "0"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 		expect("Waiting" in p.stderr.readline(), "no message")
@@ -376,7 +407,7 @@ def trigger(folder, bus):
 		p.send_signal(signal.SIGINT)
 		out, err = p.communicate(timeout=60)
 		expect(p.returncode == 1 and "stopped by the PC" in out and 4000 <= os.path.getsize(name + ".bin") < 4004, "stopping with Ctrl-C", out + err)
-		for bad in (["--after", "0"], ["--after", "356337"], ["--before", "360000"]):
+		for bad in (["--after", "0"], ["--after", "355329"], ["--before", "360000"]):
 			status, out = device.trace("trigger", "4000", name, *bad)
 			expect(status == 1 and "Refused" in out, "%s accepted" % bad, out)
 
@@ -400,6 +431,27 @@ def trigger_master(folder, bus):
 		expect(record["gaps"] == "0" and record["mismatches"] == "0", "it lost its place", record)
 		if os.path.exists(DECODE6502):
 			expect("\n>       +0 :   %04X" % handler in out, "decode6502 doesn't agree", out)
+
+
+def start_state(folder, bus):
+	"""Recordings of a real Master can be followed from their first instruction."""
+	full = []
+
+	def one(job):
+		n, (source, address, options) = job
+		name = os.path.join(folder, "cap%d" % n)
+		with Device(source, "--board", "ac"[n % 2], "--free-run", "yes", "--phi2-lag", "2", "--hold", "1") as device:
+			status, out = device.trace("trigger", address, name, "--seconds", "5", "--after", "3000", "--show", "0", *options)
+			expect(status == 0, "trigger failed", out)
+		full.append(int(record_of(name)["cycles"]) > 400000)
+		return check_start(open(name + ".bin", "rb").read(), record_of(name), open(source, "rb").read())
+
+	# Different lengths, so that they begin in different places. FE4D is on the slow bus.
+	# By the 150th time the history has gone round.
+	jobs = [(source, "FE4D", ["--on", "access", "--count", str(count), "--before", str(before)]) for source, count in ((PROMPT, 12), (DISC, 12), (PROMPT, 150), (DISC, 150)) for before in (1, 1002, 5003, 20004)]
+	with concurrent.futures.ThreadPoolExecutor(4) as pool:
+		print("      instructions followed: " + ", ".join(map(str, pool.map(one, enumerate(jobs)))))
+	expect(sum(full) >= 8, "the history didn't go round", full)
 
 
 def access_bus(values, at=0x3000):
@@ -824,15 +876,15 @@ def trigger_stall(folder, bus):
 	expect(len(got) > 1000 and got in real, "%d bytes, not one piece of the bus" % len(got))
 
 
-CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, no_crc, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc, decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, decode_reset, vdu, trigger, watch, paging, tst, sequence, stack, cache, cache_paging, trigger_no_phi2, trigger_master, trigger_stall]
+CASES = [good, good_x2, rev_a, rev_a_divider, rev_a_wrong_pad, rev_a_swapped, free_run, no_crc, full_buffer, noisy_link, stuck_high, stuck_low, held_before, no_phi2, phi2_stops, swapped, no_pads, rom_from_pc, decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, decode_reset, vdu, trigger, start_state, watch, paging, tst, sequence, stack, cache, cache_paging, trigger_no_phi2, trigger_master, trigger_stall]
 
-NEED_RECORDINGS = [decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, trigger_master, trigger_stall]
+NEED_RECORDINGS = [decode_live, decode_stall, decode_no_phi2, decode_samples, decode_recordings, decode_starts, start_state, trigger_master, trigger_stall]
 
 
 def main() -> int:
 	failed = 0
 	cases = CASES
-	if not all(os.path.exists(name) for name in (PROMPT, ROMS_BIN, LOOP_BIN)):
+	if not all(os.path.exists(name) for name in (PROMPT, ROMS_BIN, LOOP_BIN, DISC)):
 		cases = [case for case in CASES if case not in NEED_RECORDINGS]
 		print("SKIPPED %d cases: they need recordings of a real Master in captures/" % len(NEED_RECORDINGS))
 	with tempfile.TemporaryDirectory() as top:

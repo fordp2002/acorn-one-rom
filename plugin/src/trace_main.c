@@ -23,9 +23,9 @@
 #include "trace_pio.h"
 
 #define VERSION_MAJOR		0
-#define VERSION_MINOR		10
-#define VERSION_PATCH		1
-#define VERSION_TEXT		"0.10.4"
+#define VERSION_MINOR		11
+#define VERSION_PATCH		0
+#define VERSION_TEXT		"0.11.0"
 
 #define TX_CHANNEL			ORA_LOG_CHANNEL_2
 #define RX_CHANNEL			ORA_LOG_CHANNEL_3
@@ -61,9 +61,10 @@
 // VDU bytes are sent when there are this many, or the first is this old.
 #define VDU_MAX				192u
 #define VDU_WAIT_MS			20u
-// The trigger's history: where it is after the ring, how much is copied to it at
+// The trigger's history: where it is after the ring and the snapshots, how much is copied to it at
 // a time, and how much follows the address if the PC doesn't say.
-#define HISTORY_OFFSET		(RING_SIZE + FAST_GUARD)
+#define SNAPSHOT_OFFSET		(RING_SIZE + FAST_GUARD)
+#define HISTORY_OFFSET		(SNAPSHOT_OFFSET + SNAPSHOT_BYTES)
 #define HISTORY_BURST		4096u
 #define DEFAULT_AFTER		1024u
 // The conditions of one trigger.
@@ -71,6 +72,12 @@
 // The copying is this far ahead of the decoding at most, which takes the place
 // of older bytes.
 #define HISTORY_SPARE		(RING_SIZE + HISTORY_BURST)
+// What the decoder knew is kept this often, for as far back as the history goes.
+// That must be less than HISTORY_SPARE, so that one from before what was asked for
+// is still there.
+#define SNAPSHOT_CYCLES		12288u
+#define SNAPSHOTS			36u
+#define SNAPSHOT_BYTES		1008u
 #define NO_GPIO				0xFFu
 #define NO_SLOT				0xFFu
 
@@ -125,6 +132,29 @@ struct Condition
 	uint32_t pos;
 };
 
+// The registers and flags before the instruction at a bus position, as in Decoder.
+typedef struct Snapshot Snapshot;
+struct Snapshot
+{
+	uint32_t pos;
+	int32_t pc;
+	int16_t a;
+	int16_t x;
+	int16_t y;
+	int16_t s;
+	int16_t romsel;
+	int16_t acccon;
+	int8_t n;
+	int8_t v;
+	int8_t d;
+	int8_t i;
+	int8_t z;
+	int8_t c;
+	uint8_t phase;
+	uint8_t phase_known;
+};
+_Static_assert(sizeof(Snapshot) * SNAPSHOTS == SNAPSHOT_BYTES, "SNAPSHOT_BYTES is wrong");
+
 typedef struct Trigger Trigger;
 struct Trigger
 {
@@ -157,6 +187,9 @@ struct Trigger
 	// The copy of the machine's RAM ends here, or 0 for none. It comes after the
 	// history.
 	uint32_t cache_limit;
+
+	// How many snapshots there have been. The next goes in the place taken % SNAPSHOTS.
+	uint32_t taken;
 };
 
 typedef struct State State;
@@ -1283,37 +1316,44 @@ static const char *cmd_get(void)
 	return NULL;
 }
 
-static void send_decoder(const Decoder *d)
+// The registers and flags, with names that begin with "start_" if start is set.
+static void send_registers(const Decoder *d, uint32_t start)
 {
-	static const char *const names[] = { "pc", "a", "x", "y", "s", "romsel", "acccon" };
+	static const char *const names[] = { "start_pc", "start_a", "start_x", "start_y", "start_s", "start_romsel", "start_acccon" };
+	const uint32_t skip = start ? 0u : 6u;
 	const int32_t values[] = { d->pc, d->a, d->x, d->y, d->s, d->romsel, d->acccon };
 	const int32_t flags[] = { d->n, d->v, d->d, d->i, d->z, d->c };
 	char text[7];
 
-	send_uint("instructions", d->instructions);
-	send_uint("interrupts", d->interrupts);
-	send_uint("checks", d->checks);
-	send_uint("mismatches", d->mismatches);
-	send_uint("unsure_cycles", d->unsure_cycles);
-	send_uint("in_step", d->in_step);
 	// A capital is set, a small letter clear.
 	for (uint32_t i = 0; i < 6u; i++)
 	{
 		text[i] = (flags[i] < 0) ? '?' : (char)("nvdizc"[i] - ((flags[i] != 0) ? 32 : 0));
 	}
 	text[6] = '\0';
-	send_text("flags", text);
+	send_text(&"start_flags"[skip], text);
 	for (uint32_t i = 0; i < 7u; i++)
 	{
 		if (values[i] < 0)
 		{
-			send_text(names[i], "unknown");
+			send_text(names[i] + skip, "unknown");
 		}
 		else
 		{
-			send_hex(names[i], (uint32_t)values[i]);
+			send_hex(names[i] + skip, (uint32_t)values[i]);
 		}
 	}
+}
+
+static void send_decoder(const Decoder *d)
+{
+	send_uint("instructions", d->instructions);
+	send_uint("interrupts", d->interrupts);
+	send_uint("checks", d->checks);
+	send_uint("mismatches", d->mismatches);
+	send_uint("unsure_cycles", d->unsure_cycles);
+	send_uint("in_step", d->in_step);
+	send_registers(d, 0);
 }
 
 // Bytes the machine has sent to its VDU.
@@ -1512,6 +1552,123 @@ static void cache_finish(Trigger *t, const Decoder *d)
 	send_uint("cache_restarts", (d->cache_clears != 0u) ? d->cache_clears - 1u : 0u);
 }
 
+// Keep what the decoder knows now, if it is time to.
+static void snapshot_take(Trigger *t, const Decoder *d)
+{
+	Snapshot *snapshots = ORA_SRAM_PTR(s.buffer_addr + SNAPSHOT_OFFSET);
+	Snapshot *p;
+
+	if (!d->in_step || ((t->taken != 0u) && (d->pos - snapshots[(t->taken - 1u) % SNAPSHOTS].pos < SNAPSHOT_CYCLES)))
+	{
+		return;
+	}
+	p = &snapshots[t->taken % SNAPSHOTS];
+	p->pos = d->pos;
+	p->pc = d->pc;
+	p->a = (int16_t)d->a;
+	p->x = (int16_t)d->x;
+	p->y = (int16_t)d->y;
+	p->s = (int16_t)d->s;
+	p->romsel = (int16_t)d->romsel;
+	p->acccon = (int16_t)d->acccon;
+	p->n = (int8_t)d->n;
+	p->v = (int8_t)d->v;
+	p->d = (int8_t)d->d;
+	p->i = (int8_t)d->i;
+	p->z = (int8_t)d->z;
+	p->c = (int8_t)d->c;
+	p->phase = (uint8_t)d->phase;
+	p->phase_known = (uint8_t)d->phase_known;
+	t->taken++;
+}
+
+// The last snapshot no later than from, or with later set the first one after it,
+// if the history from oldest on has it. Otherwise NULL.
+static const Snapshot *snapshot_find(const Trigger *t, uint32_t oldest, uint32_t from, uint32_t later)
+{
+	const Snapshot *snapshots = ORA_SRAM_PTR(s.buffer_addr + SNAPSHOT_OFFSET);
+	const Snapshot *best = NULL;
+	uint32_t count = (t->taken < SNAPSHOTS) ? t->taken : SNAPSHOTS;
+
+	// From the latest back.
+	for (uint32_t i = 1; i <= count; i++)
+	{
+		const Snapshot *p = &snapshots[(t->taken - i) % SNAPSHOTS];
+		int32_t place = (int32_t)(p->pos - oldest);
+
+		if ((place < 0) || ((uint32_t)place <= from))
+		{
+			return later ? best : ((place < 0) ? NULL : p);
+		}
+		best = p;
+	}
+	return later ? best : NULL;
+}
+
+// Send the registers before the first instruction in the bytes from "from" to
+// "end" of the history, so that they can be decoded from there. The history is
+// in order, but its bits aren't yet. This works it out again from the snapshot
+// before that. If there is none, it is the first instruction that has one.
+static void send_start(Trigger *t, uint32_t oldest, uint32_t from, uint32_t end)
+{
+	const Decoder *live = &((DecodeRam *)ORA_SRAM_PTR(s.buffer_addr + s.buffer_size))->decoder;
+	// No longer needed for what it was.
+	Decoder *d = &t->found;
+
+	for (uint32_t later = 0; later < 2u; later++)
+	{
+		const Snapshot *p = snapshot_find(t, oldest, from, later);
+
+		if (p == NULL)
+		{
+			continue;
+		}
+		*d = (Decoder){ 0 };
+		d->ring = ORA_SRAM_PTR(s.buffer_addr + HISTORY_OFFSET);
+		d->mask = 0xFFFFFFFFu;
+		d->table = live->table;
+		d->order = live->order;
+		d->stop = DECODE_UNKNOWN;
+		decode_restart(d, p->pos - oldest);
+		d->pc = p->pc;
+		d->a = p->a;
+		d->x = p->x;
+		d->y = p->y;
+		d->s = p->s;
+		d->romsel = p->romsel;
+		d->acccon = p->acccon;
+		d->n = p->n;
+		d->v = p->v;
+		d->d = p->d;
+		d->i = p->i;
+		d->z = p->z;
+		d->c = p->c;
+		d->phase = p->phase;
+		d->phase_known = p->phase_known;
+		d->in_step = 1;
+		d->settled = 1;
+		while ((d->pos < from) && (d->pos + DECODE_LOOKAHEAD <= t->copied - oldest) && d->in_step)
+		{
+			(void)s.decode.run(d, from - 1u, DECODE_BURST / 4u);
+			pause();
+		}
+		if (d->in_step && (d->pos >= from) && (d->pos < end))
+		{
+			send_uint("start_sample", d->pos - from);
+			if (d->phase_known)
+			{
+				send_uint("start_phase", d->phase);
+			}
+			else
+			{
+				send_text("start_phase", "unknown");
+			}
+			send_registers(d, 1);
+			return;
+		}
+	}
+}
+
 // Put the history in order, and make the part that was asked for the capture
 // that "get" sends.
 static void history_finish(Trigger *t)
@@ -1541,8 +1698,18 @@ static void history_finish(Trigger *t)
 	}
 	from = t->pos - oldest;
 	from = (from > t->before) ? ((from - t->before) & ~3u) : 0u;
+	if ((t->before >= t->size) && (t->held == t->size))
+	{
+		// As much as there is, but begin where the registers are known.
+		const Snapshot *first = snapshot_find(t, oldest, 0, 1);
+		if ((first != NULL) && (first->pos - oldest < t->pos - oldest))
+		{
+			from = (first->pos - oldest) & ~3u;
+		}
+	}
 	s.samples_addr = addr + from;
 	s.samples_bytes = end - oldest - from;
+	send_start(t, oldest, from, end - oldest);
 	unscramble_samples();
 	if (!t->reached && (t->steps[t->step].value < 0))
 	{
@@ -1696,7 +1863,8 @@ static const char *decode_live(uint32_t ms, uint32_t send_wrch, Trigger *t)
 			uint32_t kept_up = history_copy(t);
 			if (t->reached)
 			{
-				if (t->copied - t->pos >= t->after)
+				// send_start may need to look past the end.
+				if (t->copied - t->pos >= t->after + DECODE_LOOKAHEAD)
 				{
 					break;
 				}
@@ -1762,6 +1930,10 @@ static const char *decode_live(uint32_t ms, uint32_t send_wrch, Trigger *t)
 			clocks += hw_clocks() - began;
 			cycles += d->pos - from;
 			last_data = s.api.uptime();
+			if (t != NULL)
+			{
+				snapshot_take(t, d);
+			}
 			if ((result == DECODE_STOP) && (t != NULL))
 			{
 				t->reached = 1;
@@ -2026,6 +2198,7 @@ static const char *cmd_trigger(void)
 	t->step = 0;
 	t->hits = 0;
 	t->reached = 0;
+	t->taken = 0;
 	t->pos = 0;
 	t->fill = 0;
 	t->cache_limit = cache_limit;
