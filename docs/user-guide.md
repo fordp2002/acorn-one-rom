@@ -434,7 +434,7 @@ For a Master 128 with a second One ROM, a Fire 28 A, in its MegaROM socket. Its 
 
 To add a ROM from a disc to the library, press f4, then f2. Leave the power on until it says that the ROM is in the library.
 
-To make a collection of your own, press f5, choose one to start from, and press f2. Choose a slot, press RETURN, and choose a ROM for it. Then f3 saves it with a name. This is new: it has only been tried on emulated Masters. [More about the manager](reference/manager.md).
+To make a collection of your own, press f5, choose one to start from, and press f2. Choose a slot, press RETURN, and choose a ROM for it. Then f3 saves it with a name. [More about the manager](reference/manager.md).
 
 ## 10. When it goes wrong
 

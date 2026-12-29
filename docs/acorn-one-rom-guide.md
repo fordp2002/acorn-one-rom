@@ -445,7 +445,7 @@ Take these, with their tests:
 | 28 December 2026 | `MEGALIB` puts ROMs, collections and operating systems from the library in the MegaROM. Emulated Masters only |
 | 28 December 2026 | OS 1.20 from the library can have discs, with a DFS 2.26 that takes no second processor on. Tried on a real Master |
 | 28 December 2026 | The Master can save ROMs in the library, complete a save that the power interrupted, and delete. Saving was tried on a real Master the same day, the rest only on emulated ones |
-| 28 December 2026 | Collections can be made and changed on the Master. Emulated only |
+| 28 December 2026 | Collections can be made and changed on the Master. Tried on a real one on 29 December |
 | 28 December 2026 | `manager/manager.6502` does what `MEGAMAN` and `MEGALIB` do, in one ROM of 9.7 KB. On a real Master with MegaROM 3.53 it loads and saves ROMs, switches collections of ROMs, and starts MOS 3.20, MOS 3.50 and OS 1.20 |
 | 28 December 2026 | `onerom_files.py` works with a second processor on: `ls`, `put`, `get` and `deploy` on a real Master with DFS. ADFS in an emulator only |
 | 28 December 2026 | `manager/megaman.bas` shows what is in a Master's MegaROM, saves ROMs and changes them, from the Master itself. Tried on a real Master with MegaROM 3.53; MOS 3.20 in an emulator only |
