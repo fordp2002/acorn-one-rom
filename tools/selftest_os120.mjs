@@ -10,6 +10,7 @@
 // installed, which has OS 1.20, BASIC 2 and DFS 2.26 too. The Master's MOS images are in b-em's
 // layout, in OSROMS. SCREENS=FOLDER saves each screen there.
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -181,6 +182,12 @@ async function thereAndBack(mos) {
 	t.check("and the settings", cmos() === settings);
 }
 
+// The DFS that onerom_library.py makes, for a second processor
+function fromPython() {
+	const code = "import sys, dfs_for_master as d; sys.stdout.buffer.write(d.change(sys.stdin.buffer.read(), True))";
+	return execFileSync("python3", ["-c", code], { cwd: here, input: dfs226 });
+}
+
 // With no second processor, whatever GO120 is told
 async function discs(mos, use) {
 	const t = await start(mos, [["OS120", os120], ["BASIC2", basic2], ["DFS226", dfs226]]);
@@ -194,6 +201,12 @@ async function discs(mos, use) {
 	await t.remote(use, 1);
 	t.check("discs: OS 1.20 starts with a DFS", (await t.until("Acorn 1770 DFS", 60)) && t.screen().includes("BBC Computer 32K"));
 	t.save("discs");
+	const expected = fromPython();
+	if (use === "N") {
+		// BRA: GO120 leaves the code for a second processor there, but never runs it
+		expected[0x2ed9] = 0x80;
+	}
+	t.check("discs: the DFS is as onerom_library.py makes it", t.live().subarray(2 * BANK, 3 * BANK).equals(expected));
 	const dfs = Buffer.from(t.live().subarray(2 * BANK, 3 * BANK));
 	const changed = [...dfs].filter((byte, i) => byte !== dfs226[i]).length;
 	t.check("discs: only the disc hardware's bytes were changed", changed <= 31 + 4 + 6 + 5 + 9 + 60 + 1 + 1 && changed > 100 && t.live().subarray(0, BANK).equals(os120), changed);
@@ -318,7 +331,7 @@ async function secondProcessor(mos, where) {
 }
 
 // A sideways ROM that writes over the Tube code at each unknown command, as UMI 1.05 does. It
-// stops the second processor, unless it is unplugged: GO120 passes that on to OS 1.20
+// stops the second processor, unless it is unplugged: the ROM with *MASTER sees to that
 async function badRom(mos, unplugged) {
 	const t = await start(mos, [["OS120", os120], ["BASIC2", basic2], ["DFS226", dfs226]], {}, "inside");
 	const { m } = t;

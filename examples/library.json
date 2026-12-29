@@ -27,6 +27,19 @@
 			}
 		},
 		{
+			"name": "OS 1.20 COPRO",
+			"banks": {
+				"mos": "../roms/OS120.rom",
+				"10": {
+					"file": "../roms/DFS226.rom",
+					"name": "DFS226T",
+					"change": "dfs-for-master-tube"
+				},
+				"12": "../roms/BASIC2.rom",
+				"13": "../rom/os120_back.bin"
+			}
+		},
+		{
 			"name": "Writing",
 			"banks": {
 				"10": "../roms/VIEWSHEET.rom"

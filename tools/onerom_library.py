@@ -345,10 +345,10 @@ class Builder:
 		fields(row, ("file", "name", "change"), ("file",), "a ROM")
 		data = read_file(self.path(row["file"]), ROM_SIZE)
 		if "change" in row:
-			if row["change"] != "dfs-for-master":
-				raise LibraryError("the only change there is is dfs-for-master, not %s" % row["change"])
+			if row["change"] not in ("dfs-for-master", "dfs-for-master-tube"):
+				raise LibraryError("the only changes are dfs-for-master and dfs-for-master-tube, not %s" % row["change"])
 			try:
-				data = dfs_for_master.change(data)
+				data = dfs_for_master.change(data, row["change"] == "dfs-for-master-tube")
 			except ValueError as e:
 				raise LibraryError("%s %s" % (row["file"], e))
 		rom = Rom(row.get("name", os.path.splitext(os.path.basename(row["file"]))[0].upper()), data, flags)

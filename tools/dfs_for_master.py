@@ -2,10 +2,11 @@
 # Review before relying on it.
 """
 Change Acorn's DFS 2.26, for a Model B, to work a Master's disc controller under OS 1.20.
-It takes no second processor on, so OS 1.20 never uses one. onerom_library.py uses this.
+It either takes no second processor on, so OS 1.20 never uses one, or takes on the one that
+is there, inside the Master or outside. onerom_library.py uses this.
 
-These are the changes that manager/os120.bas makes when no second processor is wanted. It
-returns a changed copy: Acorn's file isn't touched.
+These are the changes that manager/os120.bas makes. It returns a changed copy: Acorn's file
+isn't touched.
 """
 
 import zlib
@@ -24,21 +25,27 @@ CHANGES = (
 	(0x111D, "29 2A 2D 2E", "25 26 35 36"),				# the drive select's values: the side bit has moved
 	(0x1115, None, "60"),								# RTS: the check for a controller ends before it wants a drive selected
 	(0x0CD0, "29 08 F0 02 A0 10", "20 BB BF EA EA EA"),	# JSR &BFBB: the density bit has moved too
-	(0x2ED7, "C9 FE 90", "C9 FE 80"),					# BRA for BCC: never answer the calls about a second processor
 )
+NEVER = ((0x2ED7, "C9 FE 90", "C9 FE 80"),)				# BRA for BCC: never answer the calls about a second processor
+TAKE = ((0x2EF8, "A9 AD 8D 20 02", "20 C4 BF EA EA"),)	# JSR &BFC4, where it takes one on
+# .tube in manager/os120.bas: is there one outside, or inside? Reset it, or don't take it on
+TUBE = bytes.fromhex(
+	"A9 00 8D 34 FE A8 A9 E0 8D E0 FE 4A 8D E0 FE A9 01 8D E0 FE 2C E0 FE D0 14 A9 81 8D E0 FE"
+	"AD E0 FE 4A 90 09 88 D0 E8 A9 AD 8D 20 02 60 AD 34 FE 49 10 D0 CE 8D 34 FE 68 68 A9 FF 60")
 
 
-def change(data: bytes) -> bytes:
+def change(data: bytes, second_processor: bool = False) -> bytes:
 	if zlib.crc32(data) != DFS_226:
 		raise ValueError("isn't Acorn's DFS 2.26")
 	rom = bytearray(data)
 	for at in HARDWARE:
 		assert rom[at + 1] & 0xF8 == 0x80 and rom[at + 2] == 0xFE
 		rom[at + 1] -= 0x5C
-	for at, old, new in CHANGES:
+	for at, old, new in CHANGES + (TAKE if second_processor else NEVER):
 		new = bytes.fromhex(new)
 		assert old is None or rom[at:at + len(new)] == bytes.fromhex(old)
 		rom[at:at + len(new)] = new
 	assert set(rom[FREE:]) == {0xFF}
-	rom[FREE:FREE + len(DENSITY)] = DENSITY
+	added = DENSITY + (TUBE if second_processor else b"")
+	rom[FREE:FREE + len(added)] = added
 	return bytes(rom)

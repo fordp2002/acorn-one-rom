@@ -671,6 +671,62 @@ async function os120discs(where) {
 	t.check("and its own DFS reads the file", Buffer.from(cpu.ramRomOs.subarray(0x3000, 0x7000)).equals(data));
 }
 
+// The same collection with the other DFS, which uses a second processor if there is one. A ROM
+// that writes over the Tube code at each unknown command, as UMI 1.05 does, is unplugged
+async function os120copro(where) {
+	const list = JSON.parse(fs.readFileSync(path.join(folder, "list.json")));
+	const { banks } = list.collections.find(({ name }) => name === "OS 1.20 DFS");
+	banks[10] = { file: "dfs226.rom", name: "DFS226T", change: "dfs-for-master-tube" };
+	list.collections = [{ name: "OS 1.20 COPRO", banks }];
+	file(`copro-${where}.json`, JSON.stringify(list));
+	const made = path.join(folder, `copro-${where}.bin`);
+	execFileSync("python3", [path.join(here, "make_test_library.py"), path.join(folder, `copro-${where}.json`), made]);
+	const image = Buffer.concat([fs.readFileSync(made), Buffer.alloc(0x200000, 0xff)]).subarray(0, 0x200000);
+	const lib = { directory: Buffer.from(image.subarray(DIRECTORY, DIRECTORY + 4096)), places: Buffer.from(image.subarray(PLACES_AT)) };
+	const t = await start(`os120 copro, second processor ${where}`, { tube: where, lib });
+	const { m, cpu } = t;
+	const at = cpu.romOffset + 5 * BANK;
+	await t.type("*UNPLUG 5", 1);
+	await t.type("*CONFIGURE NOTUBE", 1);
+	m.reset(true);
+	await m.runFor(8_000_000);
+	t.install();
+	// Not before this: MOS 3.50 clears sideways RAM at power-on
+	// CMP #4: BNE P%+7: PHA: LDA #0: STA &060A: PLA: RTS
+	cpu.ramRomOs.set([0, 0, 0, 0x4c, 0x12, 0x80, 0x82, 0x0c, 1, 0x42, 0x41, 0x44, 0, 0x28, 0x43, 0x29, 0, 0, 0xc9, 4, 0xd0, 7, 0x48, 0xa9, 0, 0x8d, 0x0a, 6, 0x68, 0x60], at);
+	const settings = JSON.stringify(cpu.cmos.store);
+	await t.open("F5");
+	await t.pick("OS 1.20 COPRO", "Go on?");
+	await t.key("KeyY", 8);
+	const there = where !== "neither";
+	const banner = there ? "Acorn TUBE" : "BBC Computer";
+	const size = there ? / 800 +8000/ : / 1900 +7C00/;
+	const right = () => t.has(banner) && t.has("Acorn 1770 DFS") && t.has("BASIC") && (m.readbyte(0x27a) === 0xff) === there;
+	t.check(there ? "OS 1.20 starts and uses it" : "OS 1.20 starts without one", (await t.until(banner)) && right());
+	const data = Buffer.from(Uint8Array.from({ length: 0x4000 }, (_, i) => (i * 7 + (i >> 8)) & 255));
+	const memory = there ? cpu.tube.memory : cpu.ramRomOs;
+	memory.set(data, 0x3000);
+	await t.type("*SAVE DATA 3000 7000", 12);
+	memory.fill(0, 0x3000, 0x7000);
+	await t.type("*LOAD DATA", 8);
+	t.check("16 KB written and read back", Buffer.from(memory.subarray(0x3000, 0x7000)).equals(data));
+	for (const [what, hard] of [["at first"], ["after Break", false], ["after a power-on reset", true]]) {
+		if (hard !== undefined) {
+			m.reset(hard);
+			await m.runFor(8_000_000);
+			t.check(`the same ${what}`, right());
+		}
+		const wrong = await t.type("*NOSUCH", 3);
+		const after = (await t.type("PRINT ~PAGE,~HIMEM", 2)) + (await t.type("*CAT", 4));
+		t.check(`an unknown command and *CAT ${what}`, wrong.includes("Bad command") && size.test(after) && after.includes("DATA"), wrong + after);
+		t.check(`only the unplugged ROM is out ${what}`, m.readbyte(TYPES + 5) === 0 && m.readbyte(TYPES + 10) !== 0 && m.readbyte(TYPES + 13) !== 0 && cpu.ramRomOs[at + 9] === 0x42);
+	}
+	t.check("the settings are as they were", JSON.stringify(cpu.cmos.store) === settings);
+	await t.type("*MASTER", 8);
+	t.check("*MASTER comes back", (await t.until("Acorn 1770 DFS")) && !t.wrong(stock).length, t.wrong(stock));
+	t.check("and the settings", JSON.stringify(cpu.cmos.store) === settings);
+}
+
 async function damage() {
 	const lib = library();
 	lib.places[100] ^= 1;
@@ -1112,6 +1168,9 @@ const tests = {
 	discs: () => os120discs("neither"),
 	discsinside: () => os120discs("inside"),
 	discsoutside: () => os120discs("outside"),
+	copro: () => os120copro("neither"),
+	coproinside: () => os120copro("inside"),
+	coprooutside: () => os120copro("outside"),
 	damage,
 	missing,
 	saving,

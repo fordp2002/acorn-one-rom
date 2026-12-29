@@ -9,8 +9,8 @@
 \ MegaROM with OS 1.20.
 \
 \ OS 1.20 takes no notice of *UNPLUG. A sideways ROM that writes over the Tube code hangs a
-\ second processor, so GO120 puts the setting for ROMs 0 to 7 in plugged_in, and this takes
-\ the others out of the MOS's table at each reset.
+\ second processor, so at each reset this reads the setting for ROMs 0 to 7, and takes those
+\ that are unplugged out of the MOS's table.
 \ ============================================================================
 
 CPU 1						\ 65C12: it is only for a Master
@@ -21,6 +21,11 @@ SWITCH_AT	= &2000
 RELOAD		= 254				\ see os_switch.6502
 OSWRCH		= &FFEE
 OSNEWL		= &FFE7
+PORT_B		= &FE40				\ the system VIA
+DIRECTION_B	= &FE42
+DIRECTION_A	= &FE43
+PORT_A		= &FE4F				\ with no handshake
+PLUGGED_IN	= 14 + 6			\ in the clock's RAM: bit 0 is ROM 0
 ROM_TABLE	= &2A1				\ the ROMs' types, or 0 for one that isn't there
 SERVICE_WORKSPACE	= 1				\ the first call of a reset that all ROMs get
 SERVICE_COMMAND	= 4
@@ -46,26 +51,10 @@ ORG &8000
 	CMP #SERVICE_HELP
 	BEQ help
 	CMP #SERVICE_WORKSPACE
-	BEQ unplug
-	RTS
+	BNE not_workspace
+	JMP unplug
 
-.unplug
-	PHA
-	PHX
-	LDA plugged_in
-	LDX #0
-
-.next_rom
-	LSR A
-	BCS leave_in
-	STZ ROM_TABLE, X
-
-.leave_in
-	INX
-	CPX #8
-	BNE next_rom
-	PLX
-	PLA
+.not_workspace
 	RTS
 
 .help
@@ -139,6 +128,71 @@ ORG &8000
 	LDA #0						\ claimed
 	RTS
 
+.unplug
+	PHA
+	PHX
+	JSR read_setting
+	LDX #0
+
+.next_rom
+	LSR A
+	BCS leave_in
+	STZ ROM_TABLE, X
+
+.leave_in
+	INX
+	CPX #8
+	BNE next_rom
+	PLX
+	PLA
+	RTS
+
+\ As MOS 3.20 and 3.50 read the clock's RAM. Bits 6 and 7 of port B are its chip enable and
+\ address strobe, which OS 1.20 has as inputs. Bits 1 and 2 of the latch that port B sets are
+\ read (not write) and data strobe. It is told to read first, and everything is put back
+.read_setting
+	PHP
+	SEI
+	PHY
+	LDA DIRECTION_A
+	PHA
+	LDA DIRECTION_B
+	PHA
+	LDA #&09					\ read
+	STA PORT_B
+	LDA #&02					\ data strobe low, and not enabled
+	STA PORT_B
+	LDA #&CF
+	STA DIRECTION_B
+	LDA #&82					\ address strobe high
+	STA PORT_B
+	LDA #&FF
+	STA DIRECTION_A
+	LDA #PLUGGED_IN
+	STA PORT_A
+	LDA #&C2					\ enabled
+	STA PORT_B
+	LDA #&42					\ it takes the address
+	STA PORT_B
+	STZ DIRECTION_A
+	LDA #&4A					\ data strobe high
+	STA PORT_B
+	LDY PORT_A
+	LDA #&42
+	STA PORT_B
+	LDA #&02
+	STA PORT_B
+	LDA #&0A					\ as OS 1.20 leaves it
+	STA PORT_B
+	PLA
+	STA DIRECTION_B
+	PLA
+	STA DIRECTION_A
+	TYA
+	PLY
+	PLP
+	RTS
+
 .name
 	EQUS "MASTER", 0
 
@@ -150,9 +204,6 @@ INCBIN "os_switch.bin"
 .end
 
 ASSERT end - switch_code <= 5 * 256
-SKIPTO &BFFF
-
-.plugged_in						\ bit 0 is ROM 0. As in the Master's CMOS RAM
-	EQUB &FF
+SKIPTO &C000
 
 SAVE "os120_back.bin", start, &C000

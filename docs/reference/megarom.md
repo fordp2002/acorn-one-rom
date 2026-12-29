@@ -135,7 +135,7 @@ Remote control needs a ROM made with this version of `rfs_rom.py --remote`, and 
 
 - *The disc controller:* a Model B has it at &FE84 and the drive select at &FE80, and a Master at &FE28 and &FE24, with the side and density bits in other places. The check for a controller no longer wants to see a drive selected.
 - *The second processor:* the code for it is in the DFS. If you don't want one, that code is switched off, and there is nothing to detect. If you do, the DFS makes sure that there is one, outside and then inside, and resets it. OS 1.20 alone would find one where there is none.
-- *Unplugged ROMs:* OS 1.20 takes no notice of `*UNPLUG`. `GO120` puts the setting for banks 0 to 7 in the ROM with `*MASTER`, which takes those ROMs out of OS 1.20's table at each reset. It is the setting when `GO120` runs. OS 1.20 from the library doesn't do this.
+- *Unplugged ROMs:* OS 1.20 takes no notice of `*UNPLUG`. The ROM with `*MASTER` reads the setting for banks 0 to 7 at each reset, as the Master's own MOS does, and takes those ROMs out of OS 1.20's table. A copy of that ROM made before 29 December 2026 doesn't.
 
 **If it hangs,** `onerom -s SERIAL control reboot` on the MegaROM's One ROM brings back the stored MegaROM. Then `onerom_remote.py rescue` resets the Master, and `onerom_remote.py power-on` clears what OS 1.20 left in memory: without it, the Master started with ADFS and no BASIC. Done once on a real Master.
 
