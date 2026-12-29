@@ -13,6 +13,7 @@ Each is a Markdown file for any AI. **Read the whole file before you start a tas
 | Run, test, copy or debug something on a real Master: type commands, read and write files and memory, see the screen, trace the 6502 | `.claude/skills/drive-master/SKILL.md` |
 | Change which disc image is in the Master's Gotek, or find out which is in | `.claude/skills/gotek-image/SKILL.md` |
 | Put files on a BBC Micro or Master with no disc, in a ROM | `.claude/skills/rfs-rom/SKILL.md` |
+| Measure a signal on a Master with an oscilloscope, when a fault looks electrical | `.claude/skills/scope-master/SKILL.md` |
 
 They need a shell on the PC that the One ROM is plugged into. Without one you can explain the steps, but not do them.
 

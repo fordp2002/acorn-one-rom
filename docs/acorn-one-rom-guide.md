@@ -457,6 +457,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 29 December 2026 | A skill for measuring a Master with an oscilloscope read over USB, with a program that marks bad reads on the user port. The trigger pulses were checked in an emulator only |
 | 29 December 2026 | Why an FPGA second processor's start-up message is damaged: it depends on the address on the bus before the read, and a 22 pF capacitor on its clock cures it. Measured on a real Master |
 | 29 December 2026 | 20 switches between collections on a real Master, through MOS 3.20, 3.50, 3.53 and OS 1.20. Every byte was right each time |
 | 29 December 2026 | The Master's saving, and `onerom_library.py`, work for a Fire 28 revision C or D as well as an A. C and D in One ROM's emulator only |

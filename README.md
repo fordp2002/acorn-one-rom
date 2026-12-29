@@ -140,7 +140,7 @@ No further tests are added until these are proven on hardware.
 | `tools/onerom_gotek.py` | Changes the disc image in a Gotek with FlashFloppy |
 | `tools/selftest_gotek.py` | Tests that against a pretend Gotek |
 | `AGENTS.md` | Where any AI should start: the skills below, and the rules for a real machine |
-| `.claude/skills/` | Instructions for an AI: driving a Master over USB, changing a Gotek's image, and making RFS ROMs |
+| `.claude/skills/` | Instructions for an AI: driving a Master over USB, changing a Gotek's image, making RFS ROMs, and measuring with an oscilloscope |
 | `examples/clear.6502` | A program with a bug, to try the debugger on |
 | `examples/letters.6502` | The same for a sideways ROM |
 | `examples/BUG` | The BASIC program with a bug that the user guide finds |
