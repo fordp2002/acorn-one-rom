@@ -370,18 +370,16 @@ def decoded(samples: bytes, decoder: str, accesses: bool = False, record: dict =
 	With accesses, before it come lines such as "Wr:   0070 = 9C" for its data, pointers and stack.
 
 	If the trigger's record says what the registers were at the start (plugin 0.11.0 on),
-	and decode6502 has --status, they are right from the first instruction."""
+	and decode6502 has --status, they are right from the first instruction.
+
+	If the One ROM had only just begun, it knows them only from later on, and no more than
+	decode6502 can find out. Then the whole recording is worth more than its beginning."""
 	status = {key: value for key, value in (record or {}).items() if key.startswith("start_")}
-	if "start_sample" in status:
+	if int(status.get("start_sample", FIRST_WITHIN + 1)) <= FIRST_WITHIN:
 		phases = [status["start_phase"]] if status.get("start_phase", "unknown") != "unknown" else ["0", "1"]
 		runs = [run_decoder(samples, decoder, accesses, {**status, "start_phase": phase}) for phase in phases]
 		if None not in runs:
-			lines = min(runs, key=lambda lines: sum(map(is_fault, lines)))
-			start = int(status["start_sample"])
-			if start > FIRST_WITHIN:
-				# The One ROM had only just begun. See what can be made of those before.
-				lines = decoded_cold(samples[:start], decoder, accesses) + lines
-			return lines
+			return min(runs, key=lambda lines: sum(map(is_fault, lines)))
 	return decoded_cold(samples, decoder, accesses)
 
 

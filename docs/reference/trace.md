@@ -55,7 +55,7 @@ From plugin 0.11.0, `NAME.txt` also says what the One ROM knew at the start of t
 
 | Line | Meaning |
 | --- | --- |
-| `start_sample` | Where the first instruction begins, counting from 0. It is within the first few cycles, unless the trigger came just after the One ROM started |
+| `start_sample` | Where the first instruction begins, counting from 0. It is within the first few cycles, unless the trigger came just after the One ROM started. Then our tools decode without these lines |
 | `start_pc`, `start_a`, `start_x`, `start_y`, `start_s` | The registers before it |
 | `start_flags` | The flags, as above |
 | `start_romsel` | ROMSEL: the sideways ROM, and whether ANDY is in |
