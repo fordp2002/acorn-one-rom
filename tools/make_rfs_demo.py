@@ -47,16 +47,17 @@ SPEED = basic([
 	(80, PRINT + '"8192 bytes in ";T%;" cs, ";819200' + DIV + 'T%;" bytes/s, ";E%;" errors"'),
 ])
 KEYS = b'PRINT "Typed by *EXEC";6*7\r'
+FILES = [
+	("HELLO", 0xFFFF1900, 0xFFFF8023, HELLO),
+	("SPEED", 0xFFFF1900, 0xFFFF8023, SPEED),
+	("BIG", 0xFFFF3000, 0xFFFF3000, big()),
+	("KEYS", 0, 0, KEYS),
+	("LOOP", 0xFFFF0000 + check_loop.ORG, 0xFFFF0000 + check_loop.ORG, check_loop.CODE),
+]
 
 
 def main():
-	rom = build_rom("ONEROM", [
-		("HELLO", 0xFFFF1900, 0xFFFF8023, HELLO),
-		("SPEED", 0xFFFF1900, 0xFFFF8023, SPEED),
-		("BIG", 0xFFFF3000, 0xFFFF3000, big()),
-		("KEYS", 0, 0, KEYS),
-		("LOOP", 0xFFFF0000 + check_loop.ORG, 0xFFFF0000 + check_loop.ORG, check_loop.CODE),
-	], remote="--remote" in sys.argv[1:-1])
+	rom = build_rom("ONEROM", FILES, remote="--remote" in sys.argv[1:-1])
 	with open(sys.argv[-1], "wb") as f:
 		f.write(rom)
 	print("Built %s" % sys.argv[-1])

@@ -31,6 +31,7 @@ They need a shell on the PC that the One ROM is plugged into. Without one you ca
 ## Where things are
 
 - `docs/user-guide.md`: setting up, wiring, finding a bug, and what to do when it goes wrong.
+- `docs/trace-setup.md`: setting up a Trace One ROM from a ready-made file in `trace-one-rom/`.
 - `docs/onemegarom-setup.md`: setting up a new OneMegaROM with only Chrome or Edge. Its page and discs are in `onemegarom/`.
 - `docs/onemegarom-manual.md`: the ROM library, for whoever uses the Master, with pictures.
 - `docs/windows-and-mac.md`: setting up the OneMegaROM without Linux. The rest is for Linux.
@@ -45,7 +46,7 @@ Every tool in `tools/` that is run from the command line has `--help`.
 ## Changing this repository
 
 - Keep what depends on the system in `tools/onerom_system.py`. `tools/onerom_library.py` must work on Windows and a Mac.
-- The built ROMs and Host Control that users need are committed, though `.gitignore` names them. After changing their source, build and commit them too. After a change to `host_control_master/`, run `tools/make_loader_page.py` as well: the page has Host Control in it.
+- The built ROMs and Host Control that users need are committed, though `.gitignore` names them. After changing their source, build and commit them too. After a change to `host_control_master/`, run `tools/make_loader_page.py` as well: the page has Host Control in it. After a change to `plugin/` or `rom/rfs_header.6502`, build, then run `tools/make_trace_firmware.py`.
 - Try it without the real machine first. These need no hardware: `tools/selftest_system.py`, `tools/selftest_remote.py`, `tools/selftest_files.py`, `tools/selftest_gotek.py`, `tools/selftest_change_megarom.py`, `tools/selftest_program_megarom.py`, `tools/selftest_library.py`, and `make -C plugin test`. Code that runs on the Acorn is tested in jsbeeb with `tools/selftest_*.mjs`, and the MegaROM's One ROM's with `make -C host_control_master test`.
 - **Never commit** Acorn's ROMs, recordings of a machine (they contain parts of them), or One ROM serial numbers. This repository is public.
 - Say what was tested on a real machine and what only in an emulator.

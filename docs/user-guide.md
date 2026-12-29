@@ -71,6 +71,8 @@ export ONEROM=onerom
 
 ## 3. Make the ROM
 
+**There is a quicker way for revisions C and D:** [program a ready-made file](trace-setup.md) from Chrome or Edge. It has everything that this guide uses, so you can then go on from section 5. The rest of this section and the next are for making your own.
+
 The One ROM serves a 16 KB ROM that holds your files. We'll put in one example, `examples/BUG`, a short BASIC program with a bug to find later. It is plain text, and the Master wants a different end of line, so convert it first:
 
 ```

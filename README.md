@@ -140,6 +140,8 @@ No further tests are added until these are proven on hardware.
 | `tools/check_loop.py` | Checks a capture of the demo ROM's `LOOP` program |
 | `tools/selftest_rfs.mjs` | Runs the demo ROM on emulated machines |
 | `docs/user-guide.md` | How to set it up and use it on a Master |
+| `docs/trace-setup.md` | From a new One ROM, revision C or D, to a Trace One ROM, with a ready-made file |
+| `trace-one-rom/` | The ready-made files. `tools/make_trace_firmware.py` makes them, and `tools/selftest_trace_rom.mjs` tests their ROM on emulated Masters. They have trace plugin 0.10.4 until 0.11.0 has been tried on a real Master, so the test says that they are out of date |
 | `docs/onemegarom-setup.md` | From a new One ROM to a Master that starts from it, step by step, with only Chrome or Edge |
 | `onemegarom/` | What that needs: `onemegarom.html`, the page that puts your own MegaROM in our firmware, and a disc for DFS (`.ssd`) or ADFS (`.adl`) |
 | `tools/make_loader_page.py`, `tools/loader_page.html`, `tools/make_discs.py` | Make those |
