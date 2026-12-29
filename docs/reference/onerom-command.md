@@ -11,7 +11,14 @@ Switch to a collection of ROMs from the command line, a program or a `!BOOT` fil
 **It needs** two things, and the older versions of both don't have it:
 
 - the MegaROM's One ROM programmed with the Host Control in `host_control_master/`, and a library
-- a ROM made with `rfs_rom.py --remote`, in a slot that isn't part of the MegaROM. Being outside it, it is there with every collection
+- `*ONEROM` itself, in one of two forms:
+
+| | Needs | Good for |
+| --- | --- | --- |
+| **A ROM** made with `rfs_rom.py --remote` | A slot that isn't part of the MegaROM, such as another One ROM's. Being outside it, it is there with every collection | Working with no disc, and from the PC |
+| **[A file](#as-a-file-on-a-disc)** called `ONEROM` | A disc | A Master with nowhere to put another ROM |
+
+You type the same for both. If you have both, the ROM answers. `*RUN ONEROM LIST` runs the file.
 
 | Type | Does |
 | --- | --- |
@@ -32,6 +39,19 @@ Switch to a collection of ROMs from the command line, a program or a `!BOOT` fil
 - **Not with OS 1.20,** where it isn't a command. `*MASTER` comes back from that.
 - **From the PC:** `tools/onerom_remote.py run '*ONEROM LIST'`. For another OS use `type '*ONEROM RESTART MOS 3.20'`: remote control can't press Escape or Ctrl-Break while the Master waits. If it is waiting, `rescue --anyway` starts the other OS, with the RESET lead.
 
+## As a file on a disc
+
+It is `rom/onerom_file.bin`, 1 KB. `./build.sh` puts it on `manager/build/megaman.ssd` as `ONEROM`. To put it on another disc, copy it from there, or from the PC:
+
+```
+tools/onerom_files.py put rom/onerom_file.bin ONEROM --load FFFF0900 --exec FFFF0900
+```
+
+- **Have it on each disc you use,** in the current directory or the library: `*ONEROM` runs whatever file of that name the filing system finds.
+- **Your program is kept,** as with the ROM. It loads at &0900 to &0CFF, so it does lose sound envelopes 5 to 16, and mustn't be used while the serial port or a cassette is.
+- **Each command is a disc access,** so it takes a little longer.
+- **Not on a BBC B, or with OS 1.20:** it says `Not a Master`.
+
 ## Messages
 
 Each is an error, number 199, so `ON ERROR` sees it. None of them changes what is running.
@@ -48,6 +68,8 @@ Each is an error, number 199, so `ON ERROR` sees it. None of them changes what i
 | `No answer from the MegaROM's One ROM` | There isn't one, or it has the stock Host Control |
 | `No room for replies in ROMs 9 to 11` | What is running now fills all three |
 | `The *ONEROM ROM is too old` | Make the ROM again with `rfs_rom.py` |
+
+The file is short of room, so some of its messages are shorter: `Old Host Control`, `No answer from One ROM`, `No room to reply` and `Old ONEROM file`.
 
 ## How it works
 
@@ -75,11 +97,11 @@ It puts the line in a RAM slot that isn't being served, with `SLOT_POKE`, and se
 - **What it borrows is put back** after each reply, before anything is printed: 512 bytes at &0400, for the part that has to run from RAM, and &70 to &8F. It keeps them in HAZEL at &DD00 to &DEFF, which the MOS leaves for `*` commands, and on the stack. &A8 to &AF are for `*` commands, and aren't put back.
 - **The ROMs in use** go with the first `DO_LINE`, as the One ROM can't see them: the language, and each ROM that a vector points to.
 
-Source: `rom/onerom_command.6502` in the ROM, `rom/onerom_ram.6502` and `rom/onerom_wait.6502` in RAM, and `host_control_master/command.patch` in the One ROM.
+Source: `rom/onerom_command.6502` in the ROM, `rom/onerom_ram.6502` and `rom/onerom_wait.6502` in RAM, and `host_control_master/command.patch` in the One ROM. `rom/onerom_file.6502` is the file: it does what the first three do, in 1,023 of the 1,024 bytes there are. It talks to the One ROM from where it was loaded, so it borrows nothing but zero page.
 
 ## Tests
 
 - `make -C host_control_master test` runs the real plugin and One ROM's firmware in its emulator. Six of its tests are of this.
-- `node tools/selftest_onerom.mjs` runs 119 checks of the ROM on emulated Masters with MOS 3.20, 3.50 and 3.53, and with a second processor on. A stand-in gives the One ROM's replies.
+- `node tools/selftest_onerom.mjs` runs 119 checks of the ROM and 122 of the file, on emulated Masters with MOS 3.20, 3.50 and 3.53, and with a second processor on. The file was on a DFS disc. A stand-in gives the One ROM's replies.
 
-On a real Master on 29 December 2026, `COLLECT` switched to Music, Wordwise, Logo and back to the stored MegaROM, and `RESTART STORED` started it again. Every byte served was right each time, and a BASIC program and its variable were kept. It refused MOS 3.20, and BASIC 2 while in BASIC. The last crashed the Master until it was corrected: see [the guide](../acorn-one-rom-guide.md). `RESTART` started MOS 3.20, MOS 3.50 and OS 1.20, each ready within 6 seconds, and `*MASTER` came back from the last. It has never been tried with a real second processor on. Names worked without `COLLECT` too. A collection with the name of a command has only been tried in One ROM's emulator. (`COLLECT` refused a change that needs a restart until version 11 of the ROM.) Then `*ONEROM BASIC 2` and `*ONEROM MOS 3.20` waited: Escape went back with the program, its variable, the clock and the disc all right, and Ctrl-Break started MOS 3.20. A plain Break there has only been tried in emulators.
+**The file has only been tried in emulators,** and not with ADFS. The rest of this is about the ROM. On a real Master on 29 December 2026, `COLLECT` switched to Music, Wordwise, Logo and back to the stored MegaROM, and `RESTART STORED` started it again. Every byte served was right each time, and a BASIC program and its variable were kept. It refused MOS 3.20, and BASIC 2 while in BASIC. The last crashed the Master until it was corrected: see [the guide](../acorn-one-rom-guide.md). `RESTART` started MOS 3.20, MOS 3.50 and OS 1.20, each ready within 6 seconds, and `*MASTER` came back from the last. It has never been tried with a real second processor on. Names worked without `COLLECT` too. A collection with the name of a command has only been tried in One ROM's emulator. (`COLLECT` refused a change that needs a restart until version 11 of the ROM.) Then `*ONEROM BASIC 2` and `*ONEROM MOS 3.20` waited: Escape went back with the program, its variable, the clock and the disc all right, and Ctrl-Break started MOS 3.20. A plain Break there has only been tried in emulators.

@@ -17,4 +17,7 @@ IF RFS
 	PUTBASIC "build/megalib.bas", "MEGALIB"
 	PUTFILE "../rom/library.bin", "LIBCODE", &5000, &5000
 	PUTFILE "../rom/os120_back.bin", "BACK", &8000, &8000
+	\ *ONEROM, for a Master that doesn't have the ROM with it. It loads in the Master, not in a
+	\ second processor
+	PUTFILE "../rom/onerom_file.bin", "ONEROM", &30900, &30900
 ENDIF

@@ -121,6 +121,7 @@ No further tests are added until these are proven on hardware.
 | `manager/manager.6502`, `manager/talk.6502` | The manager with its library screens as one sideways ROM, `*MEGAROM`: see the [reference](docs/reference/manager.md). `./build.sh` makes `manager/build/manager.rom`. |
 | `tools/selftest_manager_rom.mjs` | Tests it on emulated Masters |
 | `rom/onerom_command.6502`, `rom/onerom_ram.6502`, `rom/onerom_wait.6502`, `rom/onerom_defs.6502` | `*ONEROM`, in the ROM with remote control: see the [reference](docs/reference/onerom-command.md) |
+| `rom/onerom_file.6502`, `rom/onerom_file.bin` | `*ONEROM` as a file on a disc, for a Master with nowhere to put that ROM |
 | `tools/selftest_onerom.mjs` | Tests it on emulated Masters |
 | `tools/dfs_for_master.py` | Changes DFS 2.26 for OS 1.20 on a Master, for the library |
 | `manager/megalib.bas`, `rom/library.6502` | The manager's library screens, and their machine code: see the [reference](docs/reference/library.md#on-the-master). Not tried on a real Master |

@@ -2,9 +2,11 @@
 // Review before relying on it.
 //
 // Test *ONEROM, in the remote control ROM, on emulated Masters with a stand-in for the One
-// ROM. What the One ROM makes of a command is tested in host_control_master/.
+// ROM, and as a file on a disc. What the One ROM makes of a command is tested in
+// host_control_master/.
 //
-//   node tools/selftest_onerom.mjs [mos320|mos350|mos353|tube|waits|waitstube|others] ...
+//   node tools/selftest_onerom.mjs [mos320|mos350|mos353|tube|waits|waitstube|others|file320|
+//       file350|file353|filetube|filewaits|filewaitstube|fileothers] ...
 //
 // Build first, with ./build.sh. JSBEEB and OSROMS are as in selftest_manager_rom.mjs.
 
@@ -26,6 +28,7 @@ const TYPES = 0x2a1;
 const OWN = 8; // MOS 3.5 clears 4 to 7 at power-on
 const [DONE, MORE, ERROR, SWITCH, RESTART, WAIT] = [0, 1, 2, 3, 4, 5];
 const remote = fs.readFileSync(path.join(here, "../rom/rfs_demo_remote.rom"));
+const program = fs.readFileSync(path.join(here, "../rom/onerom_file.bin"));
 const image = (name) => fs.readFileSync(path.join(osroms, `${name}.rom`));
 let failed = 0;
 
@@ -45,7 +48,7 @@ function madeUp(title) {
 	return rom;
 }
 
-async function start(name, { os = "mos350", model = "Master", tube = false, device = true, faults = {} } = {}) {
+async function start(name, { os = "mos350", model = "Master", tube = false, device = true, file = false, faults = {} } = {}) {
 	const m = new TestMachine(model, { tube });
 	await m.initialise();
 	const cpu = m.processor;
@@ -64,10 +67,19 @@ async function start(name, { os = "mos350", model = "Master", tube = false, devi
 		cpu.ramRomOs.set(stock.subarray(0, BANK), cpu.osOffset);
 		cpu.ramRomOs.set(stock.subarray(BANK), cpu.romOffset + 9 * BANK);
 	}
-	cpu.ramRomOs.set(remote, cpu.romOffset + own * BANK);
+	if (!file) {
+		cpu.ramRomOs.set(remote, cpu.romOffset + own * BANK);
+	}
 	// An empty disc, as the filing system looks there for a command that no ROM knows
 	const disc = Buffer.alloc(200 * 1024);
 	disc.set([800 >> 8, 800 & 255], 0x106);
+	if (file) {
+		// Its top address bits say to load it in the Master, not the second processor
+		disc.write("ONEROM $", 8, "latin1");
+		disc[0x105] = 8;
+		disc.set([0, 9, 0, 9, program.length & 255, program.length >> 8, 0xcc, 2], 0x108);
+		disc.set(program, 0x200);
+	}
 	cpu.fdc.loadDisc(0, discFor("a.ssd", disc));
 	m.reset(true);
 	await m.runFor(8_000_000);
@@ -83,7 +95,7 @@ async function start(name, { os = "mos350", model = "Master", tube = false, devi
 	t.type = async (line, seconds = 2) => {
 		said.length = 0;
 		await m.type(line);
-		await m.runFor(seconds * 2_000_000);
+		await m.runFor((seconds + (file ? 2 : 0)) * 2_000_000);
 		// Without the echo
 		return Buffer.from(said).toString("latin1").slice(line.length);
 	};
@@ -103,8 +115,8 @@ function build(t, slot, roms) {
 	}
 }
 
-async function commands(name, { os = name, tube = false } = {}) {
-	const t = await start(name, { os, tube });
+async function commands(name, { os = name, tube = false, file = false } = {}) {
+	const t = await start(name, { os, tube, file });
 	const { m, cpu } = t;
 	await t.type("10 PRINT \"kept\"", 1);
 
@@ -138,27 +150,29 @@ async function commands(name, { os = name, tube = false } = {}) {
 	let before;
 	const differ = [];
 	const watch = cpu.debugInstruction.add((pc) => {
-		const inRom = (cpu.romsel & 15) === OWN && pc >= 0x8000 && pc < 0xc000;
+		const inRom = file || ((cpu.romsel & 15) === OWN && pc >= 0x8000 && pc < 0xc000);
 		if (inRom && pc === entry) {
 			before = [t.bytes(0x70, 0xa8), t.bytes(0x400, 0x800), t.bytes(0xf6, 0xfa), m.readbyte(0xfe34) & 0x7f];
 		}
 		return false;
 	});
-	const entry = 0x8000 + remote.indexOf(Buffer.from([0x84, 0xaf, 0x20]));
+	// The file changes &F6, which only the RFS keeps anything in
+	const entry = file ? 0x900 : 0x8000 + remote.indexOf(Buffer.from([0x84, 0xaf, 0x20]));
 	const after = () => {
 		const now = [t.bytes(0x70, 0xa8), t.bytes(0x400, 0x800), t.bytes(0xf6, 0xfa), m.readbyte(0xfe34) & 0x7f];
-		before.forEach((was, i) => (Buffer.isBuffer(was) ? !was.equals(now[i]) : was !== now[i]) && differ.push(i));
+		before.forEach((was, i) => !(file && i === 2) && (Buffer.isBuffer(was) ? !was.equals(now[i]) : was !== now[i]) && differ.push(i));
 	};
 	const leave = cpu.debugInstruction.add((pc) => {
 		// The end of *ONEROM: PLA TAY PLA LDA #0 RTS
-		if (before && (cpu.romsel & 15) === OWN && pc === done) {
+		if (before && (file || (cpu.romsel & 15) === OWN) && pc === done) {
 			after();
 			before = null;
 			left++;
 		}
 		return false;
 	});
-	const done = 0x8000 + remote.indexOf(Buffer.from([0x68, 0x85, 0xf6, 0xa6, 0xf4, 0x68, 0xa8, 0x68, 0xa9, 0, 0x60]), entry - 0x8000) + 10;
+	// Or DEC &A8: BEQ: RTS
+	const done = file ? 0x900 + program.indexOf(Buffer.from([0xc6, 0xa8, 0xf0])) + 4 : 0x8000 + remote.indexOf(Buffer.from([0x68, 0x85, 0xf6, 0xa6, 0xf4, 0x68, 0xa8, 0x68, 0xa9, 0, 0x60]), entry - 0x8000) + 10;
 	let left = 0;
 	await t.type("*ONEROM LONG", 3);
 	t.line = () => ({ kind: DONE });
@@ -191,7 +205,7 @@ async function commands(name, { os = name, tube = false } = {}) {
 	let parts2 = 0;
 	t.line = () => (parts2++, { kind: MORE, next: [1, 1], text: "again " });
 	await m.type("*ONEROM FOREVER");
-	await m.runFor(2_000_000);
+	await m.runFor(file ? 6_000_000 : 2_000_000);
 	m.keyDown("Escape");
 	await m.runFor(400_000);
 	m.keyUp("Escape");
@@ -235,10 +249,11 @@ async function commands(name, { os = name, tube = false } = {}) {
 }
 
 // It switches, and waits for a reset or Escape
-async function waits(name, { os = "mos353", tube = false } = {}) {
+async function waits(name, { os = "mos353", tube = false, file = false } = {}) {
 	const other = "mos320";
-	const t = await start(name, { os, tube, faults: { slots: 3 } });
+	const t = await start(name, { os, tube, file, faults: { slots: 3 } });
 	const { m, cpu } = t;
+	const [low, high] = file ? [0x900, 0xd00] : [0x400, 0x600];
 	const ask = async () => {
 		t.line = (line, next, value, slot) => {
 			if (!next) {
@@ -257,8 +272,9 @@ async function waits(name, { os = "mos353", tube = false } = {}) {
 		await m.runFor(2_000_000);
 		return early;
 	};
-	// BASIC has what was typed from &700
-	const kept = () => [t.bytes(0x70, 0xa8), t.bytes(0x400, 0x700), t.bytes(TYPES, TYPES + 16), cpu.sysvia.ier, cpu.uservia.ier, cpu.sysvia.ddra];
+	// BASIC has what was typed from &700. The file leaves port A as an input or an output:
+	// the MOS does too, and always sets it before use
+	const kept = () => [t.bytes(0x70, 0xa8), t.bytes(0x400, 0x700), t.bytes(TYPES, TYPES + 16), cpu.sysvia.ier, cpu.uservia.ier, file || cpu.sysvia.ddra];
 	await t.type("10 PRINT \"kept\"", 1);
 
 	// From each slot, as the one to go back to isn't always the first that is spare
@@ -270,11 +286,11 @@ async function waits(name, { os = "mos353", tube = false } = {}) {
 		const before = kept();
 		const got = await ask();
 		const during = t.device.active;
-		t.check(`slot ${slot}: it says so, switches and waits`, got.endsWith("Press Ctrl-Break\r\n") && during !== slot && cpu.pc >= 0x400 && cpu.pc < 0x600, [got, during, cpu.pc]);
+		t.check(`slot ${slot}: it says so, switches and waits`, got.endsWith("Press Ctrl-Break\r\n") && during !== slot && cpu.pc >= low && cpu.pc < high, [got, during, cpu.pc]);
 		m.keyDown("Space");
 		await m.runFor(1_000_000);
 		m.keyUp("Space");
-		t.check(`slot ${slot}: another key does nothing`, t.device.active === during && cpu.pc >= 0x400 && cpu.pc < 0x600, [t.device.active, cpu.pc]);
+		t.check(`slot ${slot}: another key does nothing`, t.device.active === during && cpu.pc >= low && cpu.pc < high, [t.device.active, cpu.pc]);
 		const said = [];
 		m.onVduChar((c) => said.push(c));
 		const early = await escape();
@@ -346,6 +362,25 @@ async function others() {
 	t.check("it isn't a command there", /Bad command|not found/i.test(got), got);
 }
 
+async function fileothers() {
+	const file = true;
+	const cases = [
+		["an older Host Control", { faults: { line: null } }, "Old Host Control"],
+		["no One ROM", { device: false }, "No answer from One ROM"],
+		["a stuck One ROM", { faults: { hangsOn: "129,6" } }, "No answer from One ROM"],
+		["full", { faults: { full: true } }, "No room to reply"],
+		["a new kind of reply", {}, "Old ONEROM file"],
+		["a Model B", { os: null, model: "B-DFS1.2", device: false }, "Not a Master"],
+	];
+	await Promise.all(cases.map(async ([name, options, says]) => {
+		const t = await start(`file, ${name}`, { ...options, file });
+		t.line = () => ({ kind: 6, text: "?" });
+		const got = await t.type("*ONEROM LIST", name.includes("stuck") ? 25 : 4);
+		t.check(`says ${says}`, got.includes(says), got);
+		t.check("and goes on", (await t.type("PRINT 6*7", 1)).includes("42"));
+	}));
+}
+
 const tests = {
 	mos320: () => commands("mos320"),
 	mos350: () => commands("mos350"),
@@ -354,6 +389,13 @@ const tests = {
 	waits: () => waits("waits"),
 	waitstube: () => waits("waitstube", { tube: true }),
 	others,
+	file320: () => commands("file320", { os: "mos320", file: true }),
+	file350: () => commands("file350", { os: "mos350", file: true }),
+	file353: () => commands("file353", { os: "mos353", file: true }),
+	filetube: () => commands("filetube", { os: "mos353", tube: true, file: true }),
+	filewaits: () => waits("filewaits", { file: true }),
+	filewaitstube: () => waits("filewaitstube", { tube: true, file: true }),
+	fileothers,
 };
 const wanted = process.argv.slice(2);
 await Promise.all((wanted.length ? wanted : Object.keys(tests)).map((name) => tests[name]()));

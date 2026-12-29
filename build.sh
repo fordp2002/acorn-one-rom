@@ -9,6 +9,8 @@ echo "Built rom/trace_test_rom.bin ($(wc -c < trace_test_rom.bin) bytes) and rom
 echo "Built rom/rfs_header.bin ($(wc -c < rfs_header.bin) bytes)"
 "${BEEBASM:-beebasm}" -i onerom_ram.6502
 "${BEEBASM:-beebasm}" -i onerom_wait.6502
+"${BEEBASM:-beebasm}" -i onerom_file.6502
+echo "Built rom/onerom_file.bin ($(wc -c < onerom_file.bin) bytes)"
 "${BEEBASM:-beebasm}" -i rfs_header.6502 -D REMOTE=1
 echo "Built rom/rfs_remote.bin ($(wc -c < rfs_remote.bin) bytes)"
 "${BEEBASM:-beebasm}" -i megarom_reader.6502
