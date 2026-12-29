@@ -4,9 +4,9 @@
 
 [Reference guide](README.md) · **On the Master:** `*MEGAROM`
 
-**Tried on a real Master** with MegaROM 3.53 and DFS, on 28 December 2026: the slots and details, saving ViewSheet, a rehearsal, putting another ROM in its place and putting it back. The library's lists too, and switching to a collection with two ROMs changed and back. Then MOS 3.20, MOS 3.50 and OS 1.20 from the library, and with MOS 3.20 running, a ROM in slot A. Every byte of the ROMs compared was right: all of 9 to 15 for MOS 3.20, 3.50 and 3.53. Adding a ROM from a disc to the library took about 11 seconds, and it was right in flash with nothing else changed. **Tried on emulated Masters only:** completing a save after the power failed, deleting, loading files with MOS 3.20, and a second change that puts back a stored ROM.
+**Tried on a real Master** with MegaROM 3.53 and DFS, on 28 December 2026: the slots and details, saving ViewSheet, a rehearsal, putting another ROM in its place and putting it back. The library's lists too, and switching to a collection with two ROMs changed and back. Then MOS 3.20, MOS 3.50 and OS 1.20 from the library, and with MOS 3.20 running, a ROM in slot A. Every byte of the ROMs compared was right: all of 9 to 15 for MOS 3.20, 3.50 and 3.53. Adding a ROM from a disc to the library took about 11 seconds, and it was right in flash with nothing else changed. **Tried on emulated Masters only:** completing a save after the power failed, making collections, deleting, loading files with MOS 3.20, and a second change that puts back a stored ROM.
 
-It shows what is in the MegaROM, saves its ROMs as files, and puts other ROMs in: from files, or from the [library](library.md) in the One ROM's flash. Those changes last until the power goes off. It can also [add a ROM to the library](#adding-a-rom-to-the-library), which stays.
+It shows what is in the MegaROM, saves its ROMs as files, and puts other ROMs in: from files, or from the [library](library.md) in the One ROM's flash. Those changes last until the power goes off. It can also [add a ROM to the library](#adding-a-rom-to-the-library) and [make a collection](#making-a-collection), which stay.
 
 One 16 KB sideways ROM does what [`MEGAMAN`](megarom.md#the-manager) and [`MEGALIB`](library.md#on-the-master) do in BASIC. This is to take their place.
 
@@ -31,7 +31,7 @@ It needs a Master 128 with its second processor off. Changing a ROM needs a One 
 | Up, down | Choose a slot | Choose one. Left and right go by the page |
 | RETURN | Details of the ROM | On a ROM: asks which slot to put it in. On a collection: switches to it. On an unfinished ROM: completes it |
 | f1 | OS 1.20: goes to BASIC and runs [`GO120`](megarom.md#os-120-on-a-master) from the disc | Changes between ROMs and collections |
-| f2 | Load a file into the slot | On the ROMs: add a file to the library |
+| f2 | Load a file into the slot | On the ROMs: add a file to the library. On the collections: make one from the one chosen |
 | f3 | Save the ROM as a file, and check the file | Delete the ROM or the collection |
 | f4 | The library's ROMs | |
 | f5 | Its collections | |
@@ -70,13 +70,35 @@ Press f4, then f2, and type the file's name. It says which place the ROM will ha
 
 **Deleting** can't be undone. A ROM that a collection uses can't go until the collection does. The place stays used until the library is [written again from the PC](library.md#keeping-what-is-there).
 
-Collections can only be made on the PC so far.
+## Making a collection
+
+Press f5, choose the collection to start from, or `Stored MegaROM`, and press f2. It shows what the new one will have in each slot.
+
+| Key | Does |
+| --- | --- |
+| Up, down | Choose a slot |
+| RETURN | Choose a ROM for it from the library. f2 there adds a file first |
+| f1 | The stored ROM |
+| f2 | No ROM |
+| f3 | Name it, and save it |
+| f0 | Leave it, without saving. From the list of ROMs, back to the slots |
+
+- **Making one doesn't change what is running.** Switch to it afterwards, with RETURN.
+- **To change one,** start from it, and save it with its own name. The new one is written before the old one is deleted. With another name you have both.
+- **A name** is up to 16 letters, and capitals make no difference.
+- **Slots marked `OS code`** have to stay as they are.
+- **With an OS of its own,** a collection can't have stored ROMs, as they may not suit that OS. Start from one of those to make another for the same OS.
+- **It is checked before it is saved:** it is put together in the One ROM's spare RAM, which finds a damaged ROM, or a set that the One ROM couldn't reply from.
+- **There is room for 32,** and a deleted or replaced one still counts until the library is [written again from the PC](library.md#keeping-what-is-there).
+- **If the power fails** while it is saved, it shows as `Unfinished`. Delete it, and make it again.
+
+It needs the stored MegaROM's MOS running to start from `Stored MegaROM`, or from a collection of `ROMs only`.
 
 ## What it uses
 
 | | |
 | --- | --- |
-| Size | 11.2 KB of its 16 KB |
+| Size | 12.7 KB of its 16 KB |
 | Memory | &0400 to &07FF, and &1A00 to &7BFF |
 | Screen | Mode 7 |
 
@@ -103,10 +125,12 @@ A short BASIC program below &1A00 is still there afterwards, with `OLD`. A longe
 | `There is no free place` | All 99 are used, or were. Write the library again from the PC |
 | `The One ROM can't save to its library` | Its Host Control has only the commands that read |
 | `It was saved wrong. Try it again` | It read back different from flash. RETURN on it tries again |
+| `Switch to the stored MegaROM first` | Another MOS is running, so it can't tell which slots have OS code |
+| `There is no room for a collection` | All 32 are used, or were. Write the library again from the PC |
 | `It is in collection ...` | Delete that collection first |
 | `No room for replies` | No ROM would have the space that the One ROM needs to reply. Nothing changed |
 | `Not in the library: slot ...`, `This MOS isn't in the library` | Another MOS is running, and it couldn't put back what is there now |
 
 ## Tests
 
-`node tools/selftest_manager_rom.mjs` runs 265 checks on emulated Masters with MOS 3.20, 3.50 and 3.53, a stand-in for the One ROM, and a library. Nine groups of them cut the power at different points of a save, then complete it. It takes about 30 seconds.
+`node tools/selftest_manager_rom.mjs` runs 303 checks on emulated Masters with MOS 3.20, 3.50 and 3.53, a stand-in for the One ROM, and a library. Nine groups of them cut the power at different points of a save, then complete it. It takes about 30 seconds.

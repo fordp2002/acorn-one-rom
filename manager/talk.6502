@@ -4,7 +4,7 @@
 \ Review before relying on it.
 \
 \ use_one_rom does what A says, with interrupts off, and returns 0 in A and X if it worked,
-\ or a number: see reasons in manager.6502. Only the last two write to flash.
+\ or a number: see reasons in manager.6502. Only the last three write to flash.
 \
 \   READ_DIRECTORY   copy the library's directory to DIRECTORY
 \   IDENTIFY         copy the stored MegaROM to the spare slot. Then give the first 128 bytes
@@ -14,6 +14,7 @@
 \                    check it all, and switch to it
 \   SAVE_ROM         save the ROM at IMAGE in the library, with the entry in RECORD. Then
 \                    READ_DIRECTORY
+\   SAVE_COLLECTION  write the collection in RECORD, with its mark last. Then READ_DIRECTORY
 \   WRITE_RECORD     change an entry or a collection to RECORD. Then READ_DIRECTORY
 \
 \ The banks are in the order they have in the MegaROM: the MOS, then ROMs 9 to 15.
@@ -50,6 +51,7 @@ IDENTIFY		= 2
 CHANGE			= 3
 SAVE_ROM		= 4
 WRITE_RECORD	= 5
+SAVE_COLLECTION	= 6
 NO_COMMANDS		= 10
 
 ORG CODE_AT
@@ -573,8 +575,15 @@ INCLUDE "../rom/rbcp.6502"
 	LDA DATA + 3
 	BEQ cant_write
 	LDA action
+	CMP #WRITE_RECORD
+	BEQ whole_record
 	CMP #SAVE_ROM
-	BNE whole_record
+	BEQ save_rom
+	LDA #27
+	JSR put_record				\ all but the mark
+	BRA whole_record
+
+.save_rom
 	LDA #8
 	STA target
 	JSR write_image

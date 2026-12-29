@@ -153,7 +153,7 @@ For a program on the Master. Our Host Control (`host_control_master/`) has these
 - **They fail** for a place, bank or slot that doesn't exist, or with less than 4 bytes of room for a reply.
 - **A record** is 0 to 98 for the entry of that place, or 99 to 130 for a collection.
 - **`SAVE_BANK` works only on a place whose entry isn't finished, and has the CRC of that ROM.** So write the CRC and name first. It can't touch a finished or deleted ROM.
-- **`WRITE_ENTRY` can only change 1s to 0s,** as flash does. Leave as &FF what is still to come. A finished or deleted record can change no more than its mark, to 0. A ROM's can be finished only when its place has a ROM with that CRC.
+- **`WRITE_ENTRY` can only change 1s to 0s,** as flash does. Leave as &FF what is still to come, such as the mark. A finished or deleted record can change no more than its mark, to 0. A ROM's can be finished only when its place has a ROM with that CRC.
 - **Both spoil the bank two away in that RAM slot,** which they use to make up each page of flash: bank 2 for bank 0, and 3 for 1. They refuse the slot being served. Fill the slot again with `LOAD_SLOT` before switching to it.
 - **To save a ROM:** put it in bank 0 of the spare slot and its entry in bank 1. Write the CRC and name, `SAVE_BANK`, then the rest of the entry, then its mark. If the place has the right CRC already, start with the rest of the entry.
 - **To read the directory,** use the protocol's own `NV_PEEK`. The second copy can't be read from the Master, only from the PC.

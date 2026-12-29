@@ -905,6 +905,193 @@ async function deleting() {
 	t.check("the PC agrees", !/ (FULL|TOOL) /.test(pc) && !/Tools/.test(pc) && !/DAMAGED|NOT FIN/.test(pc), pc);
 }
 
+const collectionOf = (directory, n) => directory.subarray(3200 + 28 * n, 3228 + 28 * n);
+
+// Start a design from a collection
+async function design(t, from) {
+	await t.choose(from);
+	await t.key("F2");
+	return t.until("New, from", 20);
+}
+
+// Choose a slot of the design, by its letter, and a ROM of the library for it
+async function put(t, letter, rom) {
+	await t.slot(letter);
+	if (rom) {
+		await t.key("Enter");
+		await t.until("LIBRARY");
+		await t.choose(rom);
+		await t.key("Enter");
+		await t.until("New, from");
+	}
+}
+
+async function saveAs(t, name) {
+	await t.key("F3");
+	await t.until("What is its name?", 5);
+	await t.type(name, 2);
+}
+
+async function designing() {
+	const lib = library();
+	const was = library();
+	const t = await start("designing", { lib });
+	await t.open("F5");
+	t.check("f2 starts from the stored MegaROM", (await design(t, "Stored MegaROM")) && t.has("New, from Stored MegaROM"));
+	t.save("start");
+	const row = (letter) => t.rows().slice(5, 13).find((line) => line[2] === letter);
+	t.check("its slots", /F +O MOS utils|F +. TERMINAL/.test(row("F")) && row("F").includes("OS code") && row("9").includes("OS code") && row("M").includes("OS code") && /A +P ViewSheet.*stored/.test(row("A")), t.rows().join("\n"));
+	for (const letter of ["M", "F", "9"]) {
+		await put(t, letter);
+		await t.key("Enter");
+		await t.key("F2");
+		t.check(`slot ${letter} has to stay`, (await t.until("it has to stay", 2)) && row(letter).includes("OS code"));
+	}
+	await t.slot("A");
+	await t.key("Enter");
+	t.check("it says which slot the ROM is for", t.has("Choose a ROM for slot A") && t.has("LIBRARY"));
+	await t.choose("MOS 3.20 MOS");
+	await t.key("Enter");
+	t.check("not a MOS", await t.until("part of an OS", 2));
+	await t.key("F3");
+	t.check("nothing can be deleted meanwhile", t.has("LIBRARY") && !t.has("Delete "+"MOS"));
+	await t.key("F10");
+	t.check("f0 goes back with no change", (await t.until("New, from", 3)) && /ViewSheet.*stored/.test(row("A")));
+	await put(t, "A", "MEGARFS");
+	await put(t, "B");
+	await t.key("F2");
+	await put(t, "D", "TOOL");
+	await put(t, "E");
+	await t.key("F2");
+	await t.key("F1");
+	t.save("slots");
+	t.check("ROMs from the library, none, and the stored one", /U MEGARFS/.test(row("A")) && !row("A").includes("stored") && row("B").includes("(no ROM)") && /TOOL/.test(row("D")) && /VIEW.*stored/.test(row("E")), t.rows().join("\n"));
+	await saveAs(t, "This name is much too long");
+	t.check("a long name", await t.until("over 16 letters", 3));
+	await saveAs(t, "WRITING");
+	t.check("a name that is used", await t.until("There is already a WRITING", 3));
+	await saveAs(t, "  My set 1  ");
+	t.check("it asks", (await t.until("Go on?", 3)) && t.has("Save My set 1") && !t.has("in place") && !t.has("There is no"));
+	t.save("confirm");
+	await t.key("KeyN");
+	t.check("N keeps the design, and saves nothing", (await t.until("Not changed", 3)) && t.has("New, from") && /MEGARFS/.test(row("A")) && lib.directory.equals(was.directory));
+	await saveAs(t, "My set 1");
+	await t.until("Go on?", 3);
+	await t.key("KeyY");
+	t.check("Y saves it, and chooses it", (await t.until("My set 1 is saved")) && /> My set 1 +ROMs only/.test(t.chosen()) && t.has("7 of 32 used"), t.chosen());
+	t.save("saved");
+	const expected = Buffer.from(was.directory);
+	collectionOf(lib.directory, 6).copy(collectionOf(expected, 6));
+	t.check("nothing else is changed", lib.directory.equals(expected) && lib.second.equals(expected) && lib.places.equals(was.places) && t.device.active === 0 && !t.wrong(stock).length);
+	const line = "Collection My set 1: mos stored, 9 stored, 10 MEGARFS, 11 hidden, 12 stored, 13 TOOL, 14 stored, 15 stored";
+	t.check("the PC reads it", onPc(lib).split("\n").includes(line), onPc(lib));
+
+	// Change it, with the same name
+	await design(t, "My set 1");
+	t.check("it starts with what the collection has", t.has("New, from My set 1") && /MEGARFS/.test(row("A")) && row("B").includes("(no ROM)") && /TOOL/.test(row("D")));
+	await put(t, "D");
+	await t.key("F1");
+	await saveAs(t, "");
+	t.check("with its own name it takes its place", (await t.until("Go on?", 3)) && t.has("Save My set 1, in place"));
+	t.save("replace");
+	await t.key("KeyY");
+	t.check("and it does", (await t.until("My set 1 is saved")) && t.has("7 of 32 used") && /> My set 1/.test(t.chosen()) && collectionOf(lib.directory, 6)[27] === 0 && lib.directory.equals(lib.second));
+	const pc = onPc(lib);
+	t.check("the PC reads only the new one", (pc.match(/My set 1/g) ?? []).length === 1 && pc.includes(line.replace("13 TOOL", "13 stored")), pc);
+	await t.pick("My set 1", "Go on?");
+	await t.key("KeyY");
+	const none = Buffer.alloc(BANK, 0xff);
+	const set = { 10: rfs, 11: none };
+	t.check("it can be switched to", (await t.until("My set 1 is running")) && !t.wrong(stock, set).length, t.wrong(stock, set));
+	t.check("and a design can still start from it", await design(t, "My set 1"));
+	await t.key("F10");
+	t.check("f0 leaves the design", (await t.until("f0 Back", 3)) && t.has("32 used") && !t.has("New, from"));
+}
+
+// From a collection with a MOS of its own
+async function designingos() {
+	const lib = library();
+	const t = await start("designing an OS", { lib });
+	const row = (letter) => t.rows().slice(5, 13).find((line) => line[2] === letter);
+	await t.open("F5");
+	await design(t, "OS 1.20 DFS");
+	t.check("OS 1.20's slots", ["M", "F", "E", "9"].every((c) => row(c).includes("OS code")) && ["A", "B", "C", "D"].every((c) => !row(c).includes("OS code")) && /DFS226M/.test(row("A")), t.rows().join("\n"));
+	await t.key("F10");
+	await design(t, "MOS 3.20");
+	t.check("MOS 3.20's", ["M", "F", "E"].every((c) => row(c).includes("OS code")) && ["9", "A", "B", "C", "D"].every((c) => !row(c).includes("OS code")), t.rows().join("\n"));
+	await put(t, "A");
+	await t.key("F1");
+	t.check("a stored ROM isn't for another OS", await t.until("Not with an OS of its own", 2));
+	await put(t, "A", "TOOL");
+	await put(t, "9");
+	await t.key("F2");
+	await put(t, "D");
+	await t.key("F2");
+	await put(t, "C");
+	await t.key("F2");
+	await saveAs(t, "MOS320B");
+	t.check("it warns", (await t.until("Go on?", 3)) && t.has("no filing system"));
+	await t.key("KeyY");
+	t.check("it is saved with its own OS", (await t.until("MOS320B is saved")) && /MOS320B +its own OS/.test(t.chosen()), t.chosen());
+	t.check("the PC agrees", onPc(lib).includes("Collection MOS320B: mos MOS 3.20 MOS, 9 hidden, 10 TOOL, 11 MOS 3.20 11, 12 hidden, 13 hidden, 14 MOS 3.20 14, 15 MOS 3.20 15"), onPc(lib));
+	await t.pick("MOS 3.20", "Go on?");
+	await t.key("KeyY", 8);
+	await t.until("BASIC");
+	await t.type("*DISC", 2);
+	await t.open("F5");
+	await t.choose("Stored MegaROM");
+	await t.key("F2");
+	t.check("with another MOS running, not from the stored one", await t.until("Switch to the stored MegaROM first"));
+}
+
+async function designfaults() {
+	const lib = library();
+	romOf(lib, 0)[100] ^= 1;
+	const t = await start("design faults", { lib });
+	await t.open("F5");
+	await design(t, "Stored MegaROM");
+	await put(t, "A", "TOOL");
+	await saveAs(t, "BAD");
+	await t.until("Go on?", 3);
+	await t.key("KeyY");
+	t.check("a damaged ROM is found before anything is saved", (await t.until("A ROM is damaged")) && t.has("New, from") && lib.directory.equals(library().directory));
+	await put(t, "A", "MEGARFS");
+	t.device.faults.power = 0;
+	t.device.faults.part = 10;
+	await saveAs(t, "CUT");
+	await t.until("Go on?", 3);
+	await t.key("KeyY");
+	for (let i = 0; i < 20 && !t.device.dead; i++) {
+		await t.m.runFor(2_000_000);
+	}
+	t.check("the power fails", t.device.dead);
+	const again = await start("after a cut in a collection", { lib });
+	await again.open("F5");
+	again.check("it is unfinished", again.rows().some((row) => /CUT.*Unfinished/.test(row)));
+	await again.choose("CUT");
+	await again.key("F2");
+	again.check("and nothing is made from it", await again.until("isn't whole", 3));
+	await again.key("F3");
+	await again.until("Go on?", 3);
+	await again.key("KeyY");
+	again.check("it can be deleted", (await again.until("is deleted")) && again.has("6 of 32 used") && lib.directory.equals(lib.second));
+	await design(again, "Stored MegaROM");
+	await put(again, "A", "MEGARFS");
+	await saveAs(again, "CUT");
+	await again.until("Go on?", 3);
+	await again.key("KeyY");
+	again.check("and made again", (await again.until("CUT is saved")) && onPc(lib).includes("Collection CUT: mos stored, 9 stored, 10 MEGARFS"));
+	const crowded = library();
+	for (let n = 6; n < 32; n++) {
+		collectionOf(crowded.directory, n).fill(0x11).fill(0, 27);
+	}
+	const full32 = await start("design, no room", { lib: crowded });
+	await full32.open("F5");
+	await design(full32, "Writing");
+	await saveAs(full32, "MORE");
+	full32.check("it says so", await full32.until("There is no room for a collection"));
+}
+
 const tests = {
 	mos320: () => slots("mos320"),
 	mos350: () => slots("mos350"),
@@ -935,6 +1122,9 @@ const tests = {
 	power72: () => powercut(72),
 	power73: () => powercut(73),
 	deleting,
+	designing,
+	designingos,
+	designfaults,
 };
 await Promise.all((process.argv.length > 2 ? process.argv.slice(2) : Object.keys(tests)).map((name) => tests[name]()));
 say(failed ? `${failed} failed` : "All passed");

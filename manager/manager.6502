@@ -7,7 +7,7 @@
 \ For a Master 128 with a One ROM in its MegaROM socket, and the Host Control in
 \ host_control_master/. It shows what is in the MegaROM, saves its ROMs as files, and puts
 \ others in until the power goes off: from files, or from the library in the One ROM's
-\ flash. It saves ROMs in the library too, and nowhere else in flash.
+\ flash. It saves ROMs and collections in the library too, and nowhere else in flash.
 \ docs/reference/manager.md says how to use it.
 \
 \ manager.md says what was tried on a real Master. It does what megaman.bas and megalib.bas did.
@@ -60,6 +60,11 @@ most			= &22
 old_row			= &23
 completing		= &24				\ the place whose save is to be finished, or 255
 free_place		= &25				\ or 255
+designing		= &26				\ not 0: PLACES is a collection that isn't saved yet
+design_row		= &27				\ which of its slots is chosen
+base			= &28				\ the collection that it was made from, or 255
+naming			= &29				\ not 0: ask_file is asking for a name
+replacing		= &2A				\ not 0: it takes the place of base
 size			= &2B				\ of a directory entry
 own_bank		= &2C				\ this ROM's
 
@@ -331,6 +336,14 @@ GUARD &C000
 	CLI
 	STZ to_message
 	BYTE 229, 0, 0
+	LDA designing
+	BEQ not_designing
+	LDA screen
+	CMP #COLLECTIONS
+	BNE not_designing
+	JMP design
+
+.not_designing
 	JSR draw
 
 .next_key
@@ -425,7 +438,13 @@ GUARD &C000
 .leave
 	LDA screen
 	BEQ leave_it
-	STZ screen
+	LDX #SLOTS
+	LDA designing
+	BEQ leave_library
+	LDX #COLLECTIONS			\ back from choosing a ROM
+
+.leave_library
+	STX screen
 	JMP main
 
 .leave_it
@@ -1434,7 +1453,7 @@ GUARD &C000
 	EQUB 31, 0, 21, CYAN
 	EQUS "Cursor keys choose   RETURN switch to"
 	EQUB 31, 0, 23, RED, BACKGROUND, WHITE
-	EQUS "f3", YELLOW, "Delete"
+	EQUS "f2", YELLOW, "Make one   ", WHITE, "f3", YELLOW, "Delete"
 	EQUB 31, 0, 24, RED, BACKGROUND, WHITE
 	EQUS "f1", YELLOW, "ROMs       ", END
 
@@ -2240,6 +2259,7 @@ GUARD &C000
 
 \ The page for loading or saving. Below the banner, the screen scrolls.
 .file_page
+	STZ naming
 	JSR banner
 	JSR print
 	EQUB 28, 0, 24, 39, 3, YELLOW, END
@@ -2342,7 +2362,11 @@ GUARD &C000
 	JMP main
 
 .name_given
+	LDA naming
+	BNE no_disc_needed
 	JSR need_disc
+
+.no_disc_needed
 	JSR print
 	EQUB 23, 1, 0, 0, 0, 0, 0, 0, 0, 0, END
 	\ Go on after the question
@@ -2599,11 +2623,11 @@ GUARD &C000
 	LDX screen
 	BEQ load
 	DEX
-	BNE no_file_here
+	BNE to_new_design
 	JMP add_rom
 
-.no_file_here
-	RTS
+.to_new_design
+	JMP new_design
 
 .load
 	LDA chosen
@@ -2980,6 +3004,11 @@ GUARD &C000
 	RTS
 
 .for_a_slot
+	LDA designing
+	BEQ to_change_now
+	JMP rom_picked
+
+.to_change_now
 	LDA place
 	PHA
 	JSR looking
@@ -3078,6 +3107,12 @@ GUARD &C000
 	BPL copy_stored_name
 
 .whole_collection
+	JSR collection_places
+	JMP confirm
+
+\ PLACES = what collection place has, or all as stored for 255. Goes back to the list if one
+\ of its ROMs isn't whole.
+.collection_places
 	LDA place
 	PHA
 	JSR looking
@@ -3135,6 +3170,7 @@ GUARD &C000
 .place_is_good
 	DEC bank
 	BPL check_place
+	RTS
 
 \ PLACES is what each bank is to have. Say what will change, ask, and do it.
 .confirm
@@ -3224,6 +3260,10 @@ GUARD &C000
 	EQUB 13, 10, END
 
 .none_lost
+	JSR warn_if_missing
+	BRA is_restart
+
+.warn_if_missing
 	LDA languages
 	BNE has_language
 	JSR print
@@ -3238,6 +3278,9 @@ GUARD &C000
 	EQUS "There is no filing system in it", 13, 10, END
 
 .has_filing_system
+	RTS
+
+.is_restart
 	LDA RESTART
 	BEQ no_restart
 	JSR print
@@ -3748,6 +3791,7 @@ GUARD &C000
 
 .cant_look
 	STZ screen
+	STZ designing
 
 .write_failed
 	PLA
@@ -3852,8 +3896,12 @@ GUARD &C000
 
 \ f3 in the library: delete the ROM or the collection
 .delete
+	LDA designing				\ it might use that ROM
+	BNE not_now
 	LDA count
 	BNE some_to_delete
+
+.not_now
 	RTS
 
 .some_to_delete
@@ -3867,6 +3915,14 @@ GUARD &C000
 
 \ Its entry is the same but for the mark
 .not_the_stored_one
+	JSR deleted_record
+	CPX #0
+	BNE can_delete
+	BRA is_rom_used
+
+\ RECORD = the entry at (q), which is number place of the list on the screen, but deleted.
+\ X = 0 if it is a ROM's.
+.deleted_record
 	LDY #30
 	LDX #0
 	LDA screen
@@ -3888,9 +3944,10 @@ GUARD &C000
 	CLC
 	ADC place
 	STA RECORD_NUMBER
-	CPX #0
-	BNE can_delete
+	RTS
+
 	\ Does a collection use it?
+.is_rom_used
 	STZ row
 
 .each_collection
@@ -3946,6 +4003,571 @@ GUARD &C000
 
 .dont_delete
 	JMP not_changed
+
+\ ----------------------------------------------------------------------------
+\ Making a collection. PLACES is what it has so far. Its screen takes the place of the list of
+\ collections while designing isn't 0, and the list of ROMs is used to choose one.
+
+\ f2 on the collections: start with the chosen one
+.new_design
+	JSR chosen_entry
+	LDX place
+	INX
+	BEQ base_is_whole
+	CMP #FINISHED
+	BEQ base_is_whole
+	JSR set_message
+	EQUS "That collection isn't whole", END
+	JMP main
+
+.base_is_whole
+	LDA place
+	STA base
+	JSR collection_places
+	\ can_change is about the MOS that is running
+	LDA PLACES
+	CMP #STORED
+	BNE base_is_good
+	LDA #0
+	JSR differs
+	BCC base_is_good
+	JSR set_message
+	EQUS "Switch to the stored MegaROM first", END
+	JMP main
+
+.base_is_good
+	DEC designing
+	STZ design_row
+
+.design
+	JSR banner
+	JSR print
+	EQUB 31, 0, 2, CYAN
+	EQUS "New, from", WHITE, END
+	JSR base_name
+	LDX #16
+	JSR print_string
+	LDA #3
+	JSR rule
+	JSR print
+	EQUB 31, 0, 4, YELLOW
+	EQUS "Slot Cat ROM", END
+	LDA #13
+	JSR rule
+	JSR print
+	EQUB 31, 0, 15, GREEN
+	EQUS "It changes nothing until you switch"
+	EQUB 31, 0, 16, GREEN
+	EQUS "to it"
+	EQUB 31, 0, 21, CYAN
+	EQUS "Cursor keys select   RETURN choose ROM"
+	EQUB 31, 0, 23, RED, BACKGROUND, WHITE
+	EQUS "f1", YELLOW, "Stored ROM ", WHITE, "f2", YELLOW, "No ROM"
+	EQUB 31, 0, 24, RED, BACKGROUND, WHITE
+	EQUS "f3", YELLOW, "Save       ", WHITE, "f0", YELLOW, "Back", END
+	STZ row
+
+.each_design_row
+	JSR show_design_row
+	INC row
+	LDA row
+	CMP #8
+	BNE each_design_row
+
+\ design_bank comes here too, from inside a subroutine
+.design_message
+	LDX #255
+	TXS
+	JSR show_message
+
+.design_key
+	JSR get_key
+	LDX #0
+
+.find_design_key
+	LDY design_keys, X
+	BEQ design_key
+	CMP design_keys, X
+	BEQ found_design_key
+	INX
+	BNE find_design_key
+
+.found_design_key
+	TXA
+	ASL A
+	TAX
+	JMP (design_routines, X)
+
+.design_keys
+	EQUB 138, 139, 13, 144, 145, 146, 147, 0
+
+.design_routines
+	EQUW design_down, design_up, pick_rom, design_back, design_stored, design_none, save_design
+
+.design_down
+	LDX design_row
+	INX
+	BRA move_design
+
+.design_up
+	LDX design_row
+	DEX
+
+.move_design
+	LDA design_row
+	STA row
+	TXA
+	AND #7
+	STA design_row
+	JSR show_design_row
+
+.redraw_design_row
+	LDA design_row
+	STA row
+	JSR show_design_row
+	BRA design_message
+
+.design_back
+	STZ designing
+	JMP main
+
+\ q = the name of the collection that this one was made from
+.base_name
+	LDA base
+	CMP #255
+	BEQ base_is_stored
+	JMP collection_at
+
+.base_is_stored
+	POINT q, stored_name
+	RTS
+
+.show_design_row
+	JSR row_bank
+	CLC
+	LDA row
+	ADC #5
+	JSR to_line
+	LDA row
+	CMP design_row
+	BEQ this_design_row
+	CLC
+
+.this_design_row
+	JSR marker
+	LDA bank
+	JSR print_slot
+	LDA bank
+	BEQ after_design_slot
+	JSR print
+	EQUS "  ", END
+
+.after_design_slot
+	JSR look_at_new
+	LDA #GREEN
+	JSR out
+	LDA kind
+	JSR out
+	LDA #WHITE
+	JSR out
+	POINT q, title
+	LDX #21
+	JSR print_padded
+	LDA #CYAN
+	JSR out
+	JSR can_design
+	BCS not_fixed
+	JSR print
+	EQUS "OS code", END
+	RTS
+
+.not_fixed
+	LDX bank
+	LDA PLACES, X
+	CMP #STORED
+	BNE not_as_stored
+	JSR print
+	EQUS "stored ", END
+	RTS
+
+.not_as_stored
+	JSR print
+	EQUS "       ", END
+	RTS
+
+\ C is set if the ROM in bank can be chosen: if the MOS has no code there. A whole MegaROM in
+\ the library has its MOS and those ROMs marked. Another MOS isn't, so 9, 14 and 15 stay.
+.can_design
+	LDA bank
+	BEQ design_fixed
+	LDA PLACES
+	CMP #STORED
+	BNE own_mos
+	LDA bank
+	JMP can_change
+
+.own_mos
+	JSR has_mos_code
+	BCC mos_not_marked
+	LDX bank
+	LDA PLACES, X
+	CMP #HIDDEN
+	BCS design_free				\ C is set
+	JSR has_mos_code
+	BCS design_fixed
+
+.design_free
+	SEC
+	RTS
+
+.mos_not_marked
+	LDA bank
+	CMP #1
+	BEQ design_fixed
+	CMP #6
+	BCC design_free
+
+.design_fixed
+	CLC
+	RTS
+
+\ C is set if the library's ROM A is marked as having MOS code in it.
+.has_mos_code
+	JSR rom_at
+	LDY #28
+	LDA (q), Y
+	LSR A
+	RTS
+
+\ bank = the chosen slot. Says so and doesn't come back if it has to stay as it is.
+.design_bank
+	LDA design_row
+	STA row
+	JSR row_bank
+	JSR can_design
+	BCS bank_is_free
+	JSR set_message
+	EQUS "That slot has OS code: it has to stay", END
+	JMP design_message
+
+.bank_is_free
+	RTS
+
+.design_none
+	JSR design_bank
+	LDA #HIDDEN
+	BRA put_in_design
+
+.design_stored
+	JSR design_bank
+	LDA PLACES
+	CMP #STORED
+	BEQ put_in_design
+	JSR set_message
+	EQUS "Not with an OS of its own", END
+	JMP design_message
+
+.put_in_design
+	LDX bank
+	STA PLACES, X
+	JMP redraw_design_row
+
+.pick_rom
+	JSR design_bank
+	LDA #ROMS
+	STA screen
+	JSR begin_message
+	JSR print
+	EQUS "Choose a ROM for slot ", END
+	LDA bank
+	JSR print_slot
+	JMP main
+
+\ RETURN on a good ROM in the list, while designing
+.rom_picked
+	JSR design_bank
+	LDX bank
+	LDA place
+	STA PLACES, X
+	LDA #COLLECTIONS
+	STA screen
+	JMP main
+
+\ Ask for its name, check it, and save it.
+.save_design
+	JSR base_name
+	LDY #0
+	LDA base
+	CMP #255
+	BEQ no_suggestion
+
+.suggest_base_name
+	LDA (q), Y
+	BEQ no_suggestion
+	STA default_name, Y
+	INY
+	CPY #16
+	BNE suggest_base_name
+
+.no_suggestion
+	LDA #0
+	STA default_name, Y
+	JSR file_page
+	DEC naming
+	JSR print
+	EQUS "Save the collection", 13, 10, 10
+	EQUS " Up to 16 letters. ESCAPE goes back", 13, 10, END
+	JSR ask_file
+	EQUS "What is its name?", 0
+	JSR collection_name
+	\ Is there one with that name, and is there room?
+	STZ replacing
+	LDA #255
+	STA free_place
+	LDA #31
+	STA row
+
+.check_collection
+	LDA row
+	JSR collection_at
+	LDY #27
+	LDA (q), Y
+	BEQ may_be_free
+	CMP #DAMAGED
+	BEQ next_check
+	LDY #0
+
+.same_collection_letter
+	LDA (q), Y
+	JSR to_capital
+	STA temp
+	LDA RECORD, Y
+	JSR to_capital
+	CMP temp
+	BNE next_check
+	INY
+	CPY #16
+	BNE same_collection_letter
+	LDA row
+	CMP base
+	BNE name_is_used
+	DEC replacing
+	BRA next_check
+
+.name_is_used
+	JSR begin_message
+	JSR print
+	EQUS "There is already a ", END
+	JSR print_thing
+	JMP main
+
+.may_be_free
+	LDY #27
+	JSR is_free_byte
+	BNE next_check
+	LDA row
+	STA free_place
+
+.next_check
+	DEC row
+	BPL check_collection
+	LDA free_place
+	CMP #255
+	BNE seal_collection
+	JSR set_message
+	EQUS "There is no room for a collection", END
+	JMP main
+
+.seal_collection
+	CLC
+	ADC #99
+	STA RECORD_NUMBER
+	LDX #7
+
+.keep_places
+	LDA PLACES, X
+	STA RECORD + 16, X
+	DEX
+	BPL keep_places
+	LDX #'R'
+	CMP #STORED					\ the MOS's
+	BEQ kind_of_collection
+	LDX #'O'
+
+.kind_of_collection
+	STX RECORD + 24
+	POINT pointer, RECORD
+	LDA #28
+	STA size
+	JSR sum_entry
+	LDA crc
+	STA RECORD + 25
+	LDA crc + 1
+	STA RECORD + 26
+	LDA #FINISHED
+	STA RECORD + 27
+	JSR print
+	EQUB 13, 10, 10, YELLOW
+	EQUS "Save ", END
+	JSR print_thing
+	LDA replacing
+	BEQ says_what
+	JSR print
+	EQUS ", in place", 13, 10
+	EQUS " of the one that is there", END
+
+.says_what
+	JSR print
+	EQUB 13, 10, 10, END
+	STZ languages
+	STZ filing_systems
+	LDA #7
+	STA bank
+
+.count_new
+	JSR look_at_new
+	DEC bank
+	BPL count_new
+	JSR warn_if_missing
+	JSR print
+	EQUS " Go on? (Y/N) ", END
+	LDA #0
+	JSR yes_or_no
+	BCS check_design
+	JMP not_changed
+
+\ Do all but switch to it. That finds a damaged ROM, or no room for the One ROM's replies.
+.check_design
+	JSR print
+	EQUB 13, 10, 10
+	EQUS " Checking it", END
+	BYTE 229, 1, 0
+	LDA #1
+	STA RESTART
+	STA REHEARSE
+	LDA #CHANGE
+	JSR use_one_rom
+	BEQ design_works
+	JMP failed
+
+.design_works
+	LDA #SAVE_COLLECTION
+	JSR write_flash
+	LDA RECORD_NUMBER
+	PHA
+	LDA replacing
+	BEQ design_saved
+	LDA base
+	STA place
+	JSR collection_at
+	JSR deleted_record
+	LDA #WRITE_RECORD
+	JSR write_flash
+
+.design_saved
+	JSR print
+	EQUS " is saved", END
+	STZ designing
+	\ Choose it
+	PLA
+	SEC
+	SBC #99
+	STA place
+	STZ row
+	LDA #1						\ the stored MegaROM is first
+	STA count
+
+.next_collection_before
+	LDA row
+	CMP place
+	BEQ collection_found
+	JSR collection_at
+	LDY #27
+	LDA (q), Y
+	BEQ not_before_it
+	INC count
+
+.not_before_it
+	INC row
+	BRA next_collection_before
+
+.collection_found
+	STZ top + COLLECTIONS
+	LDA count
+	STA chosen + COLLECTIONS
+	SEC
+	SBC #LINES - 1
+	BCC to_saved_list
+	STA top + COLLECTIONS
+
+.to_saved_list
+	JMP main
+
+\ RECORD and thing = the name that was typed, with no spaces at either end
+.collection_name
+	LDX #255
+
+.skip_space
+	INX
+	LDA file_name, X
+	CMP #' '
+	BEQ skip_space
+	LDY #0
+
+.name_letter
+	LDA file_name, X
+	CMP #13
+	BEQ name_ends
+	CPY #16
+	BCS too_long
+	STA RECORD, Y
+	INX
+	INY
+	BRA name_letter
+
+.too_long
+	CMP #' '
+	BNE name_too_long
+	INX
+	BRA name_letter
+
+.name_too_long
+	JSR set_message
+	EQUS "That name is over 16 letters", END
+	JMP main
+
+.name_ends
+	CPY #0
+	BNE not_empty
+	JMP main
+
+.not_empty
+	LDA RECORD - 1, Y
+	CMP #' '
+	BNE pad_name
+	DEY
+	BRA not_empty
+
+.pad_name
+	LDA #0
+
+.pad_letter
+	CPY #16
+	BCS name_padded
+	STA RECORD, Y
+	INY
+	BRA pad_letter
+
+.name_padded
+	STZ thing + 16
+	LDX #15
+
+.name_for_thing
+	LDA RECORD, X
+	STA thing, X
+	DEX
+	BPL name_for_thing
+	RTS
 
 \ ----------------------------------------------------------------------------
 
