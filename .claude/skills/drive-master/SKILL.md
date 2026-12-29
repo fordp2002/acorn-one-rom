@@ -118,7 +118,7 @@ tools/onerom_remote.py type N                      # use a second processor? Onl
 tools/onerom_remote.py type '*MASTER'              # back to the Master's OS. Leave it like that
 ```
 
-**With a second processor on** (`read 27A` shows FF): `GO120` and `onerom_files.py` work. `run` can lose its place: then use `type` and `screen`. `read`, `write` and `load` are for the Master's own memory, not the second processor's. If a filing system's command such as `*ACCESS`, `*DIR` or `*DELETE` hangs it, a sideways ROM may be writing over the Tube code: see `docs/acorn-one-rom-guide.md`, section 7. `break` and `power-on` reset it too, but only with a remote control ROM made since 28 December 2026: an older one hangs the Master's own MOS.
+**With a second processor on** (`read 27A` shows FF): `GO120` and `onerom_files.py` work. `run` can lose its place: then use `type` and `screen`. `read`, `write` and `load` are for the Master's own memory, not the second processor's. If a filing system's command such as `*ACCESS`, `*DIR` or `*DELETE` hangs it, a sideways ROM may be writing over the Tube code: `*UNPLUG` it before `GO120`, or before Ctrl-Break on the Master's own MOS. See `docs/acorn-one-rom-guide.md`, section 7. `break` and `power-on` reset it too, but only with a remote control ROM made since 28 December 2026: an older one hangs the Master's own MOS.
 
 **True of OS 1.20, so expect it on a Model B too:**
 

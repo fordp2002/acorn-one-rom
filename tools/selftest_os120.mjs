@@ -4,7 +4,7 @@
 // Test starting OS 1.20 on an emulated Master, and coming back: manager/os120.bas,
 // rom/os_switch.6502 and rom/os120_back.6502, with remote control in ROM 8.
 //
-//   node tools/selftest_os120.mjs [mos320|mos353|discs320|discs353|outside320|inside320|outside353|inside353|refusals]...
+//   node tools/selftest_os120.mjs [mos320|mos353|discs320|discs353|outside320|inside320|outside353|inside353|badrom320|badrom353|badromin353|refusals]...
 //
 // Build first, with ./build.sh. JSBEEB is a checkout of jsbeeb with its packages
 // installed, which has OS 1.20, BASIC 2 and DFS 2.26 too. The Master's MOS images are in b-em's
@@ -317,6 +317,44 @@ async function secondProcessor(mos, where) {
 	t.check(`${name}: which can use it again`, banner.test(t.screen()));
 }
 
+// A sideways ROM that writes over the Tube code at each unknown command, as UMI 1.05 does. It
+// stops the second processor, unless it is unplugged: GO120 passes that on to OS 1.20
+async function badRom(mos, unplugged) {
+	const t = await start(mos, [["OS120", os120], ["BASIC2", basic2], ["DFS226", dfs226]], {}, "inside");
+	const { m } = t;
+	const cpu = m.processor;
+	const name = `a ROM that spoils the Tube code, ${unplugged ? "unplugged" : "plugged in"}`;
+	const settings = JSON.stringify(cpu.cmos.store);
+	const at = cpu.romOffset + 5 * BANK;
+	// CMP #4: BNE P%+7: PHA: LDA #0: STA &060A: PLA: RTS
+	const rom = Buffer.from([0, 0, 0, 0x4c, 0x12, 0x80, 0x82, 0x0c, 1, 0x42, 0x41, 0x44, 0, 0x28, 0x43, 0x29, 0, 0, 0xc9, 4, 0xd0, 7, 0x48, 0xa9, 0, 0x8d, 0x0a, 6, 0x68, 0x60]);
+	cpu.ramRomOs.set(rom, at);
+	await t.remote(unplugged ? "*UNPLUG 5\r" : "*INSERT 5\r");
+	await t.remote('CHAIN "GO120"\r', 4);
+	await t.remote("Y", 1);
+	await t.remote("Y", 1);
+	t.check(`${name}: OS 1.20 starts`, (await t.until("Acorn TUBE", 60)) && t.screen().includes("Acorn 1770 DFS"));
+	t.check(`${name}: the ROM is still there`, Buffer.from(cpu.ramRomOs.subarray(at, at + rom.length)).equals(rom));
+	if (!unplugged) {
+		await t.remote("*NOSUCH\r", 3);
+		const said = await t.remote("PRINT 6*7\r", 3);
+		t.check(`${name}: it does stop the second processor`, cpu.ramRomOs[0x60a] === 0 && !said.includes("42"), said);
+		return;
+	}
+	for (const [reset, byte] of [["at first", 0], ["after Break", 0xfe], ["after a power-on reset", 0xff]]) {
+		if (byte) {
+			await t.remote(String.fromCharCode(byte), 5);
+		}
+		const said = await t.remote("*NOSUCH\r", 3) + await t.remote("PRINT 6*7\r", 3);
+		t.check(`${name}: an unknown command does no harm ${reset}`, said.includes("Bad command") && said.includes("42"), said);
+		t.check(`${name}: only that ROM is out of the table ${reset}`, cpu.ramRomOs[0x2a1 + 5] === 0 && cpu.ramRomOs[0x2a1 + 10] !== 0 && cpu.ramRomOs[0x2a1 + TRACE] !== 0);
+	}
+	await t.remote("*MASTER\r", 1);
+	t.check(`${name}: *MASTER brings the Master back`, (await t.until("Acorn 1770 DFS", 20)) && t.live().equals(t.stock));
+	await t.remote("*INSERT 5\r");
+	t.check(`${name}: and *INSERT the setting`, JSON.stringify(cpu.cmos.store) === settings);
+}
+
 async function refusals() {
 	const cases = [
 		["no OS 1.20", [["BASIC2", basic2]], {}, "There is no file OS120"],
@@ -346,7 +384,7 @@ async function refusals() {
 	}));
 }
 
-const tests = { mos320: () => thereAndBack("mos320"), mos353: () => thereAndBack("mos353"), discs320: () => discs("mos320", "Y"), discs353: () => discs("mos353", "N"), outside320: () => secondProcessor("mos320", "outside"), inside320: () => secondProcessor("mos320", "inside"), outside353: () => secondProcessor("mos353", "outside"), inside353: () => secondProcessor("mos353", "inside"), refusals };
+const tests = { mos320: () => thereAndBack("mos320"), mos353: () => thereAndBack("mos353"), discs320: () => discs("mos320", "Y"), discs353: () => discs("mos353", "N"), outside320: () => secondProcessor("mos320", "outside"), inside320: () => secondProcessor("mos320", "inside"), outside353: () => secondProcessor("mos353", "outside"), inside353: () => secondProcessor("mos353", "inside"), badrom320: () => badRom("mos320", true), badrom353: () => badRom("mos353", true), badromin353: () => badRom("mos353", false), refusals };
 await Promise.all((process.argv.length > 2 ? process.argv.slice(2) : Object.keys(tests)).map((name) => tests[name]()));
 say(failed ? `${failed} failed` : "All passed");
 process.exit(failed ? 1 : 0);

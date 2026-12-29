@@ -7,6 +7,10 @@
 \ *MASTER puts the Master's own MegaROM back and restarts it. What is in memory is lost.
 \ It runs os_switch.6502, which must be in RAM, at &2000. The manager puts this ROM in the
 \ MegaROM with OS 1.20.
+\
+\ OS 1.20 takes no notice of *UNPLUG. A sideways ROM that writes over the Tube code hangs a
+\ second processor, so GO120 puts the setting for ROMs 0 to 7 in plugged_in, and this takes
+\ the others out of the MOS's table at each reset.
 \ ============================================================================
 
 CPU 1						\ 65C12: it is only for a Master
@@ -17,6 +21,8 @@ SWITCH_AT	= &2000
 RELOAD		= 254				\ see os_switch.6502
 OSWRCH		= &FFEE
 OSNEWL		= &FFE7
+ROM_TABLE	= &2A1				\ the ROMs' types, or 0 for one that isn't there
+SERVICE_WORKSPACE	= 1				\ the first call of a reset that all ROMs get
 SERVICE_COMMAND	= 4
 SERVICE_HELP	= 9
 
@@ -39,6 +45,27 @@ ORG &8000
 	BEQ command
 	CMP #SERVICE_HELP
 	BEQ help
+	CMP #SERVICE_WORKSPACE
+	BEQ unplug
+	RTS
+
+.unplug
+	PHA
+	PHX
+	LDA plugged_in
+	LDX #0
+
+.next_rom
+	LSR A
+	BCS leave_in
+	STZ ROM_TABLE, X
+
+.leave_in
+	INX
+	CPX #8
+	BNE next_rom
+	PLX
+	PLA
 	RTS
 
 .help
@@ -123,6 +150,9 @@ INCBIN "os_switch.bin"
 .end
 
 ASSERT end - switch_code <= 5 * 256
-SKIPTO &C000
+SKIPTO &BFFF
+
+.plugged_in						\ bit 0 is ROM 0. As in the Master's CMOS RAM
+	EQUB &FF
 
 SAVE "os120_back.bin", start, &C000

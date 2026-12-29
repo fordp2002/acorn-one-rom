@@ -84,6 +84,8 @@ OSCLI "LOAD "+n$+" FFFF3000"
 IF n$="OS120" AND FNpeek(&6FFD)<&C0 THEN PRINT "That isn't an operating system":PROCstop
 IF n$="DFS226" AND on% THEN OSCLI "LOAD DFS226 3000"
 IF n$="DFS226" THEN PROCdfs
+REM OS 1.20 takes no notice of *UNPLUG, but BACK does, with the setting for ROMs 0 to 7 in it
+IF n$="BACK" THEN A%=161:X%=6:Y%=0:PROCpoke(&6FFF,(USR(&FFF4) AND &FF0000) DIV &10000)
 PRINT "Writing ";n$
 PROCcall(b%)
 ENDPROC

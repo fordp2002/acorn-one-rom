@@ -116,6 +116,7 @@ A Model B's operating system and BASIC 2 can run on the Master until the power g
 1. Put your own copies of OS 1.20 and BASIC 2, 16 KB each, on the manager's disc as `OS120` and `BASIC2`. They are Acorn's, so they aren't here.
    For discs, put Acorn's 1770 DFS 2.26 there too, unchanged, as `DFS226`.
    `GO120` works with a second processor on or off. OS 1.20 takes no notice of `*CONFIGURE NOTUBE`, so with `DFS226` `GO120` asks if you want to use one. If not, none is used until `*MASTER`.
+   With one, first `*UNPLUG` any ROM in banks 0 to 7 that isn't made to work with it, such as UMI 1.05 and XTRAROM2, or the first mistyped command hangs it. `*INSERT` undoes that afterwards.
 2. `CHAIN "GO120"`, or press f1 in the manager. What is in memory is lost.
 3. To come back, type `*MASTER`. Or turn off all power, USB to the One ROMs too.
 
@@ -134,10 +135,11 @@ Remote control needs a ROM made with this version of `rfs_rom.py --remote`, and 
 
 - *The disc controller:* a Model B has it at &FE84 and the drive select at &FE80, and a Master at &FE28 and &FE24, with the side and density bits in other places. The check for a controller no longer wants to see a drive selected.
 - *The second processor:* the code for it is in the DFS. If you don't want one, that code is switched off, and there is nothing to detect. If you do, the DFS makes sure that there is one, outside and then inside, and resets it. OS 1.20 alone would find one where there is none.
+- *Unplugged ROMs:* OS 1.20 takes no notice of `*UNPLUG`. `GO120` puts the setting for banks 0 to 7 in the ROM with `*MASTER`, which takes those ROMs out of OS 1.20's table at each reset. It is the setting when `GO120` runs. OS 1.20 from the library doesn't do this.
 
 **If it hangs,** `onerom -s SERIAL control reboot` on the MegaROM's One ROM brings back the stored MegaROM. Then `onerom_remote.py rescue` resets the Master, and `onerom_remote.py power-on` clears what OS 1.20 left in memory: without it, the Master started with ADFS and no BASIC. Done once on a real Master.
 
-**Tried on** a real Master with MegaROM 3.53, with UMI and XTRAROM2 in sideways RAM: there and back, and then the MegaROM, ROMs and CMOS settings were as before. With `DFS226`, on one drive (a Gotek, drive 0): files of 16 KB and a random access file written and read, Break, a power-on reset, and the files read by the Master's own DFS afterwards. With an FPGA second processor ("64MHz 65C102", inside): `GO120` started from it, OS 1.20 with and without it, discs, each kind of reset, and back. Once for certain, loads into it went wrong until a reset: see "Open questions" in the [guide](../acorn-one-rom-guide.md). Formatting, drive 1 and second sides are tested in an emulator only. From MOS 3.20 in an emulator only: `node tools/selftest_os120.mjs`.
+**Tried on** a real Master with MegaROM 3.53, with UMI and XTRAROM2 in sideways RAM: there and back, and then the MegaROM, ROMs and CMOS settings were as before. With `DFS226`, on one drive (a Gotek, drive 0): files of 16 KB and a random access file written and read, Break, a power-on reset, and the files read by the Master's own DFS afterwards. With an FPGA second processor ("64MHz 65C102", inside): `GO120` started from it, OS 1.20 with and without it, discs, each kind of reset, and back. Once for certain, loads into it went wrong until a reset, before the second processor was given a capacitor. With it, on 29 December 2026, 108 loads of 16 KB, saving, single bytes, blocks and random access were right in every byte, and so were over 20 resets. UMI and XTRAROM2 hung it, until they were unplugged: see "Open questions" in the [guide](../acorn-one-rom-guide.md). Formatting, drive 1 and second sides are tested in an emulator only. From MOS 3.20 in an emulator only: `node tools/selftest_os120.mjs`.
 
 ## Programming its One ROM
 
