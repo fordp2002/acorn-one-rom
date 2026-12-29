@@ -131,7 +131,8 @@ No further tests are added until these are proven on hardware.
 | `docs/user-guide.md` | How to set it up and use it on a Master |
 | `docs/vscode-guide.md` | VS Code from an empty folder: assemble, test, load and debug a program on a Master |
 | `docs/reference/` | The reference guide: every command and option, and how each part works |
-| `docs/flash-library-study.md` | A study, being built: a library of ROMs in the flash of the MegaROM's One ROM |
+| `docs/collections-study.md` | A study, not built: switching to a collection with a `*` command, and at power-on |
+| `docs/flash-library-study.md` | A study, now built: a library of ROMs in the flash of the MegaROM's One ROM |
 | `docs/revisions-a-and-b.md` | What is different on a One ROM Fire 28 revision A or B. Not recommended |
 | `vscode/` | A debugger for VS Code: its own page has the details |
 | `tools/onerom_usb.py` | Reads and writes the ROM being served, straight over USB |

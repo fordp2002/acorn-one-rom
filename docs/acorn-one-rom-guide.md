@@ -109,9 +109,9 @@ The versions used are firmware 0.8.2, USB plugin 0.3.5 and Host Control 0.1.8. T
 
 **Room for more:** seven MegaROMs fit in a Fire 28's 2 MB of flash, as One ROM's format takes 256 KB for each. That is the table it serves from RAM, stored ready made. Plain ROMs would take half, with our own code to load them: see [the study](flash-library-study.md).
 
-**Host Control can copy a plain ROM from flash to one bank of a RAM slot:** the firmware's reprogram call takes the ROM's address in flash and all 16 KB at once. Our commands for it are in the [reference](reference/library.md#commands). They work in a real One ROM.
+**Host Control can copy a plain ROM from flash to one bank of a RAM slot:** the firmware's reprogram call takes the ROM's address in flash and all 16 KB at once. Our commands for it are in the [reference](reference/library.md#commands). They work in a real One ROM. Times on a Fire 28 A, seen from the Master on 29 December 2026: a ROM's CRC in flash 5.4 ms, the copy 118 ms, the CRC of a bank in RAM 162 ms, and loading the whole stored MegaROM to a slot 13 ms.
 
-**Saving a plain ROM to flash needs 256 bytes in a row to write from.** A RAM slot's bytes are in the order of the board's address pins, so a bank is scattered through it. On a Fire 28 A, A15 is bit 8 of a byte's place, so there are pages of the slot with nothing of a given bank in them: ours uses one of those. It works in a real One ROM, which goes on serving the MegaROM meanwhile.
+**Saving a plain ROM to flash needs 256 bytes in a row to write from.** A RAM slot's bytes are in the order of the board's address pins, so a bank is scattered through it. On a Fire 28 A, A15 is bit 8 of a byte's place, so there are pages of the slot with nothing of a given bank in them: ours uses one of those. It works in a real One ROM, which goes on serving the MegaROM meanwhile. **It doesn't work on revision C or D,** where A15 is bit 7 and every page has something of each bank: there, saving always fails, and writes nothing. Found by running the plugin's tests as a `fire-28-d`.
 
 **Host Control's stack is nearly full.** A flash write is its deepest call, so ours is made from as shallow a place as its own: `-fstack-usage` in its build shows each function's part.
 
@@ -171,7 +171,7 @@ It should work in an ordinary ROM socket, whose selects are normal, but that has
 
 - **Try it in steps.** `?&70=0` only asks the One ROM what it is serving, the bank + 128 does everything but the switch, and the bank alone does it all.
 - **Commands and replies go through a ROM whose offset has A16 low and whose end is unused.** That is ROM 11 (Edit) from &BED8 on MOS 3.50. On 3.20 Edit fills its bank, but ROM 9 (DFS) is unused from &B8D7. The program looks for the space.
-- **The replies stay in that ROM if there is no switch.** The live MegaROM then differs from the stored one, and `program_megarom.py` refuses until it is put back with `poke live`.
+- **The replies stay in that ROM if there is no switch.** The live MegaROM then differs from the stored one. `program_megarom.py` allows for that (section 3).
 - **Each run starts from the stored MegaROM,** so an earlier change to another bank is undone.
 
 **Rules for any RBCP program on a Master:**
@@ -207,6 +207,7 @@ Also:
 - `*SRREAD` says `Bad id` for a ROM. To read one, select it from code in RAM.
 - Look at `*ROMS` before trying a new ROM's command. The MOS passes a command that no ROM knows to the filing system, and with no disc in the drive the DFS can wait for ever.
 - **MOS 3.50 clears sideways RAM banks 4 to 7 at power-on,** within the first 0.4 seconds. Break doesn't, and nor does MOS 3.20. A One ROM serving as sideways RAM there would have to ignore those writes, or put its contents back.
+- **The MOS doesn't look at ROMs 10 to 13 for some time after power-on:** 1,021 ms with MegaROMs 3.50 and 3.53, and 655 ms with 3.20, as it clears memory first. ROMs changed in the image before that were taken as if they had always been there. In an emulator only.
 
 ## 6. Files in a ROM
 
