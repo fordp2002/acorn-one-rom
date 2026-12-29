@@ -117,6 +117,12 @@ async function commands(name, { os = name, tube = false } = {}) {
 	const inUse = t.asked[0][2];
 	// BASIC is ROM 12, and the filing system is DFS in ROM 9 or ADFS in ROM 13
 	t.check("the ROMs in use", inUse & 0x10 && inUse & 0x22 && !(inUse & 0xcd), inUse);
+	// MOS 3.5 puts a flag in the language's number then
+	t.asked.length = 0;
+	await t.type("*BASIC");
+	await t.type("*ONEROM");
+	t.check("the same after *BASIC", t.asked[0]?.[2] === inUse, [t.asked, m.readbyte(0x28c)]);
+	await t.type("10 PRINT \"kept\"", 1);
 
 	// More, with control codes, and the longest there can be
 	const parts = [`${"x".repeat(251)}`, "\x11\x01red\x11\x07", "", "end\r\n"];

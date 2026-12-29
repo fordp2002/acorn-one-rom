@@ -6,7 +6,7 @@
 
 Switch to a collection of ROMs from the command line, a program or a `!BOOT` file. The collections are those of the [ROM library](library.md), which the [manager](manager.md) makes.
 
-> **Emulators only.** No real One ROM or Master has run this yet.
+> **Tried on one Master,** with MOS 3.53 and no second processor. The rest is from emulators.
 
 **It needs** two things, and the older versions of both don't have it:
 
@@ -20,12 +20,12 @@ Switch to a collection of ROMs from the command line, a program or a `!BOOT` fil
 | `*ONEROM COLLECT Music` | Switches to the collection called `Music`, until the power goes off. `COLLECT STORED` goes back |
 | `*ONEROM RESTART Music` | The same, but starts the Master as at power-on. What is in memory is lost |
 
-- **Capitals make no difference,** and a word can be cut short with a full stop: `*ONEROM C.MUSIC`. The name of a collection can't be cut short. It can have spaces in it.
+- **Capitals make no difference,** and a word can be cut short with a full stop: `*ONEROM C.MUSIC`. `ONEROM` itself can't, and the name of a collection can't be either. It can have spaces in it.
 - **Nothing happens if that collection is running,** with `RESTART` too. So either can stay in a `!BOOT` file.
 - **`COLLECT` never restarts the Master.** If the change needs that, it says so and changes nothing. It does for the MOS, ROMs 9 and 15, a filing system, the language you are in, and any other ROM that has one of the MOS's vectors.
 - **Your program and its variables are kept,** unless it restarts.
 - **Nothing is written to flash.**
-- **The Master does nothing else meanwhile,** perhaps for a few seconds: keys are missed, and `TIME` loses that long. It hasn't been timed on a real one.
+- **The Master does nothing else meanwhile,** for about 1.5 seconds: keys are missed, and `TIME` loses that long.
 - **Not with OS 1.20,** where it isn't a command. `*MASTER` comes back from that.
 - **From the PC:** `tools/onerom_remote.py run '*ONEROM LIST'`.
 
@@ -77,6 +77,6 @@ Source: `rom/onerom_command.6502` in the ROM, `rom/onerom_ram.6502` in RAM, and 
 ## Tests
 
 - `make -C host_control_master test` runs the real plugin and One ROM's firmware in its emulator. Six of its tests are of this.
-- `node tools/selftest_onerom.mjs` runs 81 checks of the ROM on emulated Masters with MOS 3.20, 3.50 and 3.53, and with a second processor on. A stand-in gives the One ROM's replies.
+- `node tools/selftest_onerom.mjs` runs 85 checks of the ROM on emulated Masters with MOS 3.20, 3.50 and 3.53, and with a second processor on. A stand-in gives the One ROM's replies.
 
-The two halves have not been run together.
+On a real Master on 29 December 2026, `COLLECT` switched to Music, Wordwise, Logo and back to the stored MegaROM, and `RESTART STORED` started it again. Every byte served was right each time, and a BASIC program and its variable were kept. It refused MOS 3.20, and BASIC 2 while in BASIC. The last crashed the Master until it was corrected: see [the guide](../acorn-one-rom-guide.md). `RESTART` with another MOS has only been tried in emulators.

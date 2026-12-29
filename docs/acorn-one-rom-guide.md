@@ -178,6 +178,7 @@ It should work in an ordinary ROM socket, whose selects are normal, but that has
 
 - Run from RAM with interrupts off for the whole session, because replies appear in the ROM being served.
 - After a switch, correct the MOS's table of ROM types *before* interrupts are on again, and take out all the old ones before putting in a new one. If any ROM has asked for polls, the MOS calls every ROM in that table 100 times a second, and it ran into a blank one. Found on an emulated Master.
+- &028C, which OSBYTE 252 reads, is the language's ROM number, but MOS 3.50 and 3.53 set bit 6 of it after `*BASIC` and the like: &4C for ROM 12. It stays through a reset, and goes at power-on. MOS 3.20 doesn't do it. Take only the bottom 4 bits. `*ONEROM COLLECT` didn't at first, so it replaced the BASIC that was running on a real Master, which crashed. The tests had only looked just after power-on.
 - In a session, reading HAZEL does no harm, though the One ROM takes it for a read of the MOS: it isn't in the page that commands go in. Don't *run* from there.
 - Clear bit 3 (&08) of ACCCON (&FE34) before reading the MOS at &C000 to &DFFF, or RAM may be there instead. Put it back afterwards. A real DFS left its RAM there while a language ran, which the emulator hadn't.
 - &FC00 to &FEFF is I/O. Never read it as if it were ROM.

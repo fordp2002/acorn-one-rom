@@ -193,8 +193,10 @@ CPU 1						\ 65C12. A machine with less has gone back by now
 	BNE next_vector
 	RTS
 
-\ Add ROM A to the banks in use, if the MegaROM has it.
+\ Add ROM A to the banks in use, if the MegaROM has it. MOS 3.5 sets bit 6 of the language's
+\ number after *BASIC and the like, and keeps it set at Break.
 .in_use
+	AND #&0F
 	SEC
 	SBC #8
 	BCC not_in_megarom
