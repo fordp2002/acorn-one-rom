@@ -44,7 +44,7 @@ jobs:
             Linux) name=onerom-cli_0.7.4-1_amd64.deb ;;
           esac
           curl -sSfLO "https://github.com/piersfinlayson/one-rom/releases/download/cli-v0.7.4/$name"
-          if [ "$RUNNER_OS" = Linux ]; then sudo dpkg -i "$name"; else unzip -q "$name" -d onerom-tool; fi
+          if [ "$RUNNER_OS" = Linux ]; then sudo dpkg -i "$name"; else python -m zipfile -e "$name" onerom-tool; chmod +x onerom-tool/onerom*; fi
           export PATH="$PWD/onerom-tool:$PATH"
           onerom --version
           mkdir made-up
