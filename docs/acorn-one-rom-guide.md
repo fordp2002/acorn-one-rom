@@ -49,7 +49,8 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | See the Master's RAM in VS Code, at any place in the recording | Proven on a Master | `vscode/adapter/memory.py` |
 | Break in VS Code when memory is written or read | Proven on a Master. Reads: with a test program in place of VS Code's window | `vscode/adapter/onerom_debug.py` |
 | Decode a Master's instructions as they run | Proven, 80 million cycles with none lost or wrong | `tools/onerom_trace.py decode` |
-| Test ROM that diagnoses a broken Model B | Tested on made-up captures only | `rom/trace_test_rom.6502` |
+| Finding faults on any 6502 board, with examples for a Master 128, a Model B and a simple board | A real Master 128 passes. Finding faults, and probing: simulated boards only | [Reference](reference/diagnose.md) |
+| The first test ROM, for a broken Model B | Tested on made-up captures only | `rom/trace_test_rom.6502` |
 
 ## 2. Equipment
 
@@ -484,6 +485,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 30 December 2026 | [Finding faults](reference/diagnose.md) on any 6502 board, with no working RAM needed. A working Master 128 passes; faults were tried on simulated boards only. A Master's RESET rises slowly, so the CPU starts 45 to 72 cycles into a recording, not at a fixed place: `capture` now says where, for `decode6502`. A RAM test that reads bytes soon after storing them, or in only two patterns, missed an open address line at one of two chips: March C- didn't. Wrong bytes from a chip don't show that it is bad: a bus conflict or a shared line gives them too, so the report lists every place that isn't ruled out. Then it says which points to probe with an oscilloscope, and shows what to expect |
 | 29 December 2026 | A OneMegaROM no longer needs Linux, and `onerom_library.py` reads a One ROM with no Trace One ROM there: what differs between systems is in `tools/onerom_system.py`, with pyserial and pyusb elsewhere. Both ways read the same from two real One ROMs, and typed on a real Master, but on Linux: no Windows PC or Mac has been tried. One ROM's released tool, 0.7.4, makes the same library file as one built from source. `LinuxPipes.read` once returned the buffer from before the read, and no self-test noticed: `selftest_system.py` is for that |
 | 29 December 2026 | [A manual](onemegarom-manual.md) with pictures for the ROM library, and tools that make a video of it, from an emulated Master |
 | 29 December 2026 | `*ONEROM` by itself shows a menu of the collections. The One ROM draws it, and says what a key means. Tried on a real Master, from the ROM only |

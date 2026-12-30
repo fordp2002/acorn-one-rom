@@ -16,6 +16,7 @@ Every command and option, its limits, and how it works underneath. To learn the 
 | [ROM library](library.md) | A library of ROMs and operating systems in a One ROM's flash | `onerom_library.py` |
 | [The manager as a ROM](manager.md) | `*MEGAROM`: looking at, saving and changing the MegaROM from the Master, and adding to its library | `manager.rom`, on the Master |
 | [`*ONEROM`](onerom-command.md) | Switching to a collection of ROMs, from a menu or the command line | The ROM from `rfs_rom.py --remote`, or a file on a disc, on the Master |
+| [Finding faults](diagnose.md) | Testing a faulty or new 6502 board, with no working RAM or screen | `diagnose.py` |
 | [Debugger](../../vscode/README.md) | Breakpoints, stepping and memory in VS Code. This is the extension's own page | `vscode/` |
 
 Wiring, building the plugin and its serial protocol are on the [plugin's page](../../plugin/README.md). Why things are as they are is in the [project guide](../acorn-one-rom-guide.md).

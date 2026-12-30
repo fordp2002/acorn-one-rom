@@ -38,6 +38,7 @@ They need a shell on the PC that the One ROM is plugged into. Without one you ca
 - `docs/reference/`: every command and option, its limits and its messages, one file for each subject. Start at its `README.md`.
 - `docs/vscode-guide.md`: assembling, testing, loading and debugging a program from VS Code.
 - `docs/acorn-one-rom-guide.md`: hardware facts, how each part works, and what went wrong. Read the part you are changing.
+- `docs/reference/diagnose.md`, `diagnose/README.md`: finding faults on a broken or new 6502 board.
 - `README.md`: what each file is, and what else must be installed.
 - `plugin/README.md`, `vscode/README.md`: the trace plugin and the debugger.
 
@@ -47,8 +48,9 @@ Every tool in `tools/` that is run from the command line has `--help`.
 
 - Keep what depends on the system in `tools/onerom_system.py`. `tools/onerom_library.py` must work on Windows and a Mac.
 - The built ROMs and Host Control that users need are committed, though `.gitignore` names them. After changing their source, build and commit them too. After a change to `host_control_master/`, run `tools/make_loader_page.py` as well: the page has Host Control in it. After a change to `plugin/` or `rom/rfs_header.6502`, build, then run `tools/make_trace_firmware.py`.
-- Try it without the real machine first. These need no hardware: `tools/selftest_system.py`, `tools/selftest_remote.py`, `tools/selftest_files.py`, `tools/selftest_gotek.py`, `tools/selftest_change_megarom.py`, `tools/selftest_program_megarom.py`, `tools/selftest_library.py`, and `make -C plugin test`. Code that runs on the Acorn is tested in jsbeeb with `tools/selftest_*.mjs`, and the MegaROM's One ROM's with `make -C host_control_master test`.
+- Try it without the real machine first. These need no hardware: `tools/selftest_system.py`, `tools/selftest_remote.py`, `tools/selftest_files.py`, `tools/selftest_gotek.py`, `tools/selftest_change_megarom.py`, `tools/selftest_program_megarom.py`, `tools/selftest_library.py`, `tools/selftest_diagnose.py`, `tools/selftest_probe.py`, and `make -C plugin test`. Code that runs on the Acorn is tested in jsbeeb with `tools/selftest_*.mjs`, and the MegaROM's One ROM's with `make -C host_control_master test`.
 - **Never commit** Acorn's ROMs, recordings of a machine (they contain parts of them), or One ROM serial numbers. This repository is public.
+- After a change to `diagnose/`, run `diagnose/prove.py` too. It must miss no fault, and never blame only the wrong places: wrong bytes from a chip don't show that the chip is bad.
 - Say what was tested on a real machine and what only in an emulator.
 - Add what you learn to `docs/acorn-one-rom-guide.md`. If you change what a command does, change its page in `docs/reference/` too.
 - The user guides say what to do, in few words. How a thing works belongs in `docs/reference/`.

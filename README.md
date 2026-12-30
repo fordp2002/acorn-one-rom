@@ -89,6 +89,8 @@ No further tests are added until these are proven on hardware.
 | `tools/clock_check.py` | Test 2, the PHI2 clock check |
 | `tools/make_test_capture.py` | Synthetic captures, with optional faults, for testing without hardware |
 | `tools/selftest.sh` | Runs the checker against 21 synthetic captures |
+| `tools/diagnose.py`, `diagnose/` | Finds faults on any 6502 board: see the [reference](docs/reference/diagnose.md) |
+| `tools/selftest_diagnose.py`, `tools/selftest_probe.py` | Test that with made-up boards |
 | `tools/vdu_text.py` | Shows the text a machine sent to its VDU |
 | `tools/selftest_vdu.sh` | Tests `vdu_text.py` against hoglet67's real reset captures |
 | `speed_test/run.sh` | Estimates whether the decoder could keep up with a live 6502 on an RP2350 |
