@@ -147,7 +147,7 @@ Each of the three PIO blocks has 4 state machines and 32 instructions. Those in 
 
 ## The manager
 
-Decided by its owner on 30 December 2026. [What there is so far](reference/manager-b.md) only looks at the slots.
+Decided by its owner on 30 December 2026. [What there is so far](reference/manager-b.md) looks at the slots, and saves them as files.
 
 - **One plugin does everything:** banks, manager and trace. The trace plugin is 45 KB and our Host Control 37 KB, and there is room for 64 KB. So Host Control can't be joined on as it is: the B needs a smaller set of commands of its own.
 - **`*ONEROM EDIT` opens it.** The rest of `*ONEROM` is as on the Master.
@@ -155,8 +155,7 @@ Decided by its owner on 30 December 2026. [What there is so far](reference/manag
 - **At power-on the B always starts with the stored set.**
 - **Any of the 15 can be ROM or RAM,** set in the manager, and a collection remembers which. A slot that is RAM before and after a switch keeps what is in it, unless the new collection names a ROM for it.
 - **It can't change the OS,** which is in a chip of its own, IC51.
-
-**Not decided:** what the manager does while a trace is waiting for its trigger, as one processor would do both.
+- **While a trace is waiting for its trigger, the manager says `Busy tracing`,** and changes nothing. One processor does both jobs, and a trace must not be lost by accident.
 
 ## Risks
 

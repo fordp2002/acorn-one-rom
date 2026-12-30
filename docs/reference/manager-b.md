@@ -4,7 +4,7 @@
 
 [Reference guide](README.md) · **On the B:** `*ONEROM EDIT`
 
-> **The first part only: it looks, and changes nothing.** Tested on emulated BBC Bs only, never on a real one. The rest needs the plugin in [the study](../bbc-b-16-roms-study.md), which isn't written yet.
+> **It looks, and saves ROMs as files. It can't change a slot yet.** Tested on emulated BBC Bs only, never on a real one. The rest needs the plugin in [the study](../bbc-b-16-roms-study.md), which isn't written yet.
 
 It is for a BBC B with one One ROM as all its sideways ROMs, and is the B's version of the Master's [`*MEGAROM`](manager.md). `./build.sh` makes it as `manager/build/manager_b.rom`.
 
@@ -14,14 +14,25 @@ It is for a BBC B with one One ROM as all its sideways ROMs, and is the B's vers
 | --- | --- |
 | Up, down | Choose a slot |
 | RETURN | Details of the ROM |
-| f1 to f5 | Nothing yet |
+| f3 | Save the ROM as a file, and check the file |
+| f1, f2, f4, f5 | Nothing yet |
 | f0 | To BASIC |
 | Escape | Back to the list |
 
 - **`off`** beside a ROM means that the OS isn't using it: it was put in since the last Break, or is a copy of another.
 - **`not a ROM`** is a slot with something in it, but no ROM's heading.
-- **Your BASIC program is kept,** with `OLD`. The manager uses only the memory that belongs to a language.
+- **Your BASIC program is kept,** with `OLD`. Saving uses &3C00 to &7BFF too, so a program that goes above &3C00 is lost then.
 - **`*ONEROM E.`** will do. The rest of `*ONEROM` isn't there yet, and is left to other ROMs.
+
+## Saving a ROM
+
+Choose it, press f3, and type a name. RETURN alone takes the name that it suggests.
+
+- **All 16 KB is saved,** whatever size the ROM is.
+- **It asks before it replaces a file.** With DFS 1.2, if there is no room for the new one, the old one stays.
+- **It reads the file back,** and compares it with the ROM.
+- **A `*` command works at the name,** such as `*CAT`, `*DRIVE 1`, or `*MOUNT` for ADFS.
+- **Not to tape.**
 
 ## Messages
 
@@ -30,8 +41,14 @@ It is for a BBC B with one One ROM as all its sideways ROMs, and is the B's vers
 | `This needs a BBC B` | It won't run on another computer. A B+ is refused too |
 | `Not with a second processor on` | Turn it off, and press Break |
 | `Turn the second processor off` | The same, when there is no other language. Then press Break |
-| `This version can only look` | That key's work isn't written yet |
+| `That key isn't ready yet` | Its work isn't written yet |
+| `There is no ROM in that slot` | Only something with a ROM's heading can be saved |
+| `Saved as ..., and checked` | The file is the same as the ROM |
+| `The file is wrong: ...` | It read back different. Try another disc |
+| `Choose a disc first, with *DISC` | The filing system now is tape or a ROM. Type it at the file name |
+| `PAGE is too high` | Other ROMs have taken memory above &3C00, so there is no room to save |
+| Anything else | It is from the filing system, such as `Disk full` |
 
 ## Tests
 
-`node tools/selftest_manager_b.mjs` takes under 10 seconds. It runs the ROM on emulated BBC Bs with DFS 1.2, with 15 slots of ROMs, made-up ROMs and none, and checks that it changes none of them. It also tries it alone, on a Master and with a second processor.
+`node tools/selftest_manager_b.mjs` takes about 20 seconds. Its parts can be run by name. It runs the ROM on emulated BBC Bs with 15 slots of ROMs, made-up ROMs and none, and checks that it changes none of them. It saves with DFS 0.9, 1.2 and 2.26, and ADFS 1.30, and loads the files back to compare them. It tries a full disc, a locked file and a file that is damaged. It also tries the manager alone, on a Master and with a second processor.

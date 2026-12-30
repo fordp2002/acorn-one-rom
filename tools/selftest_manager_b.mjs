@@ -44,7 +44,7 @@ function madeUp(title, { type = 0x82, version = "", length = BANK, fill = 0xff, 
 }
 
 // A BBC B with these ROMs, by slot, as well as its own. The manager is in 0.
-async function start(name, { model = "B-DFS1.2", roms = {}, own = true, tube = false } = {}) {
+async function start(name, { model = "B-DFS1.2", roms = {}, own = true, tube = false, sectors = 800, image } = {}) {
 	const m = new TestMachine(model, { tube });
 	await m.initialise();
 	const cpu = m.processor;
@@ -57,9 +57,9 @@ async function start(name, { model = "B-DFS1.2", roms = {}, own = true, tube = f
 	Object.entries(roms).forEach(([n, rom]) => t.put(Number(n), rom));
 	// A blank DFS disc: with none, a command that no ROM takes waits for ever
 	const disc = Buffer.alloc(200 * 1024);
-	disc[0x106] = 0x03;
-	disc[0x107] = 0x20;
-	cpu.fdc.loadDisc(0, discFor("blank.ssd", disc));
+	disc[0x106] = sectors >> 8;
+	disc[0x107] = sectors & 255;
+	cpu.fdc.loadDisc(0, image ? discFor("b.adl", image) : discFor("blank.ssd", disc));
 	m.reset(true);
 	await m.runFor(6_000_000);
 	const said = [];
@@ -87,6 +87,12 @@ async function start(name, { model = "B-DFS1.2", roms = {}, own = true, tube = f
 		for (let i = 0; i < 16 && t.chosen()[2] !== letter; i++) {
 			await t.key("ArrowDown", 0.3);
 		}
+	};
+	t.until = async (what, seconds = 30, step = 200_000) => {
+		for (let i = 0; i < (seconds * 2_000_000) / step && !t.has(what); i++) {
+			await m.runFor(step);
+		}
+		return t.has(what);
 	};
 	t.chosen = () => t.rows().find((row) => row[1] === ">") ?? "";
 	t.check = (what, good, detail = "") => check(`${name}: ${what}`, good, `${detail}\n${t.rows().join("\n")}`);
@@ -119,7 +125,7 @@ async function slots() {
 	t.check("starts in BASIC, not the manager", t.has("BASIC"));
 	await t.type("10 REM still here", 1);
 	const help = (await t.type("*HELP", 2)) + (await t.key("ShiftLeft")) + (await t.key("ShiftLeft"));
-	t.check("*HELP", help.includes("ROM manager 0.01") && help.includes("  ONEROM EDIT"), help);
+	t.check("*HELP", help.includes("ROM manager 0.02") && help.includes("  ONEROM EDIT"), help);
 	await t.type("*ONEROM EDIT", 4);
 	t.save("list");
 	let rows = t.rows();
@@ -159,7 +165,7 @@ async function slots() {
 	}
 	t.check("down goes through all 15", seen.join("") === "FEDCBA987654321", seen.join(""));
 	await t.key("F2");
-	t.check("a key that isn't ready says so", t.rows()[20].includes("This version can only look"));
+	t.check("a key that isn't ready says so", t.rows()[20].includes("That key isn't ready yet"));
 	await t.key("ArrowDown");
 	t.check("once", !t.rows()[20].trim());
 	await t.slot("D");
@@ -215,6 +221,125 @@ async function alone() {
 	t.check("and its keys still work", t.chosen()[2] === "E");
 }
 
+// Saving a slot as a file. The file is loaded back by the DFS to compare it.
+async function saving() {
+	const view = madeUp("VIEW", { type: 0xc2, version: "A3.0", length: 0x3c01 });
+	const toolkit = madeUp("Toolkit 2+", { length: 0x1fff, fill: 0 });
+	const t = await start("saving", { roms: { 13: view, 12: toolkit, 7: Buffer.alloc(BANK, 7) } });
+	const before = t.all();
+	const same = async (name, rom) => {
+		await t.type(`*LOAD ${name} 3C00`, 3);
+		return rom.equals(Buffer.from([...Array(BANK)].map((_, i) => t.m.readbyte(0x3c00 + i))));
+	};
+	await t.type("10 REM still here", 1);
+	await t.type("*ONEROM EDIT", 4);
+	await t.slot("A");
+	await t.key("F3");
+	t.check("nothing in an empty slot to save", t.rows()[20].includes("There is no ROM in that slot"));
+	await t.slot("7");
+	await t.key("F3");
+	t.check("nor in one that isn't a ROM", t.rows()[20].includes("There is no ROM in that slot"));
+	await t.slot("D");
+	await t.key("F3");
+	t.save("save");
+	t.check("asks for a name", t.has("Save slot D") && t.has("VIEW A3.0") && t.has("Save as (VIEWA30)"));
+	await t.key("Escape");
+	t.check("Escape goes back", t.chosen()[2] === "D" && t.has("f0 Exit"));
+	await t.key("F3");
+	await t.type("*CAT", 2);
+	t.check("* commands work, and it asks again", t.has("Drive 0") && t.rows().join("|").lastIndexOf("Save as") > t.rows().join("|").indexOf("Drive 0"));
+	await t.type("", 1);
+	t.check("saves under the name it gives", await t.until("Saved as VIEWA30, and checked"));
+	t.check("and D is still chosen", t.chosen()[2] === "D");
+	await t.key("F3");
+	await t.type("VIEWA30", 2);
+	t.save("replace");
+	t.check("asks before it replaces a file", t.has("VIEWA30 is there. Replace it? (Y/N)"));
+	await t.key("KeyN");
+	t.check("N leaves it", await t.until("Not saved", 3));
+	await t.slot("C");
+	await t.key("F3");
+	t.check("only letters and digits in a name", t.has("Save as (TOOLKIT)"));
+	await t.type("VIEWA30", 2);
+	await t.key("KeyY");
+	t.check("Y replaces it", await t.until("Saved as VIEWA30, and checked"));
+	await t.slot("D");
+	await t.key("F3");
+	await t.type("B.VIEW", 1);
+	t.check("another name, in another directory", await t.until("Saved as B.VIEW, and checked"));
+	// A file that isn't the same as the ROM
+	await t.key("F3");
+	await t.type("BAD", 0);
+	t.check("it checks the file", await t.until("Checking", 30, 20_000));
+	const at = t.cpu.romOffset + 13 * BANK + BANK - 1;
+	t.cpu.ramRomOs[at] ^= 1;
+	t.check("and says if it is wrong", await t.until("The file is wrong: BAD"));
+	t.cpu.ramRomOs[at] ^= 1;
+	await t.key("F3");
+	await t.type("*TAPE", 1);
+	await t.type("", 1);
+	t.check("not to a tape", await t.until("Choose a disc first, with *DISC", 5));
+	await t.key("F3");
+	await t.type("*DISC", 1);
+	await t.type("*ACCESS B.VIEW L", 2);
+	await t.type("B.VIEW", 2);
+	await t.key("KeyY", 2);
+	t.check("an error from the DFS is shown", /locked/i.test(t.rows()[20]) && t.chosen()[2] === "D", t.rows()[20]);
+	t.check("every ROM is as it was", t.all().equals(before));
+	await t.key("F10", 2);
+	const list = await t.type("OLD\rLIST", 2);
+	t.check("a short BASIC program is kept", list.includes("still here"), list);
+	const info = await t.type("*INFO B.VIEW", 2);
+	t.check("its addresses and length", /B\.VIEW +L +FF8000 FF8000 004000/.test(info), info);
+	t.check("the file that was replaced is right", await same("VIEWA30", toolkit));
+	t.check("and the other", await same("B.VIEW", view));
+	t.m.writebyte(0x243, 0x3d);
+	t.m.writebyte(0x244, 0x3d);
+	await t.type("*ONEROM EDIT", 4);
+	await t.slot("D");
+	await t.key("F3");
+	t.check("not over other ROMs' memory", t.rows()[20].includes("PAGE is too high"), t.rows()[20]);
+	const full = await start("full disc", { roms: { 13: view }, sectors: 40 });
+	await full.type("*SAVE VIEWA30 3000 3100", 2);
+	await full.type("*ONEROM EDIT", 4);
+	await full.slot("D");
+	await full.key("F3");
+	await full.type("", 3);
+	await full.key("KeyY", 3);
+	full.check("says that there is no room", /full/i.test(full.rows()[20]) && full.chosen()[2] === "D", full.rows()[20]);
+	await full.key("F10", 2);
+	const left = await full.type("*INFO VIEWA30", 2);
+	full.check("and the old file is still there", /000100/.test(left), left);
+}
+
+// The other disc systems for a BBC B: saves, replaces and compares
+async function systems() {
+	const adfs = fs.readFileSync(path.join(here, "../onemegarom/onemegarom.adl"));
+	const view = madeUp("VIEW", { type: 0xc2, version: "A3.0", length: 0x3c01 });
+	const other = madeUp("Other", { length: BANK });
+	const one = async (model, filing, image) => {
+		const t = await start(model, { model, image, roms: { 9: view, 8: other } });
+		await t.type("*ONEROM EDIT", 4);
+		t.check("its name", t.rows()[2].includes(`Filing ${filing}`), t.rows()[2]);
+		await t.slot("9");
+		await t.key("F3");
+		if (image) {
+			await t.type("*MOUNT 0", 4);
+		}
+		await t.type("", 1);
+		t.check("saves", await t.until("Saved as VIEWA30, and checked"));
+		await t.slot("8");
+		await t.key("F3");
+		await t.type("VIEWA30", 3);
+		await t.key("KeyY");
+		t.check("replaces", await t.until("Saved as VIEWA30, and checked"));
+		await t.key("F10", 2);
+		await t.type("*LOAD VIEWA30 3C00", 3);
+		t.check("the file is right", other.equals(Buffer.from([...Array(BANK)].map((_, i) => t.m.readbyte(0x3c00 + i)))));
+	};
+	await Promise.all([one("B-DFS0.9", "DFS"), one("B1770", "DFS"), one("B1770A", "ADFS", adfs)]);
+}
+
 // Where it won't run
 async function refusals() {
 	const master = await start("Master", { model: "Master", own: false });
@@ -227,7 +352,7 @@ async function refusals() {
 	tube.check("refuses a second processor", tubeSaid.includes("Not with a second processor on") || tube.has("Not with a second processor on"), tubeSaid);
 }
 
-const tests = { slots, commands, alone, refusals };
+const tests = { slots, saving, systems, commands, alone, refusals };
 await Promise.all((process.argv.length > 2 ? process.argv.slice(2) : Object.keys(tests)).map((name) => tests[name]()));
 say(failed ? `${failed} failed` : "All passed");
 process.exit(failed ? 1 : 0);

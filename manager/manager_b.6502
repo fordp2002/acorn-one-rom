@@ -5,13 +5,14 @@
 \ Review before relying on it.
 \
 \ For a BBC B with one One ROM as all 16 sideways ROMs: see docs/bbc-b-16-roms-study.md.
-\ So far it only looks: it shows the slots and the details of each, and changes nothing.
+\ So far it shows the slots and the details of each, and saves a ROM as a
+\ file. It doesn't change any slot.
 \ Its own slot is always 0, so there are 15 to show: F to 1.
 \ It is tested on an emulated BBC B only. docs/reference/manager-b.md says how to use it.
 \
 \ It looks and works like manager.6502, the Master's, but for a 6502: no 65C12 instructions.
-\ It is a language, so it has &0000 to &008F and &0400 to &07FF. It uses no other memory, so a
-\ BASIC program is still there afterwards, with OLD.
+\ It is a language, so it has &0000 to &008F and &0400 to &07FF. Saving also uses &3C00 to
+\ &7BFF, so a BASIC program below that is still there afterwards, with OLD.
 \ ============================================================================
 
 CPU 0						\ 6502
@@ -19,6 +20,7 @@ CPU 0						\ 6502
 HEADER			= &0400				\ the first 256 bytes of a ROM
 RAM_CODE		= &0500
 TEXT			= &0600
+IMAGE			= &3C00				\ a whole ROM, to &7BFF
 
 p				= &00				\ and &01
 q				= &02				\ and &03
@@ -35,10 +37,15 @@ own_bank		= &0D				\ this ROM's
 is_rom			= &0E				\ not 0: there is a ROM in bank
 size			= &0F				\ in K
 padding			= &10
+question		= &11				\ and &12
+message_length	= &13
 
 title			= TEXT				\ 32 bytes
 message			= TEXT + &20		\ 40
-kinds			= TEXT + &50		\ 16
+file_name		= TEXT + &50		\ 40
+file_block		= TEXT + &78		\ 18
+line_block		= TEXT + &90		\ 5
+default_name	= TEXT + &98		\ 8
 
 LINES			= 15				\ of slots: F to 1. This ROM is in 0
 FIRST_LINE		= 4					\ on the screen
@@ -49,10 +56,12 @@ END				= &FF				\ of a string
 ROMSEL_COPY	= &F4
 ROMSEL		= &FE30
 ROM_TYPES	= &02A1
+OSFILE	= &FFDD
 OSARGS	= &FFDA
 OSASCI	= &FFE3
 OSRDCH	= &FFE0
 OSWRCH	= &FFEE
+OSWORD	= &FFF1
 OSBYTE	= &FFF4
 OSCLI	= &FFF7
 BRKV	= &0202
@@ -91,7 +100,7 @@ GUARD &C000
 	EQUB &C2
 	EQUB LO(copyright)
 	EQUB 1
-	EQUS "ROM manager", 0, "0.01"
+	EQUS "ROM manager", 0, "0.02"
 
 .copyright
 	EQUS 0, "(C) 2026 GPL v3", 0
@@ -139,7 +148,7 @@ GUARD &C000
 	RTS
 
 .help_text
-	EQUS 13, "ROM manager 0.01", 13, "  ONEROM EDIT", 13, 0
+	EQUS 13, "ROM manager 0.02", 13, "  ONEROM EDIT", 13, 0
 
 \ Only *ONEROM EDIT so far. Anything else is left for another ROM.
 .command
@@ -331,7 +340,7 @@ GUARD &C000
 	EQUB 138, 139, 13, 144, 145, 146, 147, 148, 149, 0
 
 .key_routines
-	EQUW down, up, details, leave, not_yet, not_yet, not_yet, not_yet, not_yet
+	EQUW down, up, details, leave, not_yet, not_yet, save, not_yet, not_yet
 
 \ A key in A, or back to the list for Escape
 .get_key
@@ -382,17 +391,9 @@ GUARD &C000
 	EQUS "BASIC", 13
 
 .not_yet
-	LDX #255
-
-.copy_not_yet
-	INX
-	LDA not_yet_text, X
-	STA message, X
-	BNE copy_not_yet
+	JSR set_message
+	EQUS "That key isn't ready yet", END
 	JMP show_message
-
-.not_yet_text
-	EQUS "This version can only look", 0
 
 \ ----------------------------------------------------------------------------
 \ Printing
@@ -423,6 +424,43 @@ GUARD &C000
 	PHA
 	TXA
 	PHA
+	RTS
+
+\ What comes after the JSR is the message for the bottom of the list, or for add_message, more
+\ of it.
+.set_message
+	LDA #0
+	STA message_length
+
+.add_message
+	PLA
+	STA p
+	PLA
+	STA p + 1
+	LDY #1
+
+.message_letter
+	LDA (p), Y
+	CMP #END
+	BEQ message_added
+	JSR to_message
+	INY
+	BNE message_letter
+
+.message_added
+	JMP printed
+
+\ Add A to the message, if there is room.
+.to_message
+	LDX message_length
+	CPX #38
+	BCS message_full
+	STA message, X
+	INC message_length
+	LDA #0
+	STA message + 1, X
+
+.message_full
 	RTS
 
 \ The message, or nothing, on its own line. It is only shown once.
@@ -1077,6 +1115,302 @@ GUARD &C000
 	EQUS "Llanguage", 0, "Uutility", 0, "Pprogram", 0, "-nothing", 0, "Zother", 0
 
 \ ----------------------------------------------------------------------------
+\ Files
+
+.nothing_to_save
+	JSR set_message
+	EQUS "There is no ROM in that slot", END
+	JMP main
+
+\ f3: save the chosen ROM, all 16 KB of it, and check the file.
+.save
+	SEC
+	LDA #LINES
+	SBC chosen
+	STA bank
+	JSR look
+	BIT is_rom
+	BPL nothing_to_save
+	\ Memory below PAGE belongs to other ROMs
+	LDA #131
+	JSR OSBYTE
+	CPY #HI(IMAGE)
+	BCC enough_room
+	BNE no_room
+	TXA
+	BEQ enough_room
+
+.no_room
+	JSR set_message
+	EQUS "PAGE is too high", END
+	JMP main
+
+.enough_room
+	JSR banner
+	JSR print
+	EQUB 28, 0, 24, 39, 3		\ below the banner, the screen scrolls
+	EQUB YELLOW
+	EQUS "Save slot ", END
+	LDA bank
+	JSR hex_digit
+	JSR print
+	EQUB 13, 10, CYAN
+	EQUS "It has", WHITE, END
+	POINT q, title
+	LDX #30
+	JSR print_string
+	JSR print
+	EQUB 13, 10, 10
+	EQUS " * commands work here, such as *CAT", 13, 10
+	EQUS " ESCAPE goes back", 13, 10, END
+	JSR suggest_name
+	JSR ask_file
+	LDA #5
+	JSR osfile
+	BEQ save_it
+	CMP #2
+	BNE there_already
+	JSR set_message
+	EQUS "That is a directory", END
+	JMP main
+
+.there_already
+	JSR print
+	EQUB 13, 10, ' ', END
+	JSR print_file
+	JSR print
+	EQUS " is there. Replace it? (Y/N) ", END
+	JSR yes_or_no
+	BCS save_it
+	JSR set_message
+	EQUS "Not saved", END
+	JMP main
+
+.save_it
+	JSR print
+	EQUB 13, 10, 10
+	EQUS " Saving", END
+	JSR copy_rom
+	LDX #15
+
+.copy_save_block
+	LDA save_block, X
+	STA file_block + 2, X
+	DEX
+	BPL copy_save_block
+	LDA #0
+	JSR osfile
+	JSR print
+	EQUS " Checking", END
+	JSR load_file
+	JSR compare_rom
+	BNE file_is_wrong
+	JSR set_message
+	EQUS "Saved as ", END
+	JSR file_to_message
+	JSR add_message
+	EQUS ", and checked", END
+	JMP main
+
+.file_is_wrong
+	JSR set_message
+	EQUS "The file is wrong: ", END
+	JSR file_to_message
+	JMP main
+
+\ For OSFILE: load and execution addresses &FFFF8000, then where it is now
+.save_block
+	EQUD &FFFF8000, &FFFF8000, &FFFF0000 + IMAGE, &FFFF0000 + IMAGE + &4000
+
+\ default_name = the title in capitals, without anything but letters and digits: 7 at most, for
+\ the DFS
+.suggest_name
+	LDX #0
+	LDY #0
+
+.suggest
+	LDA title, X
+	BEQ suggested
+	INX
+	CMP #'0'
+	BCC suggest
+	CMP #':'
+	BCC suggest_it
+	AND #&DF
+	CMP #'A'
+	BCC suggest
+	CMP #'Z' + 1
+	BCS suggest
+
+.suggest_it
+	STA default_name, Y
+	INY
+	CPY #7
+	BNE suggest
+
+.suggested
+	LDA #0
+	STA default_name, Y
+	RTS
+
+\ Ask for a file's name, and put it in file_name. It is default_name if only RETURN is pressed.
+.ask_file
+	JSR print
+	EQUB 13, 10, YELLOW
+	EQUS "Save as", END
+	LDA default_name
+	BEQ no_default
+	JSR print
+	EQUS " (", END
+	POINT q, default_name
+	LDX #7
+	JSR print_string
+	LDA #')'
+	JSR OSWRCH
+
+.no_default
+	JSR print
+	EQUB 13, 10
+	EQUS " :", 23, 1, 1, 0, 0, 0, 0, 0, 0, 0, END
+	LDX #4
+
+.copy_line_block
+	LDA line_block_in_rom, X
+	STA line_block, X
+	DEX
+	BPL copy_line_block
+	LDA #0
+	LDX #LO(line_block)
+	LDY #HI(line_block)
+	JSR OSWORD
+	BCC not_escape
+	JMP escape
+
+.not_escape
+	LDA file_name
+	CMP #'*'
+	BNE a_file
+	LDX #LO(file_name)
+	LDY #HI(file_name)
+	JSR OSCLI
+	JMP ask_file
+
+.a_file
+	CMP #13
+	BNE name_given
+	LDX #255
+
+.copy_default
+	INX
+	LDA default_name, X
+	STA file_name, X
+	BNE copy_default
+	LDA #13
+	STA file_name, X
+	TXA
+	BNE name_given
+	JMP main
+
+.name_given
+	JSR print
+	EQUB 23, 1, 0, 0, 0, 0, 0, 0, 0, 0, END
+
+\ An error if the filing system is tape or a ROM. A tape could save, but not check it.
+.need_disc
+	LDA #0
+	TAY
+	JSR OSARGS
+	CMP #4
+	BCS disc_there
+	JSR set_message
+	EQUS "Choose a disc first, with *DISC", END
+	JMP main
+
+.disc_there
+	RTS
+
+.line_block_in_rom
+	EQUW file_name
+	EQUB 36, 32, 126
+
+\ OSFILE A on file_name. Z set if there is no such file.
+.osfile
+	LDX #LO(file_name)
+	STX file_block
+	LDX #HI(file_name)
+	STX file_block + 1
+	LDX #LO(file_block)
+	LDY #HI(file_block)
+	JSR OSFILE
+	CMP #0
+	RTS
+
+\ Load it to IMAGE. If it doesn't fill that, the rest is &FF.
+.load_file
+	POINT q, IMAGE
+	LDX #64
+	LDY #0
+	LDA #255
+
+.fill_image
+	STA (q), Y
+	INY
+	BNE fill_image
+	INC q + 1
+	DEX
+	BNE fill_image
+	STY file_block + 6			\ to the address here, not the file's own
+	STY file_block + 2
+	STA file_block + 4
+	STA file_block + 5
+	LDA #HI(IMAGE)
+	STA file_block + 3
+	LDA #255
+	JMP osfile
+
+.print_file
+	LDX #0
+
+.file_letter
+	LDA file_name, X
+	CMP #13
+	BEQ file_printed
+	JSR OSWRCH
+	INX
+	BNE file_letter
+
+.file_printed
+	RTS
+
+.file_to_message
+	LDY #0
+
+.name_letter_to_message
+	LDA file_name, Y
+	CMP #13
+	BEQ file_printed
+	JSR to_message
+	INY
+	BNE name_letter_to_message
+
+\ Wait for Y or N. C is set if it is Y.
+.yes_or_no
+	JSR get_key
+	AND #&DF
+	CMP #'N'
+	BEQ said_no
+	CMP #'Y'
+	BNE yes_or_no
+	JSR OSWRCH
+	SEC
+	RTS
+
+.said_no
+	JSR OSWRCH
+	CLC
+	RTS
+
+\ ----------------------------------------------------------------------------
 \ What has to run in RAM, as it changes the ROM
 
 .ram_code_in_rom
@@ -1097,7 +1431,7 @@ GUARD &C000
 	STA HEADER, X
 	INX
 	BNE header_byte
-	BEQ own_rom
+	JMP own_rom
 
 \ size = how much of bank there is, in K, without zeros or &FF at the end
 .read_size
@@ -1134,6 +1468,57 @@ GUARD &C000
 	LSR A
 	LSR A
 	STA size
+	JMP own_rom
+
+\ IMAGE = all of bank
+.copy_rom
+	JSR whole_rom
+
+.copy_byte
+	LDA (p), Y
+	STA (q), Y
+	INY
+	BNE copy_byte
+	INC p + 1
+	INC q + 1
+	DEX
+	BNE copy_byte
+	BEQ own_rom
+
+\ Z is set if IMAGE is the same as bank.
+.compare_rom
+	JSR whole_rom
+
+.compare_byte
+	LDA (p), Y
+	CMP (q), Y
+	BNE compared
+	INY
+	BNE compare_byte
+	INC p + 1
+	INC q + 1
+	DEX
+	BNE compare_byte
+
+.compared
+	PHP
+	JSR own_rom
+	PLP
+	RTS
+
+.whole_rom
+	LDA bank
+	STA ROMSEL_COPY
+	STA ROMSEL
+	LDY #0
+	STY p
+	STY q
+	LDA #&80
+	STA p + 1
+	LDA #HI(IMAGE)
+	STA q + 1
+	LDX #64
+	RTS
 
 .own_rom
 	LDA own_bank
@@ -1142,6 +1527,7 @@ GUARD &C000
 	RTS
 
 .ram_code_end
+	ASSERT ram_code_end - RAM_CODE < 256
 	COPYBLOCK RAM_CODE, ram_code_end, ram_code_from
 	ORG ram_code_from + ram_code_end - RAM_CODE
 
