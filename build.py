@@ -74,8 +74,9 @@ def main():
 	assemble("disc.6502", "-D", "RFS=0", "-do", "build/files.ssd")
 	tool("make_manager_rom.py", "build/files.ssd", "build/megarfs.rom")
 	assemble("manager.6502")
+	assemble("manager_b.6502")
 	assemble("disc.6502", "-D", "RFS=1", "-do", "build/megaman.ssd", "-title", "MEGAROM")
-	built("manager/build/manager.rom", "manager/build/megarfs.rom", "manager/build/megaman.ssd")
+	built("manager/build/manager.rom", "manager/build/manager_b.rom", "manager/build/megarfs.rom", "manager/build/megaman.ssd")
 	# The discs for someone setting up a OneMegaROM. tools/make_loader_page.py makes the page
 	tool("make_discs.py", "build/megaman.ssd", "../onemegarom/onemegarom.ssd", "../onemegarom/onemegarom.adl")
 	built("onemegarom/onemegarom.ssd", "onemegarom/onemegarom.adl")

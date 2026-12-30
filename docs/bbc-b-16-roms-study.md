@@ -141,9 +141,22 @@ Each of the three PIO blocks has 4 state machines and 32 instructions. Those in 
 | Names of OS addresses | Need OS 1.20's and BASIC 2's |
 | Remote control and files over USB | The ROM's side is emulated on a B already. **The PC's side reads the ROM that One ROM thinks it is serving, and that won't be ours,** so it must find the bank through the plugin's table |
 | Programming with the computer on | Not known. The Master's tool relies on the MegaROM's own arrangement |
-| `*ONEROM`, collections and the manager | Not to begin with. They need our Host Control, which is a user plugin too. The ROMs would be chosen on the PC |
+| `*ONEROM`, collections and the manager | Yes, with our own commands in the plugin: see [The manager](#the-manager) |
 | Changing the Gotek's image | Needs the B's disc controller addresses |
 | VS Code debugger | Should follow once `trigger` works |
+
+## The manager
+
+Decided by its owner on 30 December 2026. [What there is so far](reference/manager-b.md) only looks at the slots.
+
+- **One plugin does everything:** banks, manager and trace. The trace plugin is 45 KB and our Host Control 37 KB, and there is room for 64 KB. So Host Control can't be joined on as it is: the B needs a smaller set of commands of its own.
+- **`*ONEROM EDIT` opens it.** The rest of `*ONEROM` is as on the Master.
+- **It is always in slot 0,** in every collection. That leaves 15 slots to choose. The One ROM can then reply in the manager's own bank, so there is no need to look for room in another ROM, as there is on a Master.
+- **At power-on the B always starts with the stored set.**
+- **Any of the 15 can be ROM or RAM,** set in the manager, and a collection remembers which. A slot that is RAM before and after a switch keeps what is in it, unless the new collection names a ROM for it.
+- **It can't change the OS,** which is in a chip of its own, IC51.
+
+**Not decided:** what the manager does while a trace is waiting for its trigger, as one processor would do both.
 
 ## Risks
 

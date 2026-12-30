@@ -15,6 +15,7 @@ Every command and option, its limits, and how it works underneath. To learn the 
 | [MegaROM](megarom.md) | Reading a Master's system ROM, and changing it when a One ROM serves it | `read_megarom.py`, `change_megarom.py`, `program_megarom.py` |
 | [ROM library](library.md) | A library of ROMs and operating systems in a One ROM's flash | `onerom_library.py` |
 | [The manager as a ROM](manager.md) | `*MEGAROM`: looking at, saving and changing the MegaROM from the Master, and adding to its library | `manager.rom`, on the Master |
+| [The manager for a BBC B](manager-b.md) | `*ONEROM EDIT`: looking at the 15 slots. The first part only, tested on emulated BBC Bs | `manager_b.rom`, on a BBC B |
 | [`*ONEROM`](onerom-command.md) | Switching to a collection of ROMs, from a menu or the command line | The ROM from `rfs_rom.py --remote`, or a file on a disc, on the Master |
 | [Finding faults](https://github.com/fordp2002/vintage-diagnostic) | Testing a faulty or new 6502 board. It has a repository of its own, Vintage Diagnostic | |
 | [Debugger](../../vscode/README.md) | Breakpoints, stepping and memory in VS Code. This is the extension's own page | `vscode/` |
