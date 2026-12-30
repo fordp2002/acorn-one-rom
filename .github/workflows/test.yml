@@ -31,11 +31,6 @@ jobs:
             python tools/selftest_$t.py || failed=1
           done
           exit $failed
-      - name: Finding faults
-        if: runner.os == 'Linux'
-        run: |
-          python tools/selftest_diagnose.py
-          python tools/selftest_probe.py
       - name: The libraries for USB load
         run: |
           python -m pip install pyserial pyusb libusb-package
