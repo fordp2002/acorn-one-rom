@@ -149,6 +149,7 @@ No further tests are added until these are proven on hardware.
 | `docs/onemegarom-manual.md`, `docs/images/onemegarom/` | The ROM library, for whoever uses the Master, with pictures |
 | `docs/vscode-guide.md` | VS Code from an empty folder: assemble, test, load and debug a program on a Master |
 | `docs/reference/` | The reference guide: every command and option, and how each part works |
+| `docs/bbc-b-16-roms-study.md` | A study, not built: 16 ROMs, sideways RAM and trace in one One ROM, for a BBC B |
 | `docs/collections-study.md` | A study: switching to a collection with a `*` command, which is now built, and at power-on, which isn't |
 | `docs/flash-library-study.md` | A study, now built: a library of ROMs in the flash of the MegaROM's One ROM |
 | `docs/revisions-a-and-b.md` | What is different on a One ROM Fire 28 revision A or B. Not recommended |

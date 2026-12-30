@@ -21,12 +21,12 @@ Fit both with the power off.
 
 | One ROM pad | Goes to | 6502 pin |
 | --- | --- | --- |
-| X1 | RESET | 40 on a Model B. **On a Master, PL7 pin 2 instead**: see below |
+| X1 | RESET | **Not pin 40.** On a Master, PL7 pin 2: [see below](#the-reset-lead-on-a-master). On a Model B, [leave it off](#the-reset-lead-on-a-model-b) |
 | X2 | PHI2 out | 39 |
 
 - With the component side up and the header along the top edge, X1 and X2 are the two pads in the third row, below SEL_A and SEL_B. X1 is the one at the right-hand end.
 - Don't use SEL_A or SEL_B: they are 3.3 V only.
-- On the CPU, pin 40 is opposite pin 1, at the notched end. Pin 39 is next to it.
+- On the CPU, pin 40 is opposite pin 1, at the notched end. Pin 39, for PHI2, is next to it.
 - Keep the PHI2 lead short.
 - The leads can be swapped if you add `--reset x2`. Before pulling RESET low, the plugin checks that the pad isn't carrying a clock, and refuses if it is.
 - Don't connect the leads to a powered machine while the One ROM is unpowered: its pins stand 5 V only while it has power.
@@ -43,6 +43,13 @@ Fit both with the power off.
 
 The first `capture` recorded 360,444 cycles. C22 makes the line rise slowly (98 us), but the recorder still started in time: it has 64 idle cycles, then the 65C12's reset sequence and the MOS's first instruction. Nothing in the plugin needed changing.
 
+## The RESET lead on a Model B
+
+**Don't connect X1 to CPU pin 40.** `capture` pulls that lead low, and on a Model B a 74LS04 with an ordinary output (IC33 pin 4) drives the pin, by a redrawn schematic of the issue 3 board. The two outputs would fight, as on a Master. This page used to say to use pin 40. It was never tried on a real Model B.
+
+- **PL13 pin 2 should do instead,** but hasn't been tried. It is the Break key's line, which the key pulls to ground, and it starts the 555 timer (IC16) that makes the reset. Check it with a meter first, as for a Master.
+- **`capture` would start too early there.** The timer holds RESET for about 0.1 seconds after the line goes low, by its parts (1M and 100 nF), so the recording could begin before the CPU does.
+
 ## Build and test
 
 ```
@@ -52,9 +59,10 @@ make test       # the plugin and PC tool against an emulated One ROM and BBC
 
 Both expect `one-rom` in the `working` folder beside this repository. The tests also need `epio` and `apio` there, at the versions in `one-rom/firmware/test.mk`. Set `ONE_ROM`, `EPIO` or `APIO` to use others.
 
-`make test` runs two suites, which can also be run alone:
+`make test` runs three suites, which can also be run alone:
 
 - `make test-plugin` runs the plugin and the PC tool against the emulated One ROM. That can't run ARM code, so its live decoding is all in C.
+- `make test-banks` runs the PIO programs for [16 ROMs in a BBC B](../docs/bbc-b-16-roms-study.md) against a model of its bus. The plugin doesn't have them yet.
 - `make test-fast` runs the decoder's real ARM code in an emulator and checks that it agrees with the C at every stop: on the recordings, on damaged ones, and on invented instructions covering every opcode. It needs the Python package `unicorn`, and says it is skipped without it. To install that in an environment of its own:
 
 ```

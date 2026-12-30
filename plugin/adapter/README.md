@@ -23,7 +23,7 @@ The first revision A has 3.3 V where the later ones have 5 V, and no ground besi
 | Q1 | BC547B or 2N3904 | C11, D11, E11 | Collector, base, emitter |
 | J1 | 2 x 1 socket, 0.1 inch | B2, B3 | Header 5 V and ground |
 | J2 | 2 x 1 socket, 0.1 inch | E2, F2 | Header SEL_B and SEL_A |
-| Leads | | A12, C12 | PHI2 (CPU pin 39), RESET (CPU pin 40, but **PL7 pin 2 on a Master**) |
+| Leads | | A12, C12 | PHI2 (CPU pin 39), RESET (**not CPU pin 40**: PL7 pin 2 on a Master, and [none on a Model B](../README.md#the-reset-lead-on-a-model-b)) |
 
 1.8 kΩ will do in place of each 2 kΩ. Don't use 2.2 kΩ there: it could go over 3.3 V.
 

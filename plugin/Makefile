@@ -30,7 +30,7 @@ WARN := -Wall -Wextra -Werror -std=c11
 CFLAGS := -mcpu=cortex-m33 -mthumb -mfloat-abi=hard -mfpu=fpv5-sp-d16 -Os $(WARN) -ffreestanding -ffunction-sections -fdata-sections -fstack-usage -I$(ORA) -I$(USB)
 LDFLAGS := -nostdlib -L$(ORA) -T$(ORA)/plugin.ld -Wl,--defsym,PLUGIN_TYPE=1 -Wl,--fatal-warnings -Wl,--gc-sections -Wl,-Map=$(BUILD)/$(NAME).map
 
-.PHONY: all test test-fast test-plugin clean
+.PHONY: all test test-fast test-plugin test-banks clean
 
 all: $(BUILD)/$(NAME).bin
 
@@ -75,6 +75,10 @@ $(BUILD)/fake_device: test/fake_device.c src/trace_main.c src/trace_decode.c src
 	@mkdir -p $(BUILD)
 	$(HOST_CC) -O2 -g $(WARN) -D_GNU_SOURCE -DORA_HOST_TEST=1 -DEXIT_TIMEOUT_MS=100u -fshort-enums -Isrc -I$(ORA) -I$(USB) $(EPIO_FLAGS) test/fake_device.c src/trace_main.c src/trace_decode.c src/trace_fast.c $(BUILD)/epio.o -o $@
 
+# The PIO programs for all 16 ROMs of a BBC B, which the plugin doesn't have yet.
+$(BUILD)/bank_test: test/bank_test.c src/bank_pio.h src/trace_pio.h $(BUILD)/epio.o Makefile
+	$(HOST_CC) -O2 -g $(WARN) -D_GNU_SOURCE -Isrc $(EPIO_FLAGS) test/bank_test.c $(BUILD)/epio.o -o $@
+
 $(BUILD)/decode_file: test/decode_file.c src/trace_decode.c $(HDR)
 	@mkdir -p $(BUILD)
 	$(HOST_CC) -O2 -g $(WARN) -Isrc test/decode_file.c src/trace_decode.c -o $@
@@ -86,7 +90,7 @@ $(BUILD)/test_fast.elf: $(BUILD)/trace_decode.o $(BUILD)/trace_fast.o $(BUILD)/t
 $(BUILD)/test_fast.bin: $(BUILD)/test_fast.elf
 	$(CROSS)objcopy -O binary $< $@
 
-test: test-fast test-plugin
+test: test-fast test-plugin test-banks
 
 RECORDINGS := $(wildcard ../captures/master-mos35*.bin ../captures/master-first-reset.bin)
 
@@ -96,6 +100,9 @@ test-fast: $(BUILD)/test_fast.bin $(BUILD)/decode_file
 
 test-plugin: all $(BUILD)/fake_device $(BUILD)/decode_file
 	python3 test/run_tests.py
+
+test-banks: $(BUILD)/bank_test
+	python3 test/run_banks.py
 
 clean:
 	rm -rf $(BUILD)
