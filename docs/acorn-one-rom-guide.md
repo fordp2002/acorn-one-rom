@@ -58,7 +58,7 @@ The full arrangement uses **two One ROMs in one Master, both on USB**. A One ROM
 
 | One ROM | Socket | User plugin | Job |
 | --- | --- | --- | --- |
-| Trace | Ordinary sideways ROM, banks 6 and 7 | This project's trace plugin | Files, remote control, `*ONEROM`, tracing |
+| Trace | Ordinary sideways ROM, IC27, bank 8 | This project's trace plugin | Files, remote control, `*ONEROM`, tracing |
 | MegaROM | MegaROM | None needed to serve it. To hear the Master, the changed Host Control in `host_control_master/`: section 4 | The operating system and its ROMs |
 
 **Use Fire 28 revision C or D.** Their X1 and X2 pads take 5 V signals while the board is powered, and a MegaROM slot takes 128 KB of RAM. Both boards used here are revision A, only because they were to hand, so C and D haven't been tried here yet. Revisions A and B aren't recommended: [their own page](revisions-a-and-b.md) says what is different.
@@ -224,7 +224,8 @@ So **a new ROM needs no Break: check it, then store its type byte at &2A1 + bank
 Also:
 
 - A valid ROM has its copyright pointer at &8007, pointing at a zero byte followed by `(C)`.
-- **See which banks are RAM with `*ROMS`.** On the Master used here, 4 and 5 are, and 6 and 7 are a ROM socket. MOS 3.20 calls them all `ROM`.
+- **See which banks are RAM with `*ROMS`.** On the Master used here 4 to 7 are, since the Trace One ROM was moved to bank 8. MOS 3.20 calls them all `ROM`.
+- **IC27 is the socket for one more ROM.** It is bank 8, holds 16 KB, and is the only ordinary ROM socket that shares with nothing. IC37 (banks 6 and 7, link LK19) and IC41 (4 and 5, LK18) each switch out 32 KB of sideways RAM. In IC27 pin 27 is joined to 5 V and pin 20 is a select of its own. The other pins are wired as in IC37, by the redrawn schematics. The Trace One ROM was in IC37 until 30 December 2026, and then moved to IC27 on a real Master, with nothing changed in it.
 - `*SRREAD` says `Bad id` for a ROM. To read one, select it from code in RAM.
 - Look at `*ROMS` before trying a new ROM's command. The MOS passes a command that no ROM knows to the filing system, and with no disc in the drive the DFS can wait for ever.
 - **MOS 3.50 clears sideways RAM banks 4 to 7 at power-on,** within the first 0.4 seconds. Break doesn't, and nor does MOS 3.20. A One ROM serving as sideways RAM there would have to ignore those writes, or put its contents back.
@@ -485,6 +486,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 30 December 2026 | The Trace One ROM belongs in IC27, bank 8. In IC37 it cost 32 KB of sideways RAM. Moved on a real Master 128: it answers, `*ROMS` lists it as ROM 8, and banks 4 to 7 are RAM |
 | 30 December 2026 | Finding faults moved to a repository of its own, [Vintage Diagnostic](https://github.com/fordp2002/vintage-diagnostic), as it is for any 6502 board |
 | 30 December 2026 | [Finding faults](https://github.com/fordp2002/vintage-diagnostic) on any 6502 board, with no working RAM needed. A working Master 128 passes; faults were tried on simulated boards only. A Master's RESET rises slowly, so the CPU starts 45 to 72 cycles into a recording, not at a fixed place: `capture` now says where, for `decode6502`. A RAM test that reads bytes soon after storing them, or in only two patterns, missed an open address line at one of two chips: March C- didn't. Wrong bytes from a chip don't show that it is bad: a bus conflict or a shared line gives them too, so the report lists every place that isn't ruled out. Then it says which points to probe with an oscilloscope, and shows what to expect |
 | 29 December 2026 | A OneMegaROM no longer needs Linux, and `onerom_library.py` reads a One ROM with no Trace One ROM there: what differs between systems is in `tools/onerom_system.py`, with pyserial and pyusb elsewhere. Both ways read the same from two real One ROMs, and typed on a real Master, but on Linux: no Windows PC or Mac has been tried. One ROM's released tool, 0.7.4, makes the same library file as one built from source. `LinuxPipes.read` once returned the buffer from before the read, and no self-test noticed: `selftest_system.py` is for that |
