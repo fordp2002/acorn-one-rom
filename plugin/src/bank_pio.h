@@ -13,10 +13,12 @@
 #include "trace_pio.h"
 
 #define PIO_JMP_NOT_X(t)		(0x0020u | (t))
+#define PIO_JMP_NOT_Y(t)		(0x0060u | (t))
 #define PIO_IN_PINS(n)			(0x4000u | ((n) & 31u))
 #define PIO_IN_NULL(n)			(0x4060u | ((n) & 31u))
 #define PIO_IN_OSR(n)			(0x40E0u | ((n) & 31u))
 #define PIO_OUT_PINS(n)			(0x6000u | ((n) & 31u))
+#define PIO_OUT_Y(n)			(0x6040u | ((n) & 31u))
 #define PIO_OUT_NULL(n)			(0x6060u | ((n) & 31u))
 #define PIO_PULL_NOBLOCK		0x8080u
 #define PIO_PULL_BLOCK			0x80A0u
@@ -39,6 +41,8 @@
 #define BANK_GPIO_RW			12u
 #define BANK_GPIO_ADDR			13u
 #define BANK_GPIO_STROBE		18u
+// A13, then the gap, then A12.
+#define BANK_GPIO_QUARTER		17u
 
 // Each bank is 16 KB, on a 16 KB boundary. Its bytes are in the order of the
 // address pins, without the gap: GPIO 19-27 are the high nine bits of the
@@ -66,22 +70,88 @@
 }
 
 // Write to &FE30. Waits for PHI2 to go high, then for the delay. If the strobe
-// is low, pushes the address of the bank's word in a table of 16. X holds the
-// table's address, shifted right by 6: the table is on a 64-byte boundary.
+// is low, pushes the address of a word in a table of 256, one for each byte that
+// can be written there. X holds the table's address, shifted right by 10: the
+// table is on a 1 KB boundary.
+//
+// The B itself uses only the low four bits, and most programs leave the others 0.
+// BANK_MAIL is slot 0 with writes allowed, for the manager to send commands.
+//
+// Two state machines run this one program, each with a table and DMA of its own:
+// one for reads and one for writes. For writes, the word is a BANK_ROW.
 //
 // One ROM forces the strobe's pin, the gap, to read low. The plugin has to put
 // that back to normal, or every cycle looks like a write to &FE30.
 //
 // JMP pin: the strobe. IN base: D0. Autopush at 32 bits, shifting left.
+#define BANK_TABLE_WORDS		256u
+#define BANK_MAIL				0xA0u
 #define BANK_LATCH_LEN			6u
 #define BANK_LATCH_PROGRAM(phi2, delay) \
 { \
 	PIO_DELAY(PIO_WAIT_GPIO_HI(phi2), delay), \
 	PIO_JMP_PIN(5u), \
-	PIO_IN_X(26u), \
-	PIO_IN_PINS(4u), \
+	PIO_IN_X(22u), \
+	PIO_IN_PINS(8u), \
 	PIO_IN_NULL(2u), \
 	PIO_WAIT_GPIO_LO(phi2) \
+}
+
+// May this quarter of the bank be written? Once in every cycle, when the address
+// has had time to settle after PHI2 falls, pushes the address of a word in a row of
+// eight, one for each state of A13, the gap and A12. The word is a BANK_ENTRY, or 0
+// if that 4 KB mustn't be written, and goes to the write program. Takes a new row,
+// as a BANK_ROW, from the TX FIFO if there is one.
+//
+// IN base: BANK_GPIO_QUARTER. Autopush at 32 bits, shifting left.
+#define BANK_ROW_BYTES			32u
+#define BANK_ROW(address)		((address) >> 5)
+#define BANK_QUARTER_LEN		7u
+#define BANK_QUARTER_PROGRAM(phi2, delay) \
+{ \
+	PIO_WAIT_GPIO_HI(phi2), \
+	PIO_DELAY(PIO_WAIT_GPIO_LO(phi2), delay), \
+	PIO_PULL_NOBLOCK, \
+	PIO_MOV_X_OSR, \
+	PIO_IN_X(27u), \
+	PIO_IN_PINS(3u), \
+	PIO_IN_NULL(2u) \
+}
+
+// Write to RAM. Waits as the &FE30 program does, and takes this cycle's BANK_ENTRY
+// from the TX FIFO: 0 if it mustn't be written. It looks for a second, so that one
+// that came too late can't leave it a cycle behind for ever. If the select is low and it is a write, pushes the RAM address and then a word with
+// the byte in its low eight bits. DMA must take the first before it reads the
+// second, which is there two clocks later.
+//
+// All 32 pins are read, starting at GPIO 13 and going round. So the word has GPIO
+// 19-27 from bit 6, D0-D7 from bit 19, and R/W in bit 31. One ROM inverts R/W, so
+// that is 1 for a write.
+//
+// JMP pin: the select. IN base: GPIO 13, all 32 pins. Autopush at 32 bits,
+// shifting in left and out right.
+#define BANK_WRITE_LEN			19u
+#define BANK_WRITE_PROGRAM(phi2, delay) \
+{ \
+	PIO_WAIT_GPIO_LO(phi2), \
+	PIO_DELAY(PIO_WAIT_GPIO_HI(phi2), delay), \
+	PIO_MOV_OSR_PINS, \
+	PIO_OUT_NULL(31u), \
+	PIO_OUT_Y(1u), \
+	PIO_PULL_NOBLOCK, \
+	PIO_MOV_X_OSR, \
+	PIO_PULL_NOBLOCK, \
+	PIO_MOV_X_OSR, \
+	PIO_JMP_NOT_X(0u), \
+	PIO_JMP_PIN(0u), \
+	PIO_JMP_NOT_Y(0u), \
+	PIO_IN_X(32u - BANK_BLOCK_BITS), \
+	PIO_MOV_OSR_PINS, \
+	PIO_OUT_NULL(6u), \
+	PIO_IN_OSR(9u), \
+	PIO_IN_PINS(5u), \
+	PIO_OUT_NULL(13u), \
+	PIO_IN_OSR(32u) \
 }
 
 #endif

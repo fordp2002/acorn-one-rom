@@ -3,8 +3,8 @@
 # Review before relying on it.
 """Test the PIO programs that make one One ROM all 16 sideways ROMs of a BBC B.
 
-Runs build/bank_test: every address of every bank, then bank 5 with the limits
-of the &FE30 delay, a late PHI2 and slow DMA, then some that must fail.
+Runs build/bank_test: every address of every bank, writes to those that
+are RAM, the manager's commands, the limits of the delays, a late PHI2 and slow DMA, then some that must fail.
 """
 
 import concurrent.futures
@@ -14,7 +14,8 @@ import subprocess
 import sys
 
 PROGRAM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "bank_test")
-ONE = ["--first", "5", "--last", "5"]
+ONE = ["--first", "9", "--last", "9"]
+RAM = ["--first", "5", "--last", "6"]
 
 
 def run(options):
@@ -26,17 +27,27 @@ def main():
     tests = [(f"bank {bank}", ["--first", str(bank), "--last", str(bank)], None) for bank in range(16)]
     tests += [(f"&FE30 delay {delay}, PHI2 {lead} ns late", ONE + ["--delay", str(delay), "--lead", str(lead)], None)
               for delay in (12, 28) for lead in (0, 30)]
+    tests += [(f"write delay {delay}, PHI2 {lead} ns late", RAM + ["--write-delay", str(delay), "--lead", str(lead)], None)
+              for delay in (12, 21) for lead in (0, 30)]
+    tests += [(f"quarter delay {delay}, PHI2 {lead} ns late", RAM + ["--quarter-delay", str(delay), "--lead", str(lead)], None)
+              for delay in (19, 28) for lead in (0, 30)]
     tests += [("DMA 10 clocks", ONE + ["--dma", "10"], None),
-              ("one run through all banks", ["--dma", "10"], None),
+              ("one run through all banks, and the manager's commands", ["--dma", "10", "--mail"], None),
+              ("the commands", RAM + ["--mail"], None),
               ("must fail: strobe forced low", ONE + ["--forced"], "wrong"),
               ("must fail: no R/W lead", ONE + ["--no-rw"], "fights"),
               ("must fail: no &FE30 delay", ONE + ["--delay", "0"], "wrong"),
+              ("transfers that come late", RAM + ["--hiccup"], None),
+              ("must fail: no quarter delay", RAM + ["--quarter-delay", "0"], "badram"),
+              ("must fail: no writes", RAM + ["--no-writes"], "badram"),
+              ("must fail: no write delay", RAM + ["--write-delay", "0"], "badram"),
               ("must fail: DMA 12 clocks", ONE + ["--dma", "12"], "late")]
     failures = 0
     reads = 0
     with concurrent.futures.ThreadPoolExecutor(min(6, os.cpu_count() or 1)) as pool:
         for (name, _, must), result in zip(tests, pool.map(lambda test: run(test[1]), tests)):
-            line = (result.stdout.splitlines() or [result.stderr.strip()])[-1]
+            lines = [line for line in result.stdout.splitlines() if line.startswith("mail ")]
+            line = (lines or [result.stderr.strip()])[-1]
             count = {key: int(value) for key, value in re.findall(r"(\w+) (\d+)", line)}
             if must is None:
                 good = result.returncode == 0 and count.get("reads", 0) > 0

@@ -76,8 +76,8 @@ $(BUILD)/fake_device: test/fake_device.c src/trace_main.c src/trace_decode.c src
 	$(HOST_CC) -O2 -g $(WARN) -D_GNU_SOURCE -DORA_HOST_TEST=1 -DEXIT_TIMEOUT_MS=100u -fshort-enums -Isrc -I$(ORA) -I$(USB) $(EPIO_FLAGS) test/fake_device.c src/trace_main.c src/trace_decode.c src/trace_fast.c $(BUILD)/epio.o -o $@
 
 # The PIO programs for all 16 ROMs of a BBC B, which the plugin doesn't have yet.
-$(BUILD)/bank_test: test/bank_test.c src/bank_pio.h src/trace_pio.h $(BUILD)/epio.o Makefile
-	$(HOST_CC) -O2 -g $(WARN) -D_GNU_SOURCE -Isrc $(EPIO_FLAGS) test/bank_test.c $(BUILD)/epio.o -o $@
+$(BUILD)/bank_test: test/bank_test.c src/bank.c src/bank.h src/bank_pio.h src/trace_pio.h $(BUILD)/epio.o Makefile
+	$(HOST_CC) -O2 -g $(WARN) -D_GNU_SOURCE -Isrc $(EPIO_FLAGS) test/bank_test.c src/bank.c $(BUILD)/epio.o -o $@
 
 $(BUILD)/decode_file: test/decode_file.c src/trace_decode.c $(HDR)
 	@mkdir -p $(BUILD)

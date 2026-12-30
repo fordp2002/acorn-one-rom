@@ -4,11 +4,14 @@
 // Runs the PIO programs that make one One ROM all 16 sideways ROMs against a
 // model of a BBC B's bus, and measures how long a read takes.
 //
-//   bank_test [--delay N] [--dma N] [--jitter N] [--lead NS] [--first BANK]
-//             [--last BANK] [--forced] [--no-rw]
+//   bank_test [--delay N] [--write-delay N] [--quarter-delay N] [--dma N] [--jitter N] [--lead NS] [--first BANK]
+//             [--last BANK] [--forced] [--no-rw] [--no-writes] [--mail]
+//             [--hiccup]
 //
 // --forced leaves the strobe's pin as One ROM sets it, and --no-rw leaves out
-// the R/W lead. Both must fail.
+// the R/W lead. --no-writes leaves out the state machine for writes. All must fail.
+// --mail sends the manager's commands too. --hiccup makes a transfer very late now
+// and then: the write in that cycle may be lost, but no other.
 //
 // The PIO is emulated clock by clock. What the emulator leaves out is added
 // here: the input synchronisers, the output pads and DMA's latency. The bus
@@ -20,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "bank.h"
 #include "bank_pio.h"
 
 // All in nanoseconds after PHI2 falls, as late as is likely.
@@ -42,9 +46,9 @@
 #define SYNC_CLOCKS		2u
 #define QUEUE			64u
 #define RAM_BASE		0x20000000u
-#define EMPTY_BLOCK		16u
-#define TABLE			(17u * 16384u)
-#define RAM_SIZE		(TABLE + 64u)
+#define EMPTY_BLOCK		BANK_EMPTY_BLOCK
+#define RAM_SIZE		BANK_MEMORY_SIZE
+#define NEVER			4u
 
 struct cycle
 {
@@ -64,7 +68,10 @@ struct pipe
 static const uint8_t address_gpio[14] = { 27, 26, 25, 24, 23, 22, 21, 20, 16, 15, 13, 14, 19, 17 };
 
 static uint8_t roms[16][16384];
-static uint8_t ram[RAM_SIZE];
+static uint8_t ram[RAM_SIZE] __attribute__((aligned(16384)));
+static Banks banks;
+static uint8_t read_byte;
+static uint32_t mail_errors;
 static epio_t *epio;
 static uint64_t clocks;
 static double now_ns;
@@ -75,17 +82,35 @@ static struct pipe fetch_address;
 static struct pipe fetch_byte;
 static struct pipe find_entry;
 static struct pipe fetch_entry;
+static struct pipe find_write_entry;
+static struct pipe fetch_write_entry;
+static struct pipe find_quarter;
+static struct pipe fetch_quarter;
+static struct pipe write_address;
+static struct pipe write_byte;
+static uint32_t write_to;
+static bool write_waiting;
 
 static uint32_t delay = 20u;
+static uint32_t write_delay = 16u;
 static uint32_t dma = 8u;
 static uint32_t jitter = 4u;
 static double lead_ns = 10.0;
 static bool no_rw;
+static bool no_writes;
 static uint32_t bank;
+static uint32_t writable_from = NEVER;
+// The first quarter of each bank that can be written. Slot 0's last can be, but only
+// when BANK_MAIL selected it.
+static uint8_t first_ram[16] = { 4, 4, 4, 4, 0, 1, 3, 4, 4, 4, 4, 4, 4, 4, 2, 4 };
+static uint32_t quarter_delay = 24u;
+static bool hiccup;
+static uint32_t late_transfers;
 static bool bank_just_changed;
 static uint32_t random_state = 16u;
 
 static uint32_t reads;
+static uint32_t writes;
 static uint32_t wrong;
 static uint32_t late;
 static uint32_t dropped_early;
@@ -205,11 +230,73 @@ static uint32_t ram_offset(uint32_t address, uint32_t size)
 	return offset;
 }
 
-// Two chains of two channels: address to byte, and bank number to table entry.
-static void step_dma(void)
+static bool pipe_empty(const struct pipe *p)
+{
+	return p->head == p->tail;
+}
+
+// A write: the first channel takes the address and starts the second, which takes
+// the byte and starts the first again. Only the first waits for the FIFO.
+static void step_write_dma(void)
+{
+	uint32_t value;
+
+	if (!write_waiting && pipe_empty(&write_address) && pipe_empty(&write_byte) && (epio_rx_fifo_depth(epio, 2u, 2u) != 0u))
+	{
+		pipe_put(&write_address, epio_pop_rx_fifo(epio, 2u, 2u));
+	}
+	if (pipe_get(&write_address, &value))
+	{
+		write_to = value;
+		write_waiting = true;
+	}
+	if (write_waiting)
+	{
+		write_waiting = false;
+		if (epio_rx_fifo_depth(epio, 2u, 2u) == 0u)
+		{
+			bad_fetches++;
+			return;
+		}
+		pipe_put(&write_byte, epio_pop_rx_fifo(epio, 2u, 2u) & 0xFFu);
+	}
+	if (pipe_get(&write_byte, &value))
+	{
+		ram[ram_offset(write_to, 1u)] = (uint8_t)value;
+	}
+}
+
+// Bank number to table entry, for reads and for writes.
+static void step_latch_dma(uint8_t latch_sm, struct pipe *find, struct pipe *fetch, uint8_t to_block, uint8_t to_sm)
 {
 	uint32_t value;
 	uint32_t entry;
+
+	if (epio_rx_fifo_depth(epio, 1u, latch_sm) != 0u)
+	{
+		pipe_put(find, epio_pop_rx_fifo(epio, 1u, latch_sm));
+	}
+	if (pipe_get(find, &value))
+	{
+		pipe_put(fetch, value);
+		// So late that it misses the write in its cycle.
+		if (hiccup && (fetch == &fetch_quarter) && ((rnd() & 1023u) == 0u))
+		{
+			fetch->due[(fetch->head - 1u) % QUEUE] += 60u;
+			late_transfers++;
+		}
+	}
+	if ((epio_tx_fifo_depth(epio, to_block, to_sm) < MAX_FIFO_DEPTH) && pipe_get(fetch, &value))
+	{
+		memcpy(&entry, &ram[ram_offset(value, 4u)], 4u);
+		epio_push_tx_fifo(epio, to_block, to_sm, entry);
+	}
+}
+
+// Address to byte, and the rest.
+static void step_dma(void)
+{
+	uint32_t value;
 
 	if (epio_rx_fifo_depth(epio, 1u, 0u) != 0u)
 	{
@@ -223,19 +310,10 @@ static void step_dma(void)
 	{
 		epio_push_tx_fifo(epio, 2u, 1u, ram[ram_offset(value, 1u)] * 0x01010101u);
 	}
-	if (epio_rx_fifo_depth(epio, 1u, 1u) != 0u)
-	{
-		pipe_put(&find_entry, epio_pop_rx_fifo(epio, 1u, 1u));
-	}
-	if (pipe_get(&find_entry, &value))
-	{
-		pipe_put(&fetch_entry, value);
-	}
-	if ((epio_tx_fifo_depth(epio, 1u, 0u) < MAX_FIFO_DEPTH) && pipe_get(&fetch_entry, &value))
-	{
-		memcpy(&entry, &ram[ram_offset(value, 4u)], 4u);
-		epio_push_tx_fifo(epio, 1u, 0u, entry);
-	}
+	step_latch_dma(1u, &find_entry, &fetch_entry, 1u, 0u);
+	step_latch_dma(2u, &find_write_entry, &fetch_write_entry, 1u, 3u);
+	step_latch_dma(3u, &find_quarter, &fetch_quarter, 2u, 2u);
+	step_write_dma();
 }
 
 static void step_clock(void)
@@ -302,6 +380,7 @@ static void run_cycle(uint32_t address, bool write, uint32_t data)
 		}
 	}
 	now_ns -= CYCLE_NS;
+	read_byte = seen;
 	if (expecting)
 	{
 		double *worst = bank_just_changed ? &worst_ready_changed : &worst_ready;
@@ -324,10 +403,16 @@ static void run_cycle(uint32_t address, bool write, uint32_t data)
 			}
 		}
 	}
+	if (in_sideways(&this) && write && (((address >> 12) & 3u) >= writable_from))
+	{
+		roms[bank][address & 0x3FFFu] = (uint8_t)data;
+		writes++;
+	}
 	bank_just_changed = is_strobe(&this);
 	if (bank_just_changed)
 	{
 		bank = data & 15u;
+		writable_from = ((data & 0xFFu) == BANK_MAIL) ? 3u : first_ram[bank];
 	}
 }
 
@@ -374,6 +459,8 @@ static void setup(bool forced)
 {
 	static const uint16_t address_program[BANK_ADDR_LEN] = BANK_ADDR_PROGRAM;
 	const uint16_t latch_program[BANK_LATCH_LEN] = BANK_LATCH_PROGRAM(BANK_GPIO_PHI2, delay);
+	const uint16_t quarter_program[BANK_QUARTER_LEN] = BANK_QUARTER_PROGRAM(BANK_GPIO_PHI2, quarter_delay);
+	const uint16_t write_program[BANK_WRITE_LEN] = BANK_WRITE_PROGRAM(BANK_GPIO_PHI2, write_delay);
 	// One ROM's own two programs, as its setup_serving_pios() writes them for a
 	// 23128 with three selects: ALG_CS_0 with no delays, and ALG_DATA_0.
 	static const uint16_t select_program[6] =
@@ -396,39 +483,137 @@ static void setup(bool forced)
 
 	load(1u, 0u, address_program, BANK_ADDR_LEN);
 	load(1u, BANK_ADDR_LEN, latch_program, BANK_LATCH_LEN);
+	load(1u, BANK_ADDR_LEN + BANK_LATCH_LEN, quarter_program, BANK_QUARTER_LEN);
 	load(2u, 0u, select_program, 6u);
 	load(2u, 6u, data_program, 1u);
+	load(2u, 7u, write_program, BANK_WRITE_LEN);
 	setup_sm(1u, 0u, 0u, BANK_ADDR_LEN, SM_SHIFT_AUTOPUSH_32 | SM_SHIFT_OUT_RIGHT, SM_PIN_IN_BASE(BANK_GPIO_ADDR), 0u, 0u);
 	setup_sm(1u, 1u, BANK_ADDR_LEN, BANK_LATCH_LEN, SM_SHIFT_AUTOPUSH_32, SM_PIN_IN_BASE(BANK_GPIO_D0), BANK_GPIO_STROBE, 0u);
+	setup_sm(1u, 2u, BANK_ADDR_LEN, BANK_LATCH_LEN, SM_SHIFT_AUTOPUSH_32, SM_PIN_IN_BASE(BANK_GPIO_D0), BANK_GPIO_STROBE, 0u);
+	setup_sm(1u, 3u, BANK_ADDR_LEN + BANK_LATCH_LEN, BANK_QUARTER_LEN, SM_SHIFT_AUTOPUSH_32, SM_PIN_IN_BASE(BANK_GPIO_QUARTER), 0u, 0u);
+	setup_sm(2u, 2u, 7u, BANK_WRITE_LEN, SM_SHIFT_AUTOPUSH_32 | SM_SHIFT_OUT_RIGHT, SM_PIN_IN_BASE(BANK_GPIO_ADDR), BANK_GPIO_SELECT, 0u);
 	setup_sm(2u, 0u, 0u, 6u, SM_SHIFT_IN_COUNT(3u), SM_PIN_IN_BASE(BANK_GPIO_SELECT) | SM_PIN_OUT(BANK_GPIO_D0, 8u), 0u, 0u);
 	setup_sm(2u, 1u, 6u, 1u, SM_SHIFT_AUTOPULL_8 | SM_SHIFT_OUT_RIGHT, SM_PIN_OUT(BANK_GPIO_D0, 8u), 0u, 0u);
 	set_x(1u, 0u, BANK_ENTRY(RAM_BASE + EMPTY_BLOCK * 16384u));
-	set_x(1u, 1u, (RAM_BASE + TABLE) >> 6);
+	set_x(1u, 1u, (RAM_BASE + BANK_READ_TABLE) >> 10);
+	set_x(1u, 2u, (RAM_BASE + BANK_WRITE_TABLE) >> 10);
+	set_x(1u, 3u, BANK_ROW(RAM_BASE + BANK_ROWS + 1u * BANK_ROW_BYTES));
+	set_x(2u, 2u, 0u);
 	epio_force_sm_instr(epio, 1u, 0u, PIO_JMP(0u));
 	epio_force_sm_instr(epio, 1u, 1u, PIO_JMP(BANK_ADDR_LEN));
+	epio_force_sm_instr(epio, 1u, 2u, PIO_JMP(BANK_ADDR_LEN));
+	epio_force_sm_instr(epio, 1u, 3u, PIO_JMP(BANK_ADDR_LEN + BANK_LATCH_LEN));
+	epio_force_sm_instr(epio, 2u, 2u, PIO_JMP(7u));
 	epio_force_sm_instr(epio, 2u, 0u, PIO_JMP(0u));
 	epio_force_sm_instr(epio, 2u, 1u, PIO_JMP(6u));
 	epio_enable_sm(epio, 1u, 0u);
 	epio_enable_sm(epio, 1u, 1u);
 	epio_enable_sm(epio, 2u, 0u);
 	epio_enable_sm(epio, 2u, 1u);
+	if (!no_writes)
+	{
+		epio_enable_sm(epio, 1u, 2u);
+		epio_enable_sm(epio, 1u, 3u);
+		epio_enable_sm(epio, 2u, 2u);
+	}
 }
 
-// Bank 13 is empty, so that the shared block of &FF is tried too.
+// The banks as the plugin sets them up, from slots in One ROM's own layout. Bank 13
+// is empty, so that the shared block of &FF is tried too.
 static void make_roms(void)
 {
-	memset(ram, 0xFF, sizeof ram);
+	static const uint8_t ram_mode[4] = { MODE_RAM, MODE_ROM_4K, MODE_ROM_8K, MODE_ROM_12K };
+	static uint8_t slot[32768];
+
+	bank_init(&banks, ram, RAM_BASE);
 	for (uint32_t b = 0u; b < 16u; b++)
 	{
-		uint32_t block = (b == 13u) ? EMPTY_BLOCK : b;
-		uint32_t entry = BANK_ENTRY(RAM_BASE + block * 16384u);
+		for (uint32_t a = 0u; a < 16384u; a++)
+		{
+			uint32_t at = address_pins(a) >> BANK_GPIO_ADDR;
+
+			roms[b][a] = (b == 13u) ? 0xFFu : (uint8_t)(rnd() >> 11);
+			slot[at] = roms[b][a];
+			slot[at | 32u] = roms[b][a];
+		}
+		if (b != 13u)
+		{
+			bank_load(&banks, b, slot);
+		}
+		if ((first_ram[b] != NEVER) && (bank_set(&banks, b, ram_mode[first_ram[b]]) != RESULT_DONE))
+		{
+			fprintf(stderr, "Can't make bank %u RAM\n", b);
+			exit(3);
+		}
+	}
+}
+
+// How many bytes of the banks aren't as they should be, and so where a write was
+// lost or went to the wrong place.
+static uint32_t wrong_in_ram(void)
+{
+	uint32_t count = 0u;
+
+	for (uint32_t b = 0u; b < 16u; b++)
+	{
+		uint32_t block = (banks.mode[b] == MODE_EMPTY) ? EMPTY_BLOCK : b;
 
 		for (uint32_t a = 0u; a < 16384u; a++)
 		{
-			roms[b][a] = (b == 13u) ? 0xFFu : (uint8_t)(rnd() >> 11);
-			ram[block * 16384u + BANK_OFFSET(address_pins(a))] = roms[b][a];
+			count += (ram[block * 16384u + BANK_OFFSET(address_pins(a))] != roms[b][a]) ? 1u : 0u;
 		}
-		memcpy(&ram[TABLE + 4u * b], &entry, 4u);
+	}
+	return count;
+}
+
+// Writes, each in a way that a 6502 does them: read back in the very next cycle,
+// two writes together as INC does, and a write straight after a change of bank.
+static void write_cycles(uint32_t b)
+{
+	uint32_t r = rnd();
+	uint32_t address = 0x8000u | (r & 0x3FFFu);
+	uint32_t next = 0x8000u | ((address + 1u) & 0x3FFFu);
+
+	switch ((r >> 16) & 3u)
+	{
+		case 0:
+		{
+			run_cycle(address, true, r >> 20);
+			run_cycle(address, false, rnd());
+		}
+		break;
+
+		case 1:
+		{
+			run_cycle(address, true, r >> 20);
+			run_cycle(address, true, r >> 22);
+			run_cycle(next, false, rnd());
+			run_cycle(address, false, rnd());
+		}
+		break;
+
+		case 2:
+		{
+			run_cycle(address, true, r >> 20);
+			run_cycle(next, true, r >> 22);
+			run_cycle(address, false, rnd());
+			run_cycle(next, false, rnd());
+		}
+		break;
+
+		default:
+		{
+			run_cycle(0xFE30u, true, rnd());
+			run_cycle(address, true, r >> 20);
+			run_cycle(address, false, rnd());
+			run_cycle(0xFE30u, true, BANK_MAIL);
+			run_cycle(next, true, r >> 22);
+			run_cycle(next, false, rnd());
+			run_cycle(0xFE30u, true, b);
+			run_cycle(address, true, r >> 24);
+			run_cycle(address, false, rnd());
+		}
+		break;
 	}
 }
 
@@ -477,6 +662,193 @@ static void other_cycle(void)
 	}
 }
 
+// The manager's end of the mailbox, as cycles on the bus. The model expects a read
+// to give what was last written, so it has to be told what the plugin has put there.
+static uint8_t mail_read(uint32_t at)
+{
+	uint8_t value;
+
+	roms[0][MAIL_PAGE + at] = *bank_byte(&banks, 0u, MAIL_PAGE + at);
+	run_cycle(0x8000u + MAIL_PAGE + at, false, rnd());
+	value = read_byte;
+	run_cycle(0xC000u, false, rnd());
+	return value;
+}
+
+static void mail_write(uint32_t at, uint32_t value)
+{
+	run_cycle(0x8000u + MAIL_PAGE + at, true, value);
+	run_cycle(0xC000u, false, rnd());
+}
+
+static void mail_check(const char *what, bool good)
+{
+	if (!good)
+	{
+		mail_errors++;
+		printf("  mail: %s\n", what);
+	}
+}
+
+// Send a command, and wait for the answer, which comes a few cycles later.
+static uint32_t mail_command(uint32_t command, uint32_t arg0, uint32_t arg1)
+{
+	uint8_t request;
+
+	run_cycle(0xFE30u, true, BANK_MAIL);
+	request = (uint8_t)(mail_read(MAIL_REPLY) + 1u);
+	mail_write(MAIL_COMMAND, command);
+	mail_write(MAIL_ARGS, arg0);
+	mail_write(MAIL_ARGS + 1u, arg1);
+	bank_poll(&banks);
+	mail_check("answered before it was asked", mail_read(MAIL_REPLY) != request);
+	mail_write(MAIL_REQUEST, request);
+	bank_poll(&banks);
+	mail_check("no answer", mail_read(MAIL_REPLY) == request);
+	return mail_read(MAIL_RESULT);
+}
+
+static uint32_t mail_number(uint32_t bytes)
+{
+	uint32_t value = 0u;
+
+	for (uint32_t i = 0u; i < bytes; i++)
+	{
+		value |= (uint32_t)mail_read(MAIL_DATA + i) << (8u * i);
+	}
+	return value;
+}
+
+static uint32_t crc_of(const uint8_t *data)
+{
+	uint32_t crc = 0xFFFFFFFFu;
+
+	for (uint32_t i = 0u; i < 16384u; i++)
+	{
+		crc ^= data[i];
+		for (uint32_t bit = 0u; bit < 8u; bit++)
+		{
+			crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+		}
+	}
+	return ~crc;
+}
+
+// Tell the model what the plugin has done to a bank.
+static void model_bank(uint32_t b, uint32_t first)
+{
+	first_ram[b] = (uint8_t)first;
+}
+
+// INFO's answer, against the modes there should be, a digit for each from bank 0.
+static void check_info(const char *modes)
+{
+	mail_check("INFO", mail_command(COMMAND_INFO, 0u, 0u) == RESULT_DONE);
+	for (uint32_t i = 0u; i < 16u; i++)
+	{
+		mail_check("INFO's answer", mail_read(MAIL_DATA + i) == (uint8_t)(modes[i] - '0'));
+	}
+}
+
+// The commands, and then a ROM loaded into an empty slot as the manager will do it.
+static void try_mail(void)
+{
+	static const char magic[4] = { '1', 'R', 'O', 'M' };
+
+	bank_open_mail(&banks);
+	run_cycle(0xFE30u, true, BANK_MAIL);
+	for (uint32_t i = 0u; i < 4u; i++)
+	{
+		mail_check("the plugin isn't there", mail_read(MAIL_MAGIC + i) == (uint8_t)magic[i]);
+	}
+	check_info("1111235111111041");
+	mail_check("a command that there isn't", mail_command(99u, 0u, 0u) == RESULT_UNKNOWN);
+	mail_check("slot 0 can't be changed", mail_command(COMMAND_SET, 0u, MODE_RAM) == RESULT_BAD_BANK);
+	mail_check("nor slot 16", mail_command(COMMAND_SET, 16u, MODE_RAM) == RESULT_BAD_BANK);
+	mail_check("a mode that there isn't", mail_command(COMMAND_SET, 5u, MODE_COUNT) == RESULT_BAD_MODE);
+	mail_check("an empty slot can't be a ROM", mail_command(COMMAND_SET, 13u, MODE_ROM) == RESULT_BAD_MODE);
+	mail_check("CRC", mail_command(COMMAND_CRC, 7u, 0u) == RESULT_DONE);
+	mail_check("CRC's answer", mail_number(4u) == crc_of(roms[7]));
+	mail_check("not of slot 0", mail_command(COMMAND_CRC, 0u, 0u) == RESULT_BAD_BANK);
+
+	// 13 is empty: make it RAM, write to it all, and make it a ROM
+	mail_check("make it RAM", mail_command(COMMAND_SET, 13u, MODE_RAM) == RESULT_DONE);
+	model_bank(13u, 0u);
+	run_cycle(0xFE30u, true, 13u);
+	run_cycle(0x8000u, false, 0u);
+	for (uint32_t a = 0u; a < 16384u; a++)
+	{
+		run_cycle(0x8000u + a, true, rnd());
+	}
+	mail_check("make it a ROM", mail_command(COMMAND_SET, 13u, MODE_ROM) == RESULT_DONE);
+	model_bank(13u, NEVER);
+	mail_check("its CRC", (mail_command(COMMAND_CRC, 13u, 0u) == RESULT_DONE) && (mail_number(4u) == crc_of(roms[13])));
+	run_cycle(0xFE30u, true, 13u);
+	for (uint32_t a = 0u; a < 16384u; a += 5u)
+	{
+		run_cycle(0x8000u + a, true, rnd());
+		run_cycle(0x8000u + a, false, rnd());
+	}
+	// Bank 9 empty, and 14 no longer RAM
+	mail_check("empty it", mail_command(COMMAND_SET, 9u, MODE_EMPTY) == RESULT_DONE);
+	memset(roms[9], 0xFF, sizeof roms[9]);
+	run_cycle(0xFE30u, true, 9u);
+	for (uint32_t a = 0u; a < 16384u; a += 5u)
+	{
+		run_cycle(0x8000u + a, false, rnd());
+	}
+	mail_check("RAM to ROM", mail_command(COMMAND_SET, 14u, MODE_ROM) == RESULT_DONE);
+	model_bank(14u, NEVER);
+	run_cycle(0xFE30u, true, 14u);
+	run_cycle(0x8123u, true, rnd());
+	run_cycle(0x8123u, false, rnd());
+	// Each size of ROM part, on what was a ROM, at both sides of every boundary
+	for (uint32_t first = 1u; first < 4u; first++)
+	{
+		mail_check("part ROM", mail_command(COMMAND_SET, 10u, MODE_ROM_4K - 1u + first) == RESULT_DONE);
+		model_bank(10u, first);
+		run_cycle(0xFE30u, true, 10u);
+		for (uint32_t edge = 0u; edge < 4u; edge++)
+		{
+			run_cycle(0x8000u + edge * 0x1000u, true, rnd());
+			run_cycle(0x8FFFu + edge * 0x1000u, true, rnd());
+			run_cycle(0x8000u + edge * 0x1000u, false, rnd());
+			run_cycle(0x8FFFu + edge * 0x1000u, false, rnd());
+		}
+		for (uint32_t n = 0u; n < 2000u; n++)
+		{
+			uint32_t a = 0x8000u | (rnd() >> 18);
+
+			run_cycle(a, true, rnd());
+			run_cycle(a, false, rnd());
+		}
+	}
+	check_info("1111235110511111");
+
+	// A trace starts with a request waiting, and another comes while it runs
+	uint8_t request = (uint8_t)(mail_read(MAIL_REPLY) + 1u);
+
+	mail_write(MAIL_COMMAND, COMMAND_SET);
+	mail_write(MAIL_ARGS, 5u);
+	mail_write(MAIL_ARGS + 1u, MODE_EMPTY);
+	mail_write(MAIL_REQUEST, request);
+	bank_busy(&banks, 1u);
+	mail_check("busy", mail_read(MAIL_BUSY) != 0u);
+	mail_check("refused as the trace starts", (mail_read(MAIL_REPLY) == request) && (mail_read(MAIL_RESULT) == RESULT_BUSY));
+	mail_write(MAIL_REQUEST, request + 1u);
+	bank_poll(&banks);
+	mail_check("not done during a trace", mail_read(MAIL_REPLY) == request);
+	bank_busy(&banks, 0u);
+	bank_poll(&banks);
+	mail_check("refused at the end of it", (mail_read(MAIL_BUSY) == 0u) && (mail_read(MAIL_RESULT) == RESULT_BUSY) && (mail_read(MAIL_REPLY) == (uint8_t)(request + 1u)));
+	check_info("1111235110511111");
+	// The plugin's own changes to the mailbox
+	for (uint32_t at = 0u; at < 256u; at++)
+	{
+		(void)mail_read(at);
+	}
+}
+
 static uint32_t number(int argc, char **argv, int *i)
 {
 	if (*i + 1 >= argc)
@@ -493,12 +865,33 @@ int main(int argc, char **argv)
 	uint32_t first_bank = 0u;
 	uint32_t last_bank = 15u;
 	bool forced = false;
+	bool mail = false;
 
 	for (int i = 1; i < argc; i++)
 	{
 		if (strcmp(argv[i], "--delay") == 0)
 		{
 			delay = number(argc, argv, &i);
+		}
+		else if (strcmp(argv[i], "--write-delay") == 0)
+		{
+			write_delay = number(argc, argv, &i);
+		}
+		else if (strcmp(argv[i], "--mail") == 0)
+		{
+			mail = true;
+		}
+		else if (strcmp(argv[i], "--quarter-delay") == 0)
+		{
+			quarter_delay = number(argc, argv, &i);
+		}
+		else if (strcmp(argv[i], "--hiccup") == 0)
+		{
+			hiccup = true;
+		}
+		else if (strcmp(argv[i], "--no-writes") == 0)
+		{
+			no_writes = true;
 		}
 		else if (strcmp(argv[i], "--dma") == 0)
 		{
@@ -534,9 +927,9 @@ int main(int argc, char **argv)
 			return 2;
 		}
 	}
-	if ((delay > 31u) || (first_bank > last_bank) || (last_bank > 15u))
+	if ((delay > 31u) || (write_delay > 31u) || (quarter_delay > 31u) || (first_bank > last_bank) || (last_bank > 15u))
 	{
-		fprintf(stderr, "--delay is 0 to 31, and banks are 0 to 15\n");
+		fprintf(stderr, "Delays are 0 to 31, and banks are 0 to 15\n");
 		return 2;
 	}
 
@@ -551,7 +944,7 @@ int main(int argc, char **argv)
 		// Every address once, in a scattered order. Now and then, a write to
 		// &FE30 to &FE3F for another bank and back, each with a read straight
 		// after it.
-		run_cycle(0xFE30u, true, b | 0xA0u);
+		run_cycle(0xFE30u, true, b | 0x50u);
 		for (uint32_t n = 0u; n < 16384u; n++)
 		{
 			run_cycle(0x8000u | ((at + n * 5167u) & 0x3FFFu), false, rnd());
@@ -559,15 +952,34 @@ int main(int argc, char **argv)
 			{
 				other_cycle();
 			}
+			if ((n & 15u) == 3u)
+			{
+				write_cycles(b);
+			}
 			if ((n & 31u) == 7u)
 			{
 				run_cycle(0xFE30u | (rnd() & 15u), true, rnd());
 				run_cycle(0x8000u | (rnd() & 0x3FFFu), false, rnd());
-				run_cycle(0xFE30u, true, b | (rnd() & 0xF0u));
+				run_cycle(0xFE30u, true, b | 0x70u);
 			}
 		}
 	}
 	run_cycle(0xC000u, false, 0u);
-	printf("reads %u wrong %u late %u dropped %u fights %u badfetch %u ready %.0f changed %.0f release %.0f\n", reads, wrong, late, dropped_early, fights, bad_fetches, worst_ready, worst_ready_changed, worst_release);
-	return ((wrong | late | dropped_early | fights | bad_fetches) != 0u) ? 1 : 0;
+	run_cycle(0xC000u, false, 0u);
+	if (mail)
+	{
+		try_mail();
+		run_cycle(0xC000u, false, 0u);
+		run_cycle(0xC000u, false, 0u);
+	}
+	uint32_t bad_ram = wrong_in_ram();
+	printf("mail %u writes %u badram %u reads %u wrong %u late %u dropped %u fights %u badfetch %u ready %.0f changed %.0f release %.0f\n", mail_errors, writes, bad_ram, reads, wrong, late, dropped_early, fights, bad_fetches, worst_ready, worst_ready_changed, worst_release);
+	if (hiccup)
+	{
+		// At most a byte lost and one in the wrong place for each. More means that the
+		// writes stayed a cycle behind.
+		printf("late transfers %u\n", late_transfers);
+		return ((late_transfers == 0u) || (bad_ram > 2u * late_transfers) || (fights != 0u)) ? 1 : 0;
+	}
+	return ((mail_errors | bad_ram | wrong | late | dropped_early | fights | bad_fetches) != 0u) ? 1 : 0;
 }

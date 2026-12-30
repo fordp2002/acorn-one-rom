@@ -62,7 +62,7 @@ Both expect `one-rom` in the `working` folder beside this repository. The tests 
 `make test` runs three suites, which can also be run alone:
 
 - `make test-plugin` runs the plugin and the PC tool against the emulated One ROM. That can't run ARM code, so its live decoding is all in C.
-- `make test-banks` runs the PIO programs for [16 ROMs in a BBC B](../docs/bbc-b-16-roms-study.md) against a model of its bus. The plugin doesn't have them yet.
+- `make test-banks` runs the PIO programs and the bank code for [16 ROMs in a BBC B](../docs/bbc-b-16-roms-study.md) against a model of its bus. The plugin doesn't have them yet.
 - `make test-fast` runs the decoder's real ARM code in an emulator and checks that it agrees with the C at every stop: on the recordings, on damaged ones, and on invented instructions covering every opcode. It needs the Python package `unicorn`, and says it is skipped without it. To install that in an environment of its own:
 
 ```
