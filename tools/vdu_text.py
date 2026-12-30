@@ -23,6 +23,8 @@ import subprocess
 import sys
 import threading
 
+from check_capture import cpu_start
+
 DECODER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "6502Decoder", "decode6502.exe" if os.name == "nt" else "decode6502")
 
 MACHINES = ["beeb", "master"]
@@ -183,7 +185,7 @@ def main():
 	parser = argparse.ArgumentParser(description="Show what an Acorn machine sent to its VDU, from a data bus capture.")
 	parser.add_argument("capture", help="capture file, one byte per PHI2 cycle; with --trace, a decode6502 trace or - for standard input")
 	parser.add_argument("--machine", choices=MACHINES, default="master", help="default: master")
-	parser.add_argument("--vecrst", help="first opcode and reset vector, as decode6502 takes it (e.g. A9E364); without it, --machine's usual MOS is assumed")
+	parser.add_argument("--vecrst", help="first opcode and reset vector, as decode6502 takes it (e.g. A9E364); without it, a recording that begins with a still bus says it itself, and for others --machine's usual MOS is assumed")
 	parser.add_argument("--words", action="store_true", help="the capture is hoglet67's 16-bit format, one sample per cycle")
 	parser.add_argument("--trace", action="store_true", help="read an existing decode6502 trace, made with -h -i -s")
 	parser.add_argument("--codes", action="store_true", help="show VDU codes as numbers in brackets, e.g. [22,7]")
@@ -206,6 +208,12 @@ def main():
 			capture = open(args.capture, "rb")
 		except OSError as error:
 			sys.exit("Can't read the capture: %s" % error)
+		if not args.vecrst and not args.words:
+			# If it begins with a reset, it says itself where the CPU started
+			start = cpu_start(capture.read(4096))
+			capture.seek(0)
+			if start:
+				args.vecrst = "%02X%04X" % (start[2], start[1])
 		try:
 			process = subprocess.Popen(decoder_command(args), stdin=None if args.words else subprocess.PIPE, stdout=subprocess.PIPE)
 		except OSError as error:

@@ -76,6 +76,7 @@ def main():
 	ap.add_argument("--rom", default="../rom/trace_test_rom.bin")
 	ap.add_argument("--cycles", type=int, default=200000)
 	ap.add_argument("--prelude", type=int, default=7, help="cycles before the vector fetch")
+	ap.add_argument("--still", type=int, help="instead: cycles of a still bus before that, as when RESET rises slowly")
 	ap.add_argument("--seed", type=int, default=1)
 	ap.add_argument("--ram-stuck")
 	ap.add_argument("--ram-addr-line", type=int)
@@ -99,6 +100,9 @@ def main():
 
 	# Real reset cycles before the vector: plausible junk, never the vector itself
 	prelude = bytes(rng.choice([0x00, 0x01, 0xFF, 0x78, 0x20]) for _ in range(args.prelude))
+	if args.still:
+		prelude = bytes([0x2A] * args.still + [0xE1, 0x44, 0x27])
+		args.prelude = len(prelude)
 	cycles = Model(rom, ram).run(args.cycles - args.prelude)
 	data = bytearray(prelude + bytes((c.data if c.data is not None else rng.randrange(256)) for c in cycles))
 

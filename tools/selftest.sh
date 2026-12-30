@@ -22,6 +22,8 @@ expect()
 
 expect good          0 "Test 1  Reset line: PASS"
 expect long_reset    0 "fetched 12 cycles"            --prelude 12 --seed 7
+expect slow_reset    0 "fetched 153 cycles"           --still 150
+expect slow_bad      1 "not found"                    --still 150 --data-bit 6:0
 expect ram_d3_low    1 "D3 stuck low"                 --ram-stuck 0x000-0x0FF:3:0
 expect ram_d0_high   1 "D0 stuck high"                --ram-stuck 0x100-0x1FF:0:1
 expect ram_a8        1 "A8 suspected"                 --ram-addr-line 8

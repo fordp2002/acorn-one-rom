@@ -31,7 +31,9 @@ from collections import Counter
 from clock_check import check_clock, read_phi2, read_record
 from trace_model import Model, UnsupportedOpcode, load_labels, ROM_BASE
 
-RESET_SEARCH = 64           # cycles after RESET high to look for the vector
+RESET_SEARCH = 64           # cycles to look for the vector in, once the bus moves
+STILL = 16                  # so many cycles of one byte show that the CPU was held in reset
+VECTOR_AFTER = 3            # the CPU's three stack cycles, which come before the vector
 MAX_LISTED = 20             # failing RAM reads listed in full
 INDENT = " " * 17
 
@@ -104,12 +106,31 @@ def format_ns(value) -> str:
 	return "%.0f ns" % ns
 
 
+def held_cycles(capture: bytes) -> int:
+	"""How long the bus stays still at the start, because the CPU is still in reset. The One ROM
+	sees RESET go high before the CPU does, and the slower it rises, the longer that takes: 42 to
+	69 cycles on a real Master. 0 if the recording doesn't begin with a reset."""
+	still = next((n for n, value in enumerate(capture) if value != capture[0]), 0)
+	return still if still >= STILL else 0
+
+
+def cpu_start(capture: bytes):
+	"""(where the reset vector is fetched, the vector, the first opcode), or None if the
+	recording doesn't begin with a reset. It needs no ROM image, but is wrong if the first
+	byte on the stack is the same as the one that the bus had while it was still."""
+	held = held_cycles(capture)
+	at = held + VECTOR_AFTER
+	if not held or at + 3 > len(capture):
+		return None
+	return at, capture[at] | capture[at + 1] << 8, capture[at + 2]
+
+
 def find_reset(capture: bytes, rom: bytes):
 	"""Return (index, exact, wanted bytes) of the vector fetch: vector low, high, first opcode."""
 	lo, hi = rom[0x3FFC], rom[0x3FFD]
 	first_op = rom[((hi << 8) | lo) - ROM_BASE]
 	want = (lo, hi, first_op)
-	window = min(RESET_SEARCH, len(capture) - 2)
+	window = min(held_cycles(capture) + RESET_SEARCH, len(capture) - 2)
 	for i in range(window):
 		if tuple(capture[i:i + 3]) == want:
 			return i, True, want
@@ -242,7 +263,7 @@ def main() -> int:
 		diff = 0
 		for a, b in zip(got, want):
 			diff |= a ^ b
-		print("Test 3  Reset vector: FAIL - not found in the first %d cycles" % RESET_SEARCH)
+		print("Test 3  Reset vector: FAIL - not found in the first %d cycles" % (held_cycles(capture) + RESET_SEARCH))
 		print(INDENT + "closest match at cycle %d: read %s, expected %s, differing bits: %s"
 			% (start, " ".join("%02X" % v for v in got), " ".join("%02X" % v for v in want), bits(diff)))
 		print(INDENT + "Tests 4 and 5 not run: the CPU's path after reset is unknown.")

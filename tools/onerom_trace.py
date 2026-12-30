@@ -42,6 +42,7 @@ import zlib
 
 import onerom_system
 from bbc_names import Names
+from check_capture import cpu_start
 from vdu_text import DECODER, VduText
 
 BLOCK_SIZE = 1024
@@ -227,6 +228,9 @@ def do_capture(link: Link, args) -> int:
 
 	phi2 = link.fetch("phi2", int(record["phi2_bytes"]))
 	samples = link.fetch("samples", int(record["samples"]))
+	start = None if args.no_reset else cpu_start(samples)
+	if start:
+		record["cpu_start_sample"], record["cpu_start_vector"], record["cpu_start_opcode"] = "%d" % start[0], "%04x" % start[1], "%02x" % start[2]
 	with open(args.name + ".bin", "wb") as f:
 		f.write(samples)
 	with open(args.name + ".phi2", "wb") as f:
@@ -238,6 +242,8 @@ def do_capture(link: Link, args) -> int:
 	if record.get("reset_level_asserted") == "1" or record.get("reset_exit_ns") == "timeout":
 		print("The host was not reset properly. Run check_capture.py for the reason.")
 		return 1
+	if start:
+		print("The CPU started %d cycles in, at &%04X. For decode6502: --skip=%x --vecrst=%02X%04X" % (start[0], start[1], start[0], start[2], start[1]))
 	return 0
 
 

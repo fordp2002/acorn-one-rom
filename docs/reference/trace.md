@@ -239,6 +239,8 @@ They are written over without asking.
 ../6502Decoder/decode6502 --byte --machine=master -a -h -i -s NAME.bin > NAME.lst
 ```
 
+**For a recording that begins with a reset, add the `--skip` and `--vecrst` that `capture` prints.** The One ROM sees RESET go high before the CPU does, so the recording begins with some cycles of a still bus: 42 to 69 on a real Master. Without `--skip`, `decode6502` takes those for instructions, and can report false errors. Without `--vecrst`, it looks for a MOS that starts at &E364, and others start elsewhere. `NAME.txt` has them too, as `cpu_start_sample`, `cpu_start_vector` and `cpu_start_opcode`. They are wrong in the rare case that the first byte on the stack is the same as the one on the still bus: then the list makes no sense from its first line.
+
 A recording has parts of the machine's ROMs in it, which are copyright, so take care where you put one. [`vdu_text.py`](../../README.md#show-the-vdu-output-in-a-capture) shows the text that was printed in one.
 
 ## Messages
