@@ -21,7 +21,7 @@ Loading files needs no wiring. The others need one extra wire.
 | --- | --- |
 | BBC Master 128 | Tried with MOS 3.50, and some of it with MOS 3.20. The remote control and live decoding don't work on a Model B |
 | [One ROM](https://onerom.org) Fire 28 | The 28-pin RP2350 version, **revision C or D**. See the note below |
-| A free sideways ROM socket | **IC27, which is ROM 8.** It is the only one that doesn't take the place of sideways RAM. Not IC24, which has the system ROM (the MegaROM) |
+| A free sideways ROM socket | **The middle one of the three: IC27, which is ROM 8.** It is the only one that doesn't take the place of sideways RAM. Not IC24, which has the system ROM (the MegaROM) |
 | A PC with Linux | Tried on Ubuntu. For the [OneMegaROM](onemegarom-manual.md) alone, [Windows or a Mac](windows-and-mac.md) will do |
 | USB data cable | It can stay connected while the One ROM is in the Master and both are on. Unplug it before switching the Master off, and plug it in again once the Master is on |
 | For section 6 onwards | A short lead with an SMD grabber |
@@ -117,7 +117,7 @@ onerom program --board fire-28-d --firmware trace.bin
 
 If you have more than one One ROM connected, unplug the others first.
 
-**3.** Switch the Master off. Unplug the One ROM's USB cable. Fit the One ROM in IC27, the right way round: its pin 1 goes to the socket's pin 1, at the notched end. Backwards can destroy it.
+**3.** Switch the Master off. Unplug the One ROM's USB cable. Fit the One ROM in IC27, the middle one of the three sideways ROM sockets, the right way round: its pin 1 goes to the socket's pin 1, at the notched end. Backwards can destroy it.
 
 **4.** Connect USB again, to the One ROM and to a port on the PC itself rather than a hub, and switch the Master on. Type:
 
@@ -133,14 +133,14 @@ ROM 8 RFS files 01
 
 **It isn't there?** Press Ctrl-Break and look again. If it still isn't, switch off, unplug the USB cable, and see that the One ROM is right down in its socket.
 
-**Which socket?** From the back of the Master to the front:
+**Which socket?** The numbers on the board are very hard to read, so go by position. There are four in a row, from the back of the Master to the front. The first is the MegaROM's. The other three are the sideways ROM sockets, and you want the middle one:
 
-| Socket | Banks | |
-| --- | --- | --- |
-| IC24 | 9 to 15 | The MegaROM |
-| IC37 | 6 and 7 | Shared with sideways RAM. Link LK19 chooses: east for the socket, west for the RAM |
-| **IC27** | **8** | **Use this one.** It has no link, and shares with nothing |
-| IC41 | 4 and 5 | Shared with sideways RAM. Link LK18 chooses, in the same way |
+| Place | Socket | Banks | |
+| --- | --- | --- | --- |
+| At the back | IC24 | 9 to 15 | The MegaROM |
+| Back one of the three | IC37 | 6 and 7 | Shared with sideways RAM. Link LK19 chooses: east for the socket, west for the RAM |
+| **Middle one of the three** | **IC27** | **8** | **Use this one.** It has no link, and shares with nothing |
+| Front one of the three | IC41 | 4 and 5 | Shared with sideways RAM. Link LK18 chooses, in the same way |
 
 IC37 works too, but costs 32 KB of sideways RAM. IC41 should be the same, but hasn't been tried.
 

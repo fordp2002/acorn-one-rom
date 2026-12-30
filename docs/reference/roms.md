@@ -43,7 +43,7 @@ On the Master or Model B, type `*ROM` first:
 
 It loads about 1,400 bytes a second. `*DISC` or `*ADFS` goes back to your discs.
 
-On a Master the One ROM goes in socket IC27, which is ROM 8. Not the OS or MegaROM socket.
+On a Master the One ROM goes in the middle one of the three sideways ROM sockets: IC27, which is ROM 8. Not the OS or MegaROM socket.
 
 ### The demo ROM
 

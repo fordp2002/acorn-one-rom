@@ -225,7 +225,7 @@ Also:
 
 - A valid ROM has its copyright pointer at &8007, pointing at a zero byte followed by `(C)`.
 - **See which banks are RAM with `*ROMS`.** On the Master used here 4 to 7 are, since the Trace One ROM was moved to bank 8. MOS 3.20 calls them all `ROM`.
-- **IC27 is the socket for one more ROM.** It is bank 8, holds 16 KB, and is the only ordinary ROM socket that shares with nothing. IC37 (banks 6 and 7, link LK19) and IC41 (4 and 5, LK18) each switch out 32 KB of sideways RAM. In IC27 pin 27 is joined to 5 V and pin 20 is a select of its own. The other pins are wired as in IC37, by the redrawn schematics. The Trace One ROM was in IC37 until 30 December 2026, and then moved to IC27 on a real Master, with nothing changed in it.
+- **IC27 is the socket for one more ROM.** It is the middle one of the three sideways ROM sockets, bank 8, holds 16 KB, and is the only ordinary ROM socket that shares with nothing. IC37 (banks 6 and 7, link LK19) and IC41 (4 and 5, LK18) each switch out 32 KB of sideways RAM. In IC27 pin 27 is joined to 5 V and pin 20 is a select of its own. The other pins are wired as in IC37, by the redrawn schematics. The Trace One ROM was in IC37 until 30 December 2026, and then moved to IC27 on a real Master, with nothing changed in it.
 - `*SRREAD` says `Bad id` for a ROM. To read one, select it from code in RAM.
 - Look at `*ROMS` before trying a new ROM's command. The MOS passes a command that no ROM knows to the filing system, and with no disc in the drive the DFS can wait for ever.
 - **MOS 3.50 clears sideways RAM banks 4 to 7 at power-on,** within the first 0.4 seconds. Break doesn't, and nor does MOS 3.20. A One ROM serving as sideways RAM there would have to ignore those writes, or put its contents back.

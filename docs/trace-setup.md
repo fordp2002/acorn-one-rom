@@ -8,7 +8,7 @@ From a new One ROM to one that shows what your Master 128 is doing. **Program it
 
 ## What you need
 
-- **A BBC Master 128,** with socket IC27 (ROM 8) free. Not the MegaROM's, IC24.
+- **A BBC Master 128,** with the middle one of its three sideways ROM sockets free: IC27, which is ROM 8. The numbers are hard to read: [which socket](user-guide.md#4-program-the-one-rom-and-fit-it).
 - **A One ROM Fire 28, revision C or D,** and a USB lead for it. The letter is printed on the board. C2 and C4 are both C. Revisions A and B need extra parts and a file of their own: see [their page](revisions-a-and-b.md).
 - **A PC with Linux,** and Chrome, Edge or Chromium on it.
 - **A short lead with an SMD grabber,** for the Master's clock.
