@@ -8,6 +8,7 @@ Every command and option, its limits, and how it works underneath. To learn the 
 | --- | --- | --- |
 | [Trace](trace.md) | Recording the 6502's bus, waiting for an address or a change in memory, live text | `onerom_trace.py` |
 | [Remote control](remote-control.md) | Typing, keys, what the Master is doing, resets and rescue | `onerom_remote.py` |
+| [Pressing keys through the MOS](mos-keys.md) | Typing and holding any key, with no sideways ROM | `mos_keys.py` |
 | [Memory](memory.md) | Reading, writing and loading memory, the screen, and the trace's copy of RAM | `onerom_remote.py`, `onerom_trace.py` |
 | [File transfer](file-transfer.md) | Copying files to and from the Master's own discs | `onerom_files.py` |
 | [ROMs in the One ROM](roms.md) | Files in a ROM, your own sideways ROMs, and programming the One ROM in place | `rfs_rom.py`, `onerom_remote.py` |

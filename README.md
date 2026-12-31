@@ -99,6 +99,7 @@ No further tests are added until these are proven on hardware.
 | `rom/rfs_demo.rom`, `rom/rfs_demo_remote.rom` | Demo ROM with five files in it, without and with remote control |
 | `tools/rfs_rom.py` | Packs files into a ROM Filing System ROM |
 | `tools/onerom_remote.py` | Types on a Master, reads and writes its memory, and resets it, over USB |
+| `tools/mos_keys.py`, `tools/selftest_mos_keys.mjs` | Presses any key of a Master, by a change to the MOS that the MegaROM's One ROM makes for as long as it is needed, and its test |
 | `tools/selftest_remote.py` | Tests it with a made-up Master |
 | `tools/clean_start.py` | What `onerom_remote.py rescue --clean` puts in the MegaROM's One ROM for a moment |
 | `tools/selftest_clean.mjs` | Tests that on an emulated Master, with crashes that Break can't cure |
@@ -162,7 +163,7 @@ No further tests are added until these are proven on hardware.
 | `tools/onerom_gotek.py` | Changes the disc image in a Gotek with FlashFloppy |
 | `tools/selftest_gotek.py` | Tests that against a pretend Gotek |
 | `AGENTS.md` | Where any AI should start: the skills below, and the rules for a real machine |
-| `.claude/skills/` | Instructions for an AI: driving a Master over USB, changing a Gotek's image, making RFS ROMs, and measuring with an oscilloscope |
+| `.claude/skills/` | Instructions for an AI: how BBCs differ, driving a Master over USB, changing a Gotek's image, making RFS ROMs, and measuring with an oscilloscope |
 | `examples/clear.6502` | A program with a bug, to try the debugger on |
 | `examples/letters.6502` | The same for a sideways ROM |
 | `examples/BUG` | The BASIC program with a bug that the user guide finds |

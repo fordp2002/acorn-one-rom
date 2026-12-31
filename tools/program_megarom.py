@@ -21,7 +21,9 @@ import os
 import subprocess
 import sys
 
+import mos_keys
 import onerom_remote
+import onerom_usb
 from onerom_remote import RemoteError, megarom_serial
 from onerom_trace import NoReply, TraceError
 
@@ -147,12 +149,15 @@ def main() -> int:
 		if args.firmware and not os.path.isfile(args.firmware):
 			raise RemoteError("no such file: %s" % args.firmware)
 		serial = megarom_serial()
+		mos = onerom_usb.peek(serial, 0, mos_keys.MOS_SIZE)
+		if mos_keys.original(mos) != mos:
+			raise RemoteError("the MOS has the change from mos_keys.py. \"mos_keys.py off\" takes it out")
 		if args.firmware:
 			onerom_remote.check_board(args.firmware, serial)
 		rehearse(image)
 		if args.firmware:
 			program(image, args.firmware, serial)
-	except (RemoteError, TraceError, NoReply, OSError, subprocess.TimeoutExpired) as e:
+	except (RemoteError, TraceError, NoReply, OSError, subprocess.TimeoutExpired, onerom_usb.NotThere) as e:
 		print(e, file=sys.stderr)
 		return 1
 	return 0

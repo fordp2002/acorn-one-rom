@@ -8,7 +8,7 @@ There are two ways to see a Master's memory:
 
 | | [Remote control](#reading-and-writing) | [The trace's copy](#the-traces-copy-of-ram) |
 | --- | --- | --- |
-| Commands | `read`, `write`, `load`, `screen` | `trigger --cache`, and the debugger's Memory view |
+| Commands | `read`, `write`, `load`, `basic`, `screen` | `trigger --cache`, and the debugger's Memory view |
 | Shows | Memory now | Memory as it was at the instruction you waited for |
 | Knows | Every byte | Only bytes that the program used while it watched |
 | Needs | Remote control on | PHI2 only |
@@ -20,6 +20,7 @@ There are two ways to see a Master's memory:
 tools/onerom_remote.py read 2FF0 30          &30 bytes from &2FF0
 tools/onerom_remote.py write 2FFE 11 22      two bytes
 tools/onerom_remote.py load FILE 3000        a file from the PC
+tools/onerom_remote.py basic PROG            a BASIC program from the PC, at PAGE
 ```
 
 All the numbers are in hex. `read` shows one byte if you give no length.
@@ -33,7 +34,8 @@ All the numbers are in hex. `read` shows one byte if you give no length.
 
 - They work while a program runs.
 - From &3000 to &7FFF you get main RAM or shadow RAM, whichever the program has paged in.
-- **After putting a BASIC program at `PAGE`,** type `OLD`.
+- **`basic` asks BASIC where `PAGE` is,** as that depends on the filing systems, even on the same Master. It loads the program there, types `OLD`, and checks that BASIC has all of it. It needs BASIC's prompt and no second processor, and replaces the program that is there.
+- `load` says so if the file is a BASIC program and isn't going to `PAGE`. It loads it all the same.
 - Don't have the Master load a file from the One ROM's ROM during a `write` or `load`. If the PC is stopped part way through one, send the files again with [`files`](roms.md#changing-the-files).
 
 `load` puts bytes in memory and nothing else. To make a file on a disc, see [File transfer](file-transfer.md).

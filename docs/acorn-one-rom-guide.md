@@ -44,6 +44,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | See the Master's RAM at the moment of a trigger, as far as it has been read or written | Proven on a Master | `tools/onerom_trace.py trigger 5007 --cache 256` |
 | Read and write files in the Master's own filing system | Proven on a Master with DFS 2.45 and ADFS 2.03, and on DFS with a second processor | `tools/onerom_files.py`, `rom/files.6502` |
 | Change the disc image in a Gotek | Proven on a Master with DFS 2.45 and FlashFloppy 2.14 | `tools/onerom_gotek.py` |
+| Press and hold any key with no sideways ROM | Proven on a Master with MOS 3.53. MOS 3.50 only in emulation | `tools/mos_keys.py`, [how](reference/mos-keys.md) |
 | Build, send and run on the Master with one key | Proven on a Master with DFS and ADFS. Needs BeebASM with `-inf` | `tools/onerom_files.py deploy`, `vscode/` |
 | Debug from VS Code: breakpoints, stepping both ways, registers, call stack | Proven on a Master, with a program's own source too | `vscode/` |
 | See the Master's RAM in VS Code, at any place in the recording | Proven on a Master | `vscode/adapter/memory.py` |
@@ -486,6 +487,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 31 December 2026 | `mos_keys.py` presses keys through a table in the live MOS. The MegaROM's One ROM makes the change when the 6502 is at a safe place, and undoes it when the PC stops asking. On a real Master with MOS 3.53 it went in and out 44 times, 10 of them while a program looked for a key all the time, and the jumps were in at most 7.4 microseconds after the 6502 read the place. The first version took up to 141, as it worked out each byte while it wrote. The MOS was stock again 5 seconds after the tool was killed with a key down, twice. The real keyboard with the change in, MOS 3.50, and `rescue --clean` with it in were not tried on a real Master |
 | 30 December 2026 | The Trace One ROM belongs in IC27, bank 8. In IC37 it cost 32 KB of sideways RAM. Moved on a real Master 128: it answers, `*ROMS` lists it as ROM 8, and banks 4 to 7 are RAM |
 | 30 December 2026 | Finding faults moved to a repository of its own, [Vintage Diagnostic](https://github.com/fordp2002/vintage-diagnostic), as it is for any 6502 board |
 | 30 December 2026 | [Finding faults](https://github.com/fordp2002/vintage-diagnostic) on any 6502 board, with no working RAM needed. A working Master 128 passes; faults were tried on simulated boards only. A Master's RESET rises slowly, so the CPU starts 45 to 72 cycles into a recording, not at a fixed place: `capture` now says where, for `decode6502`. A RAM test that reads bytes soon after storing them, or in only two patterns, missed an open address line at one of two chips: March C- didn't. Wrong bytes from a chip don't show that it is bad: a bus conflict or a shared line gives them too, so the report lists every place that isn't ruled out. Then it says which points to probe with an oscilloscope, and shows what to expect |

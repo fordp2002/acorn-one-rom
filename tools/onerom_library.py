@@ -39,6 +39,7 @@ from onerom_remote import RemoteError
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = os.path.dirname(HERE)
 PLUGIN = os.path.join("host_control_master", "build", "host_control_master.bin")	# from TOP, as its path goes in the file
+USB_PLUGIN = "host_control_master/build/usb_patch_plugin.bin"		# One ROM's, with our patch utility
 
 # The flash, as offsets into it. One ROM's firmware, its tables and two plugins come
 # first, then the MegaROM in One ROM's own format: 128 KB on a Fire 28 revision C or D, and
@@ -430,13 +431,14 @@ class Builder:
 
 def firmware(megarom: str, label: str, board: str) -> bytes:
 	"""One ROM's own file, with the USB plugin, our Host Control and the MegaROM."""
-	if not os.path.isfile(os.path.join(TOP, PLUGIN)):
-		raise LibraryError("there is no %s. Make it with: make -C host_control_master" % PLUGIN)
+	for plugin in (PLUGIN, USB_PLUGIN):
+		if not os.path.isfile(os.path.join(TOP, plugin)):
+			raise LibraryError("there is no %s. Make it with: make -C host_control_master" % plugin)
 	if any(c in megarom + label for c in ",="):
 		raise LibraryError("the MegaROM's file name and label can't have a comma or = in them")
 	with tempfile.TemporaryDirectory() as folder:
 		out = os.path.join(folder, "base")
-		p = subprocess.run([onerom_remote.ONEROM, "firmware", "build", "--board", board, "--plugin", "usb", "--plugin", "file=%s" % PLUGIN, "--slot", "file=%s,type=231024,cs1=active-low,label=%s,addr-mon-min-cs-act-ns=150" % (megarom, label), "--out", out], capture_output=True, encoding="utf-8", errors="replace", timeout=120, cwd=TOP)
+		p = subprocess.run([onerom_remote.ONEROM, "firmware", "build", "--board", board, "--plugin", "file=%s" % USB_PLUGIN, "--plugin", "file=%s" % PLUGIN, "--slot", "file=%s,type=231024,cs1=active-low,label=%s,addr-mon-min-cs-act-ns=150" % (megarom, label), "--out", out], capture_output=True, encoding="utf-8", errors="replace", timeout=120, cwd=TOP)
 		if p.returncode:
 			raise LibraryError("the onerom tool failed: %s" % (p.stderr or p.stdout).strip())
 		with open(out, "rb") as f:

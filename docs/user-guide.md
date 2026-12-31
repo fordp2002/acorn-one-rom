@@ -336,7 +336,7 @@ The decoder joins in the middle of a program, so take no notice of the first few
 
 You can also type on the Master from the PC, and read its screen and memory. Nothing above needs this. It suits a Master in another room, or a script that runs tests. It needs the PHI2 lead, except for `type`, and a ROM made with `tools/rfs_rom.py --remote`.
 
-With that ROM it is on from when the Master starts. `*REMOTE OFF` stops it, until `*REMOTE ON` or the next reset. If you have just swapped the ROM in with `files`, press Ctrl-Break once. While it is on, the Master looks for something from the PC 100 times a second, which takes about 2% of its time.
+With that ROM it is on from when the Master starts. `*REMOTE OFF` stops it, until `*REMOTE ON` or the next reset. If you have just swapped the ROM in with `files`, press Ctrl-Break once. While it is on, the Master looks for something from the PC 100 times a second, which takes about 4% of its time. With a One ROM in the MegaROM socket, `tools/mos_keys.py` can press keys with it off.
 
 `run` types a line and shows what the Master prints:
 

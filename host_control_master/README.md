@@ -37,7 +37,19 @@ onerom firmware build --board BOARD --plugin usb --plugin file=build/host_contro
 
 ## The changes
 
-The patches go on in this order: `always-selected.patch`, `library.patch`, `command.patch`.
+The patches go on in this order: `always-selected.patch`, `library.patch`, `command.patch`, `usb-patch.patch`.
+
+### The patch utility
+
+`usb-patch.patch` adds a utility to One ROM's USB plugin that changes the ROM being served while its computer runs it. `tools/mos_keys.py` uses it. The rest of this file is about Host Control.
+
+- **A patch** is some code in an unused area of the ROM, all &FF before, and up to 8 jumps to it of 3 bytes.
+- **All the jumps go in together,** when the computer reads a place that the host has chosen. Choose one from which it can't be about to run any of them, just after a use of RAM: Host Control's monitor doesn't hear of a read straight after another. News of it that is more than 30 microseconds old isn't acted on.
+- **Each request has a lease** of up to 10 seconds. When it runs out, the jumps are taken out in the same way, and then the code.
+- It leaves the ROM alone if another was put in meanwhile.
+- It writes nothing to flash, and needs Host Control's monitor to be running.
+
+Requests are 32 bytes written over PICOBOOT to &A0000000, and the status is 16 bytes read from there: see `usb_patch.h`. `make test-patch` tests it on the PC. `build/usb_patch_plugin.bin` goes in place of One ROM's own USB plugin, and `tools/onerom_library.py` does that.
 
 `command.patch` adds `DO_LINE` to group &81, with 8 tests. It writes nothing to flash. It uses no more of the plugin's working memory, which is all in use, and less of its stack than the deepest command. It works on a real Master.
 

@@ -25,14 +25,15 @@ LINE := 16
 BOARD ?= fire-28-d
 
 # In this order
-PATCHES := always-selected.patch library.patch command.patch
+PATCHES := always-selected.patch library.patch command.patch usb-patch.patch
 
 COPY := build/one-rom
 PLUGIN := $(COPY)/plugins/user/host-control
+USB := $(COPY)/plugins/system/usb
 
-.PHONY: all test clean
+.PHONY: all test test-patch clean
 
-all: build/host_control_master.bin
+all: build/host_control_master.bin build/usb_patch_plugin.bin
 
 $(COPY)/.patched: $(PATCHES) Makefile
 	rm -rf $(COPY)
@@ -48,6 +49,21 @@ build/host_control_master.bin: $(COPY)/.patched
 
 test: $(COPY)/.patched
 	EPIO=$(abspath $(EPIO)) APIO=$(abspath $(APIO)) LINE=$(LINE) BOARD=$(BOARD) ./test.sh $(abspath $(COPY))
+
+# The USB plugin, with the patch utility. Its first build fetches what it needs from GitHub
+build/usb_patch_plugin.bin: $(COPY)/.patched
+	$(MAKE) -C $(USB)
+	cp $(USB)/build/usb_system_plugin.bin $@
+
+# The utility by itself, on the PC, with MegaROM images of your own
+MOSES ?= ../../b-em/roms/os/mos350.rom ../../b-em/roms/os/mos353.rom
+
+test-patch: build/usb_patch_plugin.bin
+	$(CC) -DORA_HOST_TEST=1 -fshort-enums -O1 -g -Wall -Wextra -Werror -Wno-cast-function-type \
+		-fsanitize=address,undefined -std=c11 -I$(COPY)/firmware/ora -I$(USB) -I$(USB)/include \
+		-I$(USB)/pico-sdkless/include -I$(USB)/tinyusb/src -I$(USB)/tinyusb/hw -I$(USB)/picobootx/include \
+		patch_test.c $(USB)/src/usb_patch.c -o build/patch_test
+	for mos in $(MOSES); do python3 ../tools/mos_keys.py plan $$mos > build/plan.txt && build/patch_test $$mos build/plan.txt || exit 1; done
 
 clean:
 	rm -rf build

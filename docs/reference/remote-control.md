@@ -19,7 +19,7 @@ It is on from when the Master starts, and after every reset. On the Master:
 | `*REMOTE OFF` | Stops it until the next reset |
 | `*REMOTE ON` | Starts it again |
 
-If you have just changed a ROM without remote control for one with it, it is off until Ctrl-Break or `*REMOTE ON`. While it is on it takes about 2% of the Master's time. Tracing never needs it.
+If you have just changed a ROM without remote control for one with it, it is off until Ctrl-Break or `*REMOTE ON`. While it is on it takes about 4% of the Master's time. Tracing never needs it.
 
 ## Commands
 

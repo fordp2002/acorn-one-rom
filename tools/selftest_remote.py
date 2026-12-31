@@ -315,6 +315,37 @@ def main() -> int:
 		for what, master, status in (("power-on", Master(), 0), ("power-on when off", Master(on=False), 1), ("power-on with an older ROM", Master(older(NEW)), 0)):
 			got = attempt(master, "power-on")
 			check(what, got[0] == status and (master.on or OFF_TEXT in got[1]), got)
+
+		program = b"\r\0\x0A\x09\xF1\"HI\"" + b"\r\0\x14\x05\x80" + b"\r\xFF"
+		check("what a BASIC program is", [tool.basic_length(data) for data in (program, program + b"more", b"\r\xFF", program[:-1], program[:-2], b"", b"\r", b"10 PRINT", b"\r\0\x0A\0" + bytes(9), bytes(99))] == [16, 16, 2, 0, 0, 0, 0, 0, 0, 0])
+		program_file, text_file = file("program", program), file("text", b"10 PRINT\r")
+		saved = tool.run, tool.read_memory, tool.write_memory
+		for what, args, page, himem, tube, top, status, text, written in (
+			("basic on a Master", ["basic", program_file], 0xE00, 0x8000, 0, 16, 0, "&0E00", 0xE00),
+			("basic with a BBC B's DFS", ["basic", program_file], 0x1900, 0x7C00, 0, 16, 0, "&1900", 0x1900),
+			("basic when it won't fit", ["basic", program_file], 0x2F80, 0x3000, 0, 16, 1, "there are only 128", None),
+			("basic with a second processor", ["basic", program_file], 0x800, 0x8000, 0xFF, 16, 1, "second processor", None),
+			("basic when BASIC doesn't have it", ["basic", program_file], 0x1900, 0x7C00, 0, 2, 1, "has the end at", 0x1900),
+			("basic with text", ["basic", text_file], 0x1900, 0x7C00, 0, 16, 1, "isn't a BASIC program", None),
+			("load a program in the wrong place", ["load", program_file, "E00"], 0x1900, 0x7C00, 0, 16, 0, "PAGE is &1900", 0xE00),
+			("load a program in the right place", ["load", program_file, "1900"], 0x1900, 0x7C00, 0, 16, 0, "read back right\n", 0x1900),
+			("load something else", ["load", text_file, "E00"], 0x1900, 0x7C00, 0, 16, 0, "read back right\n", 0xE00),
+		):
+			wrote, lines = [], []
+
+			def answer(line, **_):
+				lines.append(line)
+				values = {"P.~PAGE,~HIMEM": (page, himem), "P.~TOP": (page + top,)}.get(line, ())
+				return b"".join(b"%10X" % value for value in values) + b"\r\n>"
+
+			tool.run = answer
+			tool.read_memory = lambda link, address, length: bytes([{0x27A: tube, 0x18: page >> 8}[address]])
+			tool.write_memory = lambda link, address, data: wrote.append(address)
+			got = attempt(Master(), *args)
+			good = got[0] == status and wrote == ([] if written is None else [written])
+			check(what, good and (got[1].endswith(text) if text.endswith("\n") else text in got[1]) and ("OLD" in lines) == (args[0] == "basic" and written is not None), (got, wrote, lines))
+		check("basic when busy", attempt(Master(asleep=True), "basic", program_file)[0] == 1)
+		tool.run, tool.read_memory, tool.write_memory = saved
 	print("%d failed" % failed if failed else "All passed")
 	return 1 if failed else 0
 

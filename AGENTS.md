@@ -11,6 +11,7 @@ Each is a Markdown file for any AI. **Read the whole file before you start a tas
 | Task | Read |
 | --- | --- |
 | Run, test, copy or debug something on a real Master: type commands, read and write files and memory, see the screen, trace the 6502 | `.claude/skills/drive-master/SKILL.md` |
+| Write, load or run anything on a BBC Micro or Master: `PAGE`, which DFS, which commands exist, kinds of reset | `.claude/skills/bbc-micro/SKILL.md` |
 | Change which disc image is in the Master's Gotek, or find out which is in | `.claude/skills/gotek-image/SKILL.md` |
 | Put files on a BBC Micro or Master with no disc, in a ROM | `.claude/skills/rfs-rom/SKILL.md` |
 | Measure a signal on a Master with an oscilloscope, when a fault looks electrical | `.claude/skills/scope-master/SKILL.md` |
@@ -27,6 +28,7 @@ They need a shell on the PC that the One ROM is plugged into. Without one you ca
 4. **One small change at a time,** checked before the next, and one tool at a time. Leave the Master at BASIC's prompt.
 5. **Don't ask for a power cycle.** If the Master has crashed, `tools/onerom_remote.py rescue` resets it if the One ROM has a RESET lead (ask first). Otherwise ask the user to press Ctrl-Break.
 6. **Select a disc image only on a Gotek,** never on a real disc drive, which it could damage.
+7. **Put the MOS back to stock before you finish with the Master:** `tools/mos_keys.py status` says whether it is, and `off` does it.
 
 ## Where things are
 
@@ -38,7 +40,7 @@ They need a shell on the PC that the One ROM is plugged into. Without one you ca
 - `docs/reference/`: every command and option, its limits and its messages, one file for each subject. Start at its `README.md`.
 - `docs/vscode-guide.md`: assembling, testing, loading and debugging a program from VS Code.
 - `docs/acorn-one-rom-guide.md`: hardware facts, how each part works, and what went wrong. Read the part you are changing.
-- Finding faults on a broken or new 6502 board is in [vintage-diagnostic](https://github.com/fordp2002/vintage-diagnostic). It has copies of ten files of `tools/`: after a change to `onerom_*.py`, `check_capture.py`, `clock_check.py`, `clean_start.py`, `vdu_text.py`, `trace_model.py` or `bbc_names.py`, run its `onerom/update.py` and tests.
+- Finding faults on a broken or new 6502 board is in [vintage-diagnostic](https://github.com/fordp2002/vintage-diagnostic). It has copies of 11 files of `tools/`: after a change to `onerom_*.py`, `check_capture.py`, `clock_check.py`, `clean_start.py`, `vdu_text.py`, `trace_model.py`, `bbc_names.py` or `mos_keys.py`, run its `onerom/update.py` and tests.
 - `README.md`: what each file is, and what else must be installed.
 - `plugin/README.md`, `vscode/README.md`: the trace plugin and the debugger.
 
