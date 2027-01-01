@@ -415,7 +415,6 @@ Stop after each one, for its owner to see it.
 ## Not covered
 
 - **A Master in stage 2.** The leads and timings there are for a B only.
-- **A revision A or B of the Fire 28.** The address pins are in the same pattern, two lower, so the program could be moved. Not tried.
 - **Other makers' PALPROMs in MAME.** P.R.E.S.'s Advanced BASIC Editor switches at &3FF8 to &3FFF, so it would need only finer rules in the handler. Watford's switch 8 KB at &A000, with zones in the middle of the ROM. Each of their banks could be stored as a full 16 KB, but the match program would have to look for other pages.
 - **Two PALPROMs at once.** Nothing rules it out but memory, and a second set of rules.
 

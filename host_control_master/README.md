@@ -6,7 +6,7 @@ One ROM's stock Host Control plugin lets a computer change the ROMs in the One R
 
 This is Host Control 0.1.8 with three changes. It has [commands for a library of ROMs](../docs/reference/library.md#commands) in the flash, it does what is typed after [`*ONEROM`](../docs/reference/onerom-command.md) on the Master, and its address monitor watches an **address line** instead of the chip select. On the Master that is A16 (pin 22). For a program running from RAM, A16 looks to be high except when it reads the MOS or ROMs 9 to 11. Serving the ROM is unchanged, and so is One ROM's firmware.
 
-**Status: it hears a real Master.** With it in a Master 128's MegaROM One ROM (Fire 28 A, 150 ns setting), each read of ROMs 9 to 11 and the MOS was captured exactly once. The Master has also changed one of its own ROMs through it. The library commands work there too: a Master has listed a library, and started collections of ROMs and three other operating systems from it. One has saved ROMs to it too, and switched collections with `*ONEROM`.
+**Status: it hears a real Master.** With it in a Master 128's MegaROM One ROM (an older board, 150 ns setting), each read of ROMs 9 to 11 and the MOS was captured exactly once. The Master has also changed one of its own ROMs through it. The library commands work there too: a Master has listed a library, and started collections of ROMs and three other operating systems from it. One has saved ROMs to it too, and switched collections with `*ONEROM`.
 
 ## Build and test
 

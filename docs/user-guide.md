@@ -28,7 +28,7 @@ Loading files needs no wiring. The others need one extra wire.
 
 You should be happy using a command line, and opening the Master.
 
-> **About the revisions.** This guide is for revisions C and D, whose X pads take the Master's 5 V signals directly. A revision C4 works in a real Master for tracing, remote control and reading files. The rest was proven with a revision A, because that was the one to hand, and a revision D hasn't been tried in one. Revisions A and B aren't recommended, as they need extra parts to protect them. If that is what you have, [this page](revisions-a-and-b.md) says what is different.
+> **About the revisions.** This guide is for revisions C and D, whose X pads take the Master's 5 V signals directly. A revision C4 works in a real Master for tracing, remote control and reading files. The rest was proven on an older board, and a revision D hasn't been tried in one. Older ones are [no longer supported](legacy-fire-28-a-b.md).
 
 ## 2. Set up the PC
 
@@ -412,7 +412,7 @@ tools/onerom_trace.py trigger 80 who --on write --value 0
 
 [The OneMegaROM manual](onemegarom-manual.md) shows it in use, with pictures.
 
-For a Master 128 with a second One ROM in its MegaROM socket. It has been tried on a real Master only with a Fire 28 revision A. Its flash has room for 99 more ROMs. Choose them on the Master, by name, until the power goes off.
+For a Master 128 with a second One ROM in its MegaROM socket. It has been tried on a real Master only with an older board, not yet with a C or D. Its flash has room for 99 more ROMs. Choose them on the Master, by name, until the power goes off.
 
 1. Copy what is in that One ROM now, in case you want it back:
 
@@ -428,7 +428,7 @@ For a Master 128 with a second One ROM in its MegaROM socket. It has been tried 
    tools/onerom_library.py build LIST.json NEW.bin
    ```
 
-   For revision C, add `--board fire-28-c`. For revision A, see [its page](revisions-a-and-b.md).
+   For revision C, add `--board fire-28-c`.
 
 4. On the Master, type `*CONFIGURE NOTUBE` if it has a second processor, and press Ctrl-Break. Then rehearse, and program it. `MEGAROM.rom` is the one that the Master is running now, and is in your list:
 

@@ -12,7 +12,7 @@ Five projects for the BBC Micro and BBC Master 128, built on [One ROM](https://o
 | **[Sideways](projects/sideways/README.md)** | One board as all 16 sideways ROMs, with sideways RAM | BBC B | Being written. Emulator only |
 | **[PALPROM](projects/palprom/README.md)** | Large ROMs that switch their own banks, such as Inter-Word | Master 128 first | Planned |
 
-"Works" means on one real Master, with One ROM Fire 28 boards. **Buy a revision C or D.** Trace and Remote Control work there on a **revision C4**. Mega has only been on a revision A there, and a revision D has only been tried in an emulator.
+"Works" means on one real Master, with One ROM Fire 28 boards. **Buy a revision C or D.** Trace and Remote Control work there on a **revision C4**. Mega works there on an older board, and hasn't been tried on a C or D. A revision D has only been tried in an emulator. Revisions before C are [no longer supported](docs/legacy-fire-28-a-b.md).
 
 ![The Mega menu on a Master, with a library of ROMs and operating systems](docs/images/onemegarom/menu.png)
 

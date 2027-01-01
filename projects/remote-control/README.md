@@ -6,7 +6,7 @@
 
 **Work a BBC Master from a PC, over one USB lead.** Use it to run tests, copy files, or reach a Master in another room.
 
-**State: works on a real Master,** with a revision C4 One ROM, and before that a revision A. Revision D is tried in an emulator only.
+**State: works on a real Master,** with a revision C4 One ROM. Revision D is tried in an emulator only.
 
 ## What it does
 

@@ -4,7 +4,7 @@
 
 From a new One ROM to a Master 128 that starts from it. **Use Chrome or Edge: Firefox and Safari can't do it.** There is nothing else to install.
 
-> **Not tried on a real Master this way yet.** The file that the page makes is byte for byte what our own tool makes, for each board. A file from that tool runs a real Master, on a revision A. The discs have been tried on emulated Masters, with MOS 3.20, 3.50 and 3.53.
+> **Not tried on a real Master this way yet.** The file that the page makes is byte for byte what our own tool makes, for each board. A file from that tool runs a real Master, on an older board. The discs have been tried on emulated Masters, with MOS 3.20, 3.50 and 3.53.
 
 ## What you need
 

@@ -6,7 +6,7 @@
 
 **See what a BBC Master's processor is doing, without stopping it.** A One ROM in a ROM socket records the 6502 and sends it to a PC, which shows each instruction.
 
-**State: works on a real Master,** with a revision C4 One ROM, and before that a revision A. Revision D is tried in an emulator only.
+**State: works on a real Master,** with a revision C4 One ROM. Revision D is tried in an emulator only.
 
 ## What it does
 
@@ -39,5 +39,5 @@
 - [Every command and option](../../docs/reference/trace.md)
 - [The debugger](../../vscode/README.md)
 - [The plugin: wiring, and how it works](../../plugin/README.md)
-- [Revisions A and B](../../docs/revisions-a-and-b.md), which aren't recommended
+- [Legacy: older One ROMs](../../docs/legacy-fire-28-a-b.md), which are no longer supported
 - [A study of a cartridge version](../../docs/cartridge-study.md), not built

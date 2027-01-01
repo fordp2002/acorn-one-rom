@@ -4,18 +4,18 @@
 
 A One ROM user plugin that resets a 6502 host and records its data bus, one byte per PHI2 cycle, until the buffer is full. One ROM keeps serving its ROM. `../tools/onerom_trace.py` runs it from the PC.
 
-**Status:** version 0.11.2, which keeps its place while the DFS writes a file (proven on a real Master with MOS 3.53). Version 0.11.0 added the registers and paging at the start of a recording (proven on a real Master with MOS 3.53, in a revision A, on 29 December 2026: 10 recordings at the prompt, in BASIC programs and while reading a disc). Version 0.10.4 (its change since 0.10.3, for &FEC0, is proven on a real Master running OS 1.20), which records what leads up to an address being run, read or written, in a chosen bank if wanted, the Nth time or after other things have happened, with a copy of the machine's RAM. That and live decoding are proven on a real Master. On a real One ROM (Fire 28 A, firmware 0.8.2, no leads) version 0.1.0 started, talked over USB and loaded ROM images. Version 0.2.0, which adds revisions A and B, ran on a Fire 28 A in a running Master (MOS 3.50) with no leads fitted: its serial port and ROM loading work, and a capture ends cleanly with no samples. **Version 0.4.0 made the first real recording on 26 December 2026,** from that Master with only PHI2 connected: 393,212 cycles of the MOS at the BASIC prompt. PHI2 was a steady 2 MHz. `decode6502` gave 107,503 lines with no failed predictions (started 5 bytes in), and all 106,868 instructions it placed in the MOS match the MOS 3.50 ROM. Ten recordings of `LOOP` (3,932,120 cycles) then had every byte right. A capture from a reset was proven on a Master on 28 December 2026, with the RESET lead on PL7 pin 2 (see "The RESET lead on a Master" below).
+**Status:** version 0.11.2, which keeps its place while the DFS writes a file (proven on a real Master with MOS 3.53). Version 0.11.0 added the registers and paging at the start of a recording (proven on a real Master with MOS 3.53, on 29 December 2026: 10 recordings at the prompt, in BASIC programs and while reading a disc). Version 0.10.4 (its change since 0.10.3, for &FEC0, is proven on a real Master running OS 1.20), which records what leads up to an address being run, read or written, in a chosen bank if wanted, the Nth time or after other things have happened, with a copy of the machine's RAM. That and live decoding are proven on a real Master. On a real One ROM (firmware 0.8.2, no leads) version 0.1.0 started, talked over USB and loaded ROM images. Version 0.2.0 ran in a running Master (MOS 3.50) with no leads fitted: its serial port and ROM loading work, and a capture ends cleanly with no samples. The tests up to version 0.11.2 were on [an older board](../docs/legacy-fire-28-a-b.md), and 0.11.2 then passed on a C4. **Version 0.4.0 made the first real recording on 26 December 2026,** from that Master with only PHI2 connected: 393,212 cycles of the MOS at the BASIC prompt. PHI2 was a steady 2 MHz. `decode6502` gave 107,503 lines with no failed predictions (started 5 bytes in), and all 106,868 instructions it placed in the MOS match the MOS 3.50 ROM. Ten recordings of `LOOP` (3,932,120 cycles) then had every byte right. A capture from a reset was proven on a Master on 28 December 2026, with the RESET lead on PL7 pin 2 (see "The RESET lead on a Master" below).
 
 The Master in all these tests has MOS 3.50, in a 3.53 MegaROM.
 
 ## Needs
 
-- A **One ROM Fire 28**, revision C or D. For A or B, see [their own page](../docs/revisions-a-and-b.md).
+- A **One ROM Fire 28**, revision C or D. Older ones are [no longer supported](../docs/legacy-fire-28-a-b.md).
 - One ROM firmware 0.8.1 or later, with the USB system plugin.
 
 ## Leads
 
-These are for revisions C and D, which haven't been tried on a real machine yet. Revisions A and B aren't recommended, as their pads take only 3.3 V: [this page](../docs/revisions-a-and-b.md) has their wiring.
+These are for revisions C and D. They work on a C4 in a real Master, and haven't been tried on a D.
 
 Fit both with the power off. In our pictures PHI2 is blue and RESET is purple, but any colours will do.
 
@@ -33,7 +33,7 @@ Fit both with the power off. In our pictures PHI2 is blue and RESET is purple, b
 
 ## The RESET lead on a Master
 
-**Works, 28 December 2026, with the lead on PL7 pin 2, not on CPU pin 40.** That was with a revision A One ROM and a level shifter. **On a revision C4 the lead goes from X1 straight to PL7 pin 2, and works,** 1 January 2027: one `capture` from a reset and two of `rescue`. Revision D is wired the same way, and hasn't been tried.
+**The lead goes from X1 straight to PL7 pin 2, not to CPU pin 40. It works on a revision C4,** 1 January 2027: one `capture` from a reset and two of `rescue`. Revision D is wired the same way, and hasn't been tried.
 
 ![Where PL7 is on the Master's board, and its pins: pin 2 is the first hole to the right of the printed line near the left end](../docs/images/master-reset-lead.svg)
 
@@ -150,7 +150,6 @@ That is an early design document, which isn't published.
 
 - **Sampling.** The specification latches the data just after PHI2 falls, with the input synchronisers bypassed. This samples throughout PHI2 high, with the synchronisers on, and keeps a sample taken 7 to 27 ns before PHI2 is seen to fall. So a late PHI2 does no harm.
 - **PHI2 timings** have their own 64 KB of the buffer, so the reset hold need not wait for them to be sent.
-- **Revisions A and B** work too, on the SEL pads through level shifting, but [aren't recommended](../docs/revisions-a-and-b.md).
 - **Data bit order.** Those boards wire D0-D7 to the chip in another order. The plugin puts the bits back before sending.
 - **Lead check.** It refuses to pull a pad that has a clock on it.
 
@@ -161,7 +160,7 @@ The plugin uses the USB plugin's second serial port, named "One ROM Trace". Comm
 | Command | Does |
 | --- | --- |
 | `status` | Versions, claims, buffer size and pin levels |
-| `capture hold=100 reset=x1 phi2=x2 bytes=N phi2cycles=N rom=staged crc=no` | Runs a capture. `crc=no` leaves out the served ROM's checksum, which takes about 0.2 s. Every option may be left out. `reset=none` records without a reset. The pads are `sel_b` and `sel_a` on revisions A and B |
+| `capture hold=100 reset=x1 phi2=x2 bytes=N phi2cycles=N rom=staged crc=no` | Runs a capture. `crc=no` leaves out the served ROM's checksum, which takes about 0.2 s. Every option may be left out. `reset=none` records without a reset. |
 | `get what=samples first=N count=N` | Sends 1,024-byte blocks of the last capture. `what=phi2` sends the PHI2 timings, and `what=cache` the copy of RAM that the last `trigger` left: 2 bytes for each address, the byte and then 1, or 0 and 0 if it isn't known |
 | `load size=N crc=HEX` | Takes a ROM image for the next capture: replies `load = ready`, then reads N bytes |
 | `decode ms=N send=vdu` | Decodes live for N ms, or for ever if N is 0, until any byte arrives. Then sends its counts. `send=vdu` sends the VDU bytes as well |

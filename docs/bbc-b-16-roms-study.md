@@ -16,7 +16,7 @@ Can one One ROM in a BBC B be all 16 sideways ROMs, make some of them RAM, and t
 
 ## The board and the leads
 
-**Use a Fire 28 revision C or D.** Its X1 and X2 pads take 5 V. A or B could work, as its socket pins are in the same pattern, but PHI2 would need a level shifter, and D0-D3 aren't in order there.
+**Use a Fire 28 revision C or D.** Its X1 and X2 pads take 5 V.
 
 Fit pins 1, 20 and 27 on the **opposite side** of the board, so that they stay out of the socket. Fit the other 25 as usual.
 
@@ -64,7 +64,7 @@ No processor takes part, so a busy trace can't delay it.
 
 One ROM looks a byte up by the state of its pins, and the address pins aren't all together. On a C or D they are GPIO 13 to 17 and 19 to 27, with socket pin 1 in the gap at 18. One ROM allows for every state of the gap, so a 16 KB ROM takes 32 KB. As it stores a plain `27128`, which allows for pin 27 too, it takes 64 KB.
 
-Ours skips the gap: 5 bits from below it and 9 from above. On an A or B, the pins are 11 to 15 and 17 to 25, so the same program does. **Checked by calculation** on a real ROM image for each kind of board: all 16,384 addresses gave the right byte, whatever pins 1 and 27 did.
+Ours skips the gap: 5 bits from below it and 9 from above. **Checked by calculation** on a real ROM image for each kind of board: all 16,384 addresses gave the right byte, whatever pins 1 and 27 did.
 
 **In flash the ROMs can stay as One ROM stores them.** Each is an ordinary `23128` slot, made with One ROM's own tools, and 16 take 512 KB of the 2 MB. A real image with 16 was built, and every byte in it was right. The plugin packs them as it copies them to RAM.
 

@@ -8,7 +8,7 @@ OneMegaROM turns the system ROM of a BBC Master 128 into a library. A [One ROM](
 
 **Contents:** [In a minute](#in-a-minute) · [What you need](#what-you-need) · [Setting it up](#setting-it-up) · [Switching ROMs](#switching-roms) · [Switching the operating system](#switching-the-operating-system) · [The manager](#the-manager) · [Making a collection](#making-a-collection) · [Adding a ROM](#adding-a-rom) · [An Easter egg of your own](#an-easter-egg-of-your-own) · [When it goes wrong](#when-it-goes-wrong)
 
-> **It has been tried on one real Master,** with a Fire 28 revision A. Revisions C and D are tested in an emulator only. The pictures here are from an emulated Master.
+> **It has been tried on one real Master,** on an older board. Revisions C and D are tested in an emulator only. The pictures here are from an emulated Master.
 
 ## In a minute
 
@@ -23,7 +23,7 @@ Type `*ONEROM`, and press a letter. **A switch lasts until the power goes off,**
 
 ## What you need
 
-- A BBC Master 128, and a One ROM Fire 28 for its MegaROM socket. Choose revision C or D. For a revision A, see [its page](revisions-a-and-b.md).
+- A BBC Master 128, and a One ROM Fire 28 for its MegaROM socket. Choose revision C or D.
 - A PC or a Mac.
 - Your own copies of the ROMs, as files. That includes the 128 KB MegaROM that your Master has now. They are copyright, so they aren't here.
 - For `*ONEROM`, a disc, or a free ROM slot that isn't part of the MegaROM.

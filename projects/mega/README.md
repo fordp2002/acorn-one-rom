@@ -8,7 +8,7 @@
 
 ![The menu that *ONEROM shows](../../docs/images/onemegarom/menu.png)
 
-**State: works on a real Master,** with a revision A One ROM. Revisions C and D, and setting it up with a web browser, are in beta: they are tried in an emulator only.
+**State: works on a real Master,** with an older One ROM than we now recommend. Revisions C and D, and setting it up with a web browser, are in beta: they are tried in an emulator only.
 
 ## What it does
 

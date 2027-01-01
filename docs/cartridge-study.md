@@ -44,7 +44,7 @@ Pin numbers are the Master's: side A and side B, 1 to 22. In a 28-pin socket on 
 | Pad X2 | A8 | PHI2 |
 | Pad X1 | | The lead to the Break key |
 
-X1 and X2 are pads on top of the One ROM, not socket pins, so the board needs two short wires or pins up to them. **Use a Fire 28 revision C or D.** Revision A and B pads take only 3.3 V.
+X1 and X2 are pads on top of the One ROM, not socket pins, so the board needs two short wires or pins up to them. **Use a Fire 28 revision C or D.**
 
 ### Which ROM number
 
@@ -116,7 +116,7 @@ A3 is the CPU's reset line. IC39, a 74LS02 with an ordinary output, drives it al
 
 ### With the Break key
 
-The key pulls its line to ground, so the One ROM can do the same and nothing fights. **This works on a real Master** with the lead on PL7 pin 2, where the line meets the main board (28 December 2026, revision A with a level shifter). The key's own contact is the same line.
+The key pulls its line to ground, so the One ROM can do the same and nothing fights. **This works on a real Master** with the lead on PL7 pin 2, where the line meets the main board (1 January 2027, straight from a revision C4). The key's own contact is the same line.
 
 PL7 is about 24 cm from the slots, at the other end of the board. The key is much nearer. There are two ways to get there:
 

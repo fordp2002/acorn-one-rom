@@ -24,7 +24,7 @@ Keep out serial numbers, private details, and Acorn's ROM images, which are copy
 | Change a MegaROM bank from the PC, with the Master running | Proven, 4 s | Section 4 |
 | Change a MegaROM bank from the Master itself | Proven, 32 s in all, on MOS 3.50. Needs the changed Host Control: the stock one can't see the Master's reads | `tools/change_megarom.py`, section 4 |
 | Use a new ROM without any Break | Proven, on MOS 3.50 | Section 5 |
-| Keep a library of ROMs and operating systems in the MegaROM's One ROM, and switch between collections of them | Proven, with MOS 3.20, MOS 3.50 and OS 1.20, on revision A. Revisions C and D are emulated | `tools/onerom_library.py`, `manager/manager.6502`, [reference](reference/library.md) |
+| Keep a library of ROMs and operating systems in the MegaROM's One ROM, and switch between collections of them | Proven, with MOS 3.20, MOS 3.50 and OS 1.20, on an older board. Revisions C and D are emulated | `tools/onerom_library.py`, `manager/manager.6502`, [reference](reference/library.md) |
 | Save a ROM to that library from the Master | Proven | `manager/manager.6502` |
 | Switch collections with a command | Proven, from a ROM and from a file on a disc. Its menu is proven from the ROM, and emulated from the file | `*ONEROM`, [reference](reference/onerom-command.md) |
 | Run a Model B's OS 1.20 on a Master, with discs and a second processor | Proven | [Reference](reference/megarom.md#os-120-on-a-master) |
@@ -62,7 +62,7 @@ The full arrangement uses **two One ROMs in one Master, both on USB**. A One ROM
 | Trace | Ordinary sideways ROM, IC27, bank 8 | This project's trace plugin | Files, remote control, `*ONEROM`, tracing |
 | MegaROM | MegaROM | None needed to serve it. To hear the Master, the changed Host Control in `host_control_master/`: section 4 | The operating system and its ROMs |
 
-**Use Fire 28 revision C or D.** Their X1 and X2 pads take 5 V signals while the board is powered, and a MegaROM slot takes 128 KB of RAM. Both boards used here are revision A, only because they were to hand, so C and D haven't been tried here yet. Revisions A and B aren't recommended: [their own page](revisions-a-and-b.md) says what is different.
+**Use Fire 28 revision C or D.** Their X1 and X2 pads take 5 V signals while the board is powered, and a MegaROM slot takes 128 KB of RAM. The Trace One ROM here is a C4. The MegaROM's is still an older board. Those are [no longer supported](legacy-fire-28-a-b.md) with leads, and results below from before 1 January 2027 are from one.
 
 **Leads for tracing.** PHI2, from CPU pin 39 to X2, is all that most of it needs. Keep the lead short. RESET, from X1, adds recording from a reset and rescuing a crashed machine: on a Master it goes to PL7 pin 2, not CPU pin 40. `plugin/README.md` has the wiring.
 
@@ -115,9 +115,9 @@ The versions used are firmware 0.8.2, USB plugin 0.3.5 and Host Control 0.1.8. T
 
 **Room for more:** seven MegaROMs fit in a Fire 28's 2 MB of flash, as One ROM's format takes 256 KB for each. That is the table it serves from RAM, stored ready made. Plain ROMs would take half, with our own code to load them: see [the study](flash-library-study.md).
 
-**Host Control can copy a plain ROM from flash to one bank of a RAM slot:** the firmware's reprogram call takes the ROM's address in flash and all 16 KB at once. Our commands for it are in the [reference](reference/library.md#commands). They work in a real One ROM. Times on a Fire 28 A, seen from the Master on 29 December 2026: a ROM's CRC in flash 5.4 ms, the copy 118 ms, the CRC of a bank in RAM 162 ms, and loading the whole stored MegaROM to a slot 13 ms.
+**Host Control can copy a plain ROM from flash to one bank of a RAM slot:** the firmware's reprogram call takes the ROM's address in flash and all 16 KB at once. Our commands for it are in the [reference](reference/library.md#commands). They work in a real One ROM. Times on the older board, seen from the Master on 29 December 2026: a ROM's CRC in flash 5.4 ms, the copy 118 ms, the CRC of a bank in RAM 162 ms, and loading the whole stored MegaROM to a slot 13 ms.
 
-**Saving a plain ROM to flash needs 256 bytes in a row to write from.** A RAM slot's bytes are in the order of the board's address pins, so a bank is scattered through it. So ours makes up each page in a RAM slot that is neither served nor being saved from. A revision A has only two slots, so there it uses a page of the same slot: A15 is bit 8 of a byte's place, so there are pages with nothing of a given bank in them. That works in a real revision A, which goes on serving the MegaROM meanwhile. On revision C or D, A15 is bit 7 and every page has something of each bank, so before it used a spare slot, saving always failed there. Found, and put right, by running the plugin's tests as a `fire-28-d`: no real one has been tried.
+**Saving a plain ROM to flash needs 256 bytes in a row to write from.** A RAM slot's bytes are in the order of the board's address pins, so a bank is scattered through it. So ours makes up each page in a RAM slot that is neither served nor being saved from. The [older board](legacy-fire-28-a-b.md) has only two slots, so there it uses a page of the same slot: A15 is bit 8 of a byte's place, so there are pages with nothing of a given bank in them. That works in a real one, which goes on serving the MegaROM meanwhile. On revision C or D, A15 is bit 7 and every page has something of each bank, so before it used a spare slot, saving always failed there. Found, and put right, by running the plugin's tests as a `fire-28-d`: no real one has been tried.
 
 **Host Control's stack is nearly full.** A flash write is its deepest call, so ours is made from as shallow a place as its own: `-fstack-usage` in its build shows each function's part.
 
@@ -148,7 +148,7 @@ The new image must hold **the same MegaROM as the one running**. If it doesn't, 
 - **Why it is needed.** One ROM's web page has a builder, but that drops a plugin it doesn't know and our 150 ns setting. Its **Local Firmware Image** programs a finished file as it is. A finished file can't have Acorn's ROMs in it, so the user's own go in on their PC.
 - **How.** Changing the MegaROM changes nothing in the file but the MegaROM's own part, from &30000. On a revision C or D that is 128 KB, with the data bits in order. On an A or B it is 256 KB, with the data bits in another order. Each address bit of the flash is one of the ROM's, or unused. The tool works this out from made-up MegaROMs, and stops if a board doesn't fit it.
 - **The library is there, but empty:** a heading in both copies of the directory. The manager can then save to it.
-- **Tested on the PC only,** on 29 December 2026: for revisions A to D, with MOS 3.20, 3.50 and 3.53, the page's file is byte for byte what `onerom_library.py` makes. Not yet programmed from One ROM's web page into a real One ROM.
+- **Tested on the PC only,** on 29 December 2026: for each board, with MOS 3.20, 3.50 and 3.53, the page's file is byte for byte what `onerom_library.py` makes. Not yet programmed from One ROM's web page into a real One ROM.
 - **An `.adl` file has a track of each side in turn.** ADFS fills all of one side first, so its own sector numbers aren't the file's. Acorn's Welcome disc is the same.
 
 ## 4. Changing a MegaROM bank
@@ -420,7 +420,7 @@ Each of these was learnt by getting it wrong, or from the machine's owner.
 8. **Ask the owner** before programming or changing a One ROM in their machine.
 9. **Read One ROM's own documentation first.** What you need may already be there. Then check the machine's circuit diagram for the socket you mean to use.
 10. **When a One ROM doesn't respond, look inside it.** `onerom inspect gpio` shows its pins, and `inspect peek memory` its RAM. Host Control's 64 captured addresses are at 0x20081C00 (version 0.1.8).
-   To see a slot that isn't being served, read the RAM it is in. With a 231024 on a Fire 28 A, slot *n* is 256 KB at 0x20000000 + *n* × 0x40000. Bit *i* of a byte's place there is GPIO *i* + 8, and bit *i* of the byte is GPIO *i*: `inspect gpio` names the address and data lines on them. Chip select is one of those lines, so use the half with it low. Prove your sums on the slot being served, which `peek live` shows unscrambled.
+   To see a slot that isn't being served, read the RAM it is in. With a 231024 on the [older board](legacy-fire-28-a-b.md) (not a C or D), slot *n* is 256 KB at 0x20000000 + *n* × 0x40000. Bit *i* of a byte's place there is GPIO *i* + 8, and bit *i* of the byte is GPIO *i*: `inspect gpio` names the address and data lines on them. Chip select is one of those lines, so use the half with it low. Prove your sums on the slot being served, which `peek live` shows unscrambled.
 11. **Don't run two `onerom` commands at once,** even for different One ROMs. Either can fail with "could not be read" while the other starts.
 12. **Before `program_megarom.py`, undo any change made with `poke live`.** The rehearsal refuses if the live one differs from the image, except by a One ROM's replies. Clear the bank's entry in the table at &2A1 first if its ROM is unplugged.
 
@@ -430,7 +430,7 @@ Each of these was learnt by getting it wrong, or from the machine's owner.
 
 **The likely cause was a faulty USB cable.** On 28 December 2026 the Master's owner found that the cable alone, with nothing on its other end, took the hub down. The rest is what was seen the day before, when the trace One ROM was suspected.
 
-**What happened.** The Master was switched off, to change what was on its 1 MHz bus and connect another card there. The trace One ROM, a Fire 28 A with its PHI2 lead, and the MegaROM's stayed in it, both on USB from one hub, which stayed on. Later every light on the hub was out, and a MIDI interface on it had stopped with notes held.
+**What happened.** The Master was switched off, to change what was on its 1 MHz bus and connect another card there. The trace One ROM, with its PHI2 lead, and the MegaROM's stayed in it, both on USB from one hub, which stayed on. Later every light on the hub was out, and a MIDI interface on it had stopped with notes held.
 
 - The PC's log has the trace One ROM leaving USB at 09:03:30 and returning after 8 seconds. At 09:03:57 the hub reported too much current, then did so on all its ports and restarted again and again.
 - The hub went down whenever the trace One ROM was plugged in. It was fine with the other things.
@@ -487,6 +487,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 1 January 2027 | Flying leads on a Fire 28 revision A or B are no longer supported. The guides are for C and D only, and [a legacy page](legacy-fire-28-a-b.md) names the branch with the last version for the others |
 | 1 January 2027 | **The Trace One ROM is now a Fire 28 C4,** in IC27 of a real Master with MOS 3.53, with `trace-one-rom-c.bin` and both leads straight to X1 and X2. Live decoding passed for 30 seconds: 59,962,962 cycles, 1,891,418 written values checked, 0 wrong. Typing, the screen, memory, RFS files, listing a disc, a trigger, a recording from a reset (100,643 lines from `decode6502`, no failures) and `rescue` (twice, on a Master that hadn't crashed) all worked. RESET took 196 microseconds to rise, and the recorder still caught the CPU's first instruction. `run` said once in 19 `*ONEROM` commands that it had lost track. The likely cause is a reply that changes as it is read (see "A byte that changes as it is read makes it lose its place"), not proven. Not tried: writing to a disc, and `rescue --clean` |
 | 31 December 2026 | `mos_keys.py` presses keys through a table in the live MOS. The MegaROM's One ROM makes the change when the 6502 is at a safe place, and undoes it when the PC stops asking. On a real Master with MOS 3.53 it went in and out 44 times, 10 of them while a program looked for a key all the time, and the jumps were in at most 7.4 microseconds after the 6502 read the place. The first version took up to 141, as it worked out each byte while it wrote. The MOS was stock again 5 seconds after the tool was killed with a key down, twice. The real keyboard with the change in, MOS 3.50, and `rescue --clean` with it in were not tried on a real Master |
 | 1 January 2027 | `*ONEROM VERSION`, and Easter eggs: a ROM that `*ONEROM` serves for a secret phrase ([how they work](reference/easter-eggs.md)). Host Control 1.1.0. Emulated only, from adding an egg with the manager to typing its phrase |

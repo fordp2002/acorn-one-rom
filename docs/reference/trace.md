@@ -47,7 +47,7 @@ In the flags, a capital is set, a small letter clear and `?` not known. Ctrl-C, 
 - **It must be the first byte of an instruction** that runs, unless you [watch memory](#watching-memory). An interrupt that comes just before the instruction there doesn't count.
 - An address from &8000 to &BFFF is in all the sideways banks. Use [`--in`](#sideways-banks-shadow-ram-and-the-moss-own-ram) to choose one.
 - **It doesn't look until it is sure of its place,** at most about 7.5 ms after it starts in normal use, nor until it has the cycles `--before` asks for. An address passed only in that time is missed.
-- `--before` and `--after` can add up to 355,328 cycles on a Fire 28 A. Without `--before` it looks at once and keeps what there is.
+- `--before` and `--after` can add up to 355,328 cycles. Without `--before` it looks at once and keeps what there is.
 
 ### The registers at the start
 
@@ -184,7 +184,7 @@ tools/onerom_trace.py capture NAME
 | `--hold N` | How long to hold RESET, in ms | 100 |
 | `--bytes N` | Cycles to record | As many as fit |
 | `--phi2-cycles N` | Cycles of PHI2 to time while RESET is held | 16,384 |
-| `--reset PAD` | The pad wired to RESET. PHI2 is on the other | `x1`, or `sel_b` on revisions A and B |
+| `--reset PAD` | The pad wired to RESET. PHI2 is on the other | `x1` |
 | `--rom FILE` | Serve this ROM from the reset onwards | The one it has |
 | `--slot N` | Serve this stored ROM, counting from 0 without the plugins | The one it has |
 | `--pad low`, `high` or `mirror` | How to fill the rest if the ROM is smaller than the one being served: `low` for OS ROMs, `high` for sideways ROMs | It refuses |

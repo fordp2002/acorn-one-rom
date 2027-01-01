@@ -37,21 +37,18 @@
 <div class="one photo"><s-c n="one-rom-c.jpg">A One ROM Fire 28, revision C. The letter is printed beside the USB socket. Photograph: Piers Finlayson</s-c></div>
 
 <h3 id="revision" data-ix="One ROM, which to buy; revisions of the One ROM">Which one to get: revision C or D</h3>
-<div class="note"><b>Get a Fire 28 revision C or D.</b> Don't buy an A or B for this.</div>
+<div class="note"><b>Get a Fire 28 revision C or D.</b> Don't buy an older one for this.</div>
 <table class="keys" title="Revisions of the One ROM Fire 28">
 <tr><th>Revision</th><th>Advice</th></tr>
 <tr><td><b>C, C2, C4</b></td><td><b>Yes.</b> The USB socket lies flat. Of the Cs, One ROM's maker recommends C2, which has less electrical noise. C4 is newer, and not yet verified by its maker</td></tr>
 <tr><td><b>D</b></td><td><b>Yes.</b> The same, but the USB socket points upwards. Choose whichever leaves room for the lead in your computer</td></tr>
-<tr><td>A, A2 to A4, B</td><td><b>Not recommended.</b> If you have one already, OneMegaROM works with it</td></tr>
 </table>
 <p>This is why:</p>
-<table class="three" title="What C and D do better">
-<tr><th></th><th>Revision C or D</th><th>Revision A or B</th></tr>
-<tr><td>Memory for a 128 KB MegaROM</td><td>128 KB, so there is room in RAM for four</td><td>256 KB, so only two fit: the one that is running, and one to prepare the next in</td></tr>
-<tr><td>Pads for extra signals</td><td>X1 and X2, which take the computer's 5 V signals directly while the One ROM has power</td><td>No X pads. The ones to use instead take 3.3 V only, and 5 V can damage them</td></tr>
-<tr><td>OneBeebSideways</td><td>Designed for these</td><td>Would need extra parts</td></tr>
-</table>
-<div class="warning"><b>Our own tests on a real Master used a revision A,</b> because that was the one to hand. Revisions C and D have been tested with this project's software in One ROM's emulator only. See <a href="#tested"></a>.</div>
+<ul>
+<li><b>Memory:</b> a 128 KB MegaROM takes 128 KB of the One ROM's RAM, so there is room for four.</li>
+<li><b>Pads for extra signals:</b> X1 and X2 take the computer's 5 V signals directly, while the One ROM has power.</li>
+</ul>
+<div class="warning"><b>Our own tests on a real Master used an older board,</b> because that was the one to hand. OneMegaROM and OneBeebSideways have been tested on revisions C and D in One ROM's emulator only. See <a href="#tested"></a>.</div>
 
 <h3 id="stock" data-ix="stock One ROM; One ROM, what it does as it comes">What a stock One ROM can do</h3>
 <p>By <b>stock</b> we mean a One ROM with only its maker's own software. It can already do a great deal:</p>
@@ -772,7 +769,7 @@ python3 -m pip install pyserial pyusb libusb-package</pre>
 <tr><th>Address</th><th>Holds</th></tr>
 <tr><td>&amp;000000</td><td>One ROM's firmware and tables, the USB plugin, and our Host Control</td></tr>
 <tr><td>&amp;02F000</td><td>The directory: 4 KB</td></tr>
-<tr><td>&amp;030000</td><td>The stored MegaROM: 128 KB, or 256 KB for a revision A or B</td></tr>
+<tr><td>&amp;030000</td><td>The stored MegaROM: 128 KB, then 128 KB blank</td></tr>
 <tr><td>&amp;070000</td><td>A second copy of the directory</td></tr>
 <tr><td>&amp;074000</td><td>The library: 99 places of 16 KB, up to the end at &amp;200000</td></tr>
 </table>
@@ -986,13 +983,13 @@ python3 -m pip install pyserial pyusb libusb-package</pre>
 <table class="matrix" title="Tests">
 <tr><th></th><th class="hm">OneMegaROM</th><th class="hb">OneBeebSideways</th></tr>
 <tr><td>Real computer</td><td><b class="ok">Yes: one Master 128,</b> with MegaROM 3.53</td><td><b class="no">No</b></td></tr>
-<tr><td>Real One ROM</td><td>Fire 28 revision A</td><td><b class="no">No</b></td></tr>
-<tr><td>One ROM's emulator</td><td>Revisions A and D</td><td>The banks and sideways RAM only</td></tr>
+<tr><td>Real One ROM</td><td>An older Fire 28, not a C or D</td><td><b class="no">No</b></td></tr>
+<tr><td>One ROM's emulator</td><td>Revision D, and the older board</td><td>The banks and sideways RAM only</td></tr>
 <tr><td>Emulated computer</td><td>MOS 3.20, 3.50 and 3.53</td><td>OS 1.20, with DFS and ADFS</td></tr>
 </table>
 <h3 data-ix="tested, what hasn't been">Not yet tried on a real Master <i class="M"></i></h3>
 <ul>
-<li><b>A One ROM of revision C or D.</b> They are what we recommend, but our tests used the revision A that we had.</li>
+<li><b>A One ROM of revision C or D.</b> They are what we recommend, but our tests used an older board that we had.</li>
 <li><b>Setting it up with only a web browser.</b> The page's file is the same, byte for byte, as our own tool makes for each revision, and that tool's file runs a real Master.</li>
 <li>Choosing another operating system from the <code>*ONEROM</code> menu, or a menu of more than 16 collections. Typing the name of another operating system has been tried, and works.</li>
 <li>Loading a ROM from a file while MOS 3.20 is running, and a second change that puts back a stored ROM.</li>

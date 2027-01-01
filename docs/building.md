@@ -124,7 +124,7 @@ It builds the ROMs and the discs, and needs `beebasm` on the PATH, or `BEEBASM=/
 | `docs/cartridge-study.md` | A study, not built: the Trace One ROM in a cartridge slot of the Master, with one lead, to the Break key |
 | `docs/collections-study.md` | A study: switching to a collection with a `*` command, which is now built, and at power-on, which isn't |
 | `docs/flash-library-study.md` | A study, now built: a library of ROMs in the flash of the MegaROM's One ROM |
-| `docs/revisions-a-and-b.md` | What is different on a One ROM Fire 28 revision A or B. Not recommended |
+| `docs/legacy-fire-28-a-b.md` | The older One ROMs that were supported once, and the branch that has the last version for them |
 | `vscode/` | A debugger for VS Code: its own page has the details |
 | `tools/onerom_usb.py` | Reads and writes the ROM being served, straight over USB |
 | `tools/onerom_files.py`, `rom/files.6502` | Files in the Master's own filing system, and the helper it runs there |

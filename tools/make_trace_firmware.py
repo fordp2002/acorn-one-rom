@@ -12,8 +12,8 @@ ROM's own tool, onerom. Each file has One ROM's firmware, its USB plugin, our tr
 and a ROM with remote control, *ONEROM and the files that the user guide uses. None of
 Acorn's code is in it.
 
-There is none for revisions A and B: their pads take only 3.3 V, so their clock lead needs
-other parts first. See docs/revisions-a-and-b.md.
+It makes them for revisions C and D. Older boards aren't supported: see
+docs/legacy-fire-28-a-b.md.
 """
 
 import os
