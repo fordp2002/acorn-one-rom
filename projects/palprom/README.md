@@ -30,7 +30,8 @@ They are copyright, so they aren't here.
 ## More
 
 - **[The study](../../docs/palprom-study.md):** how they switch, the design, the risks and the steps.
-- **Do you have a real PALPROM?** It would answer several questions. Please open an issue.
+- **Done already, another way:** [IntegraB V2](https://github.com/kgl2001/IntegraBv2-CPLD), a ROM and RAM board for a BBC B, serves these and others. Its source confirms how they switch.
+- **Do you have a real PALPROM?** It would still answer some questions. Please open an issue.
 
 ## Works with
 

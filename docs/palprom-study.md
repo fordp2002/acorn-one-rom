@@ -22,7 +22,7 @@ Can a One ROM be a PALPROM, a ROM that is bigger than its slot and switches its 
 - **First a One ROM by itself that serves a single PALPROM.**
 - **Only when that is proven** do we look at adding it to the projects with many ROMs.
 - **The first trial is in the Master 128,** as that is easier, perhaps with OS 1.20 running: see [In the Master](#in-the-master).
-- **Its owner is asking** the person who wanted this about images of the ROMs, or a real PALPROM.
+- **Its owner is asking** the person who wanted this about images of the ROMs, or a real PALPROM. The owner has since found [IntegraB V2](#a-board-that-does-this-already), which has images to check with.
 
 ## Decided by its owner, 31 December 2026
 
@@ -43,7 +43,7 @@ The titles, and that a processor makes the switch, are for both stages. The rest
 - **Stage 1 needs one lead, PHI2,** and much less new code than stage 2. Most of what is hard in stage 2 is only there because of the other ROMs.
 - **Both stages switch in the same way,** so stage 1 proves the parts that matter most: the rules, the time there is, and the byte from the switching read.
 - **The processor has 52 clocks (350 ns)** from the notice to the new bank, on cautious figures. A handler should take 30 to 45. **That is an estimate, and it must be measured.**
-- **The byte read by the switching access itself comes from the old bank.** In MAME it comes from the new one. Whether that matters is the main thing to find out, and it needs the ROMs, not hardware.
+- **The byte read by the switching access itself comes from the old bank.** In MAME it comes from the new one. **[A board that works](#a-board-that-does-this-already) does it our way,** and the ROMs looked at so far seem to be written so that either will do.
 - **In stage 2 it fits too.** SpellMaster, the largest, takes 112 KB more RAM than the 16 slots do. It needs one more state machine, 10 instructions and two DMA channels, and a non-maskable interrupt.
 
 ## How the PALPROMs switch
@@ -73,6 +73,57 @@ A read anywhere in a zone selects a bank. Offsets are from &8000. All are from [
 - **An image is its banks in order:** the byte is at `bank * &4000 + offset`.
 - **MAME starts in bank 0,** and Break doesn't change the bank. What a real board does at power-on isn't known.
 - **MAME is a model.** Its source doesn't say whether these came from the PALs themselves or from watching the ROMs work.
+
+### A board that does this already
+
+[IntegraB V2](https://github.com/kgl2001/IntegraBv2-CPLD) is Ken Lowe's ROM and RAM board for a BBC B. Its CPLD serves PALPROMs from RAM. The source, `IntegraBV2.v`, is under GPL version 3, and was read at `4bd622d` on 1 January 2027. **It is a second source for the rules, and it runs on real hardware.**
+
+| | IntegraB V2 | So for us |
+| --- | --- | --- |
+| **When it switches** | As PHI2 falls, at the end of the read | **The switching read gets the old bank's byte, as ours does** |
+| Inter-Word and Inter-Base | The same zones and banks as MAME | The table above is right |
+| SpellMaster, back to bank 0 | Any read of &3FE0-&3FFF. MAME has &3FE0 only | The ROM's own code reads &3FE0. Use either |
+| SpellMaster, to another bank | Only from bank 0, as MAME | The same |
+| Writes to a zone | Don't switch | Stage 1 can't tell them from reads. Stage 2 should ignore them |
+| Break | The 32 KB and 128 KB types go to bank 0 if they are being read then. The 64 KB type keeps its bank | Either seems to do |
+
+**It has more titles.** The first five work like our three, so they are only more rules:
+
+| Title | Size | Works like |
+| --- | --- | --- |
+| Master ROM, AMX Design | 32 KB | Inter-Word |
+| The Publisher | 64 KB | Inter-Base |
+| Wordwise Plus II | 32 KB, put in twice to make 64 KB | Inter-Base |
+| MegaROM (a PALPROM of that name, not Acorn's) | 128 KB | SpellMaster |
+| Quest Paint, ConQuest, PCB Designer | 32 KB | Watford's own: a read of &1340, &11E0, &0820 or &12C0 selects 0 to 3 |
+| TED | 32 KB | Watford's own: &1F80, &1FA0, &1FC0 and &1FE0 select 0 to 3 |
+| Wapping Editor | 64 KB | Watford's own: &1F00 to &1FE0, in steps of &20, select 0 to 7 |
+
+- **All the zones are 32 bytes,** from the address given.
+- **In Watford's the first 8 KB never changes,** and only the second 8 KB switches. The board stores each as 16 KB banks, with the first 8 KB repeated, and then it is like the others. We can do the same.
+- **[Our PIO program](#the-pio-program) can't see Watford's zones.** It looks only at &80xx and &BFxx. Leave them until the others work.
+
+**The byte from the switching read.** The images with that project were searched on the PC for jumps, calls, `LDA` and `BIT` with an address in a zone. That finds code that isn't really code, and misses reads through a pointer, so **it is a good sign and not a proof:**
+
+- **Inter-Word, Master ROM, AMX Design and Wordwise Plus II** jump or call into zones. At every address found, the two banks have the same byte.
+- **SpellMaster and The Publisher** read a zone with `LDA` or `BIT`, and the byte is the same in both banks too. SpellMaster's few jumps into zones seem to run only once it is in the right bank.
+- **Inter-Base** uses `BIT`, and some of its bytes do differ. `BIT` changes only flags. Check that nothing uses them.
+- **MegaROM** has two jumps into zones where the byte differs. They may not be real code.
+
+**Which images those were,** to compare yours with. Another version may not behave the same:
+
+| Title | Version in the ROM | Size | CRC-32 |
+| --- | --- | --- | --- |
+| Inter-Word | 1.02 | 32 KB | C93E3C33 |
+| Inter-Base | 2.0A | 64 KB | 4332ED95 |
+| SpellMaster | 1.69 | 128 KB | C26533EC |
+| Master ROM | 1.05 | 32 KB | BC093018 |
+| AMX Design | 1.00 | 32 KB | A72E2E59 |
+| The Publisher | None given | 64 KB | 8FF2E069 |
+| Wordwise Plus II | 2.04 | 32 KB | 1F560E1F |
+| MegaROM | 1.00 | 128 KB | FAAC60BB |
+
+**What it can't tell us:** whether a One ROM is quick enough. The CPLD switches in logic, and ours needs a processor, so [step 3](#stage-1) is still needed. Nor does it say what a real PALPROM does at power-on or with a write, as it is a copy of one too.
 
 ## Stage 1: one PALPROM by itself
 
@@ -371,7 +422,7 @@ The check is in the plugin, where every change of collection is made, so `*ONERO
 
 ## Risks
 
-1. **The old byte or the new one.** MAME changes bank and then reads, so the switching read gives the new bank's byte. Ours gives the old one's. It makes no difference if the program ignores the byte, as after `LDA &BFC0`, or if every bank has the same byte there. **It does if code runs through a zone and the banks differ.** Find out from the ROMs: step 2. A processor can't be made quick enough to give the new one.
+1. **The old byte or the new one.** Less of a risk than it was: [a real board](#a-board-that-does-this-already) gives the old one's, as ours does. MAME changes bank and then reads, so the switching read gives the new bank's byte. Ours gives the old one's. It makes no difference if the program ignores the byte, as after `LDA &BFC0`, or if every bank has the same byte there. **It does if code runs through a zone and the banks differ.** Find out from the ROMs: step 2. A processor can't be made quick enough to give the new one.
 2. **Real speed.** Contention for RAM, and how long the PIO and DMA registers take to read, aren't in any emulator. Measure the worst case, not the average.
 3. **One late switch may crash the B.** There is no second chance, so it needs a margin.
 4. **Writes to a zone.** MAME switches on reads only. On a BBC B a real PALPROM can't know the difference, as [its socket has no R/W](#the-socket). It matters only if something writes there. Stage 2 has R/W, so it must choose: do as the real one does, unless step 2 or 4 finds a reason not to.
@@ -399,7 +450,7 @@ Stop after each one, for its owner to see it.
 ### Stage 1
 
 1. **The emulator.** A new test beside `plugin/test/bank_test.c`: one socket, the address program, the match program and a model of the handler, with options for the title, the handler's clocks and how late PHI2 is. Other ROMs are selected in between. **These must fail,** as they did before: a delay of 24 with PHI2 not late, and 64 clocks.
-2. **The ROMs, on the PC.** Its owner supplies the images. For each title: check the size, and that every bank has what a slot needs if the MOS looks at it. Compare the banks in every zone. Then disassemble what reads the zones, and say whether the byte from the switch is ever used, and whether anything writes there. **If the byte is used, stop:** the design needs another way for that title.
+2. **The ROMs, on the PC. [Begun](#a-board-that-does-this-already):** the jumps and plain reads are done. Still to do: reads through a pointer, Inter-Base's flags, and running each title in an emulator that gives the old byte. Its owner supplies the images. For each title: check the size, and that every bank has what a slot needs if the MOS looks at it. Compare the banks in every zone. Then disassemble what reads the zones, and say whether the byte from the switch is ever used, and whether anything writes there. **If the byte is used, stop:** the design needs another way for that title.
 3. **The handler, on a bare One ROM.** A Fire 28 C or D on USB, not in a computer. Time from the match to the write to the address FIFO, with the processor's cycle counter and with a spare pin or a second state machine. Do it as [a loop and as an interrupt](#wait-in-a-loop-or-interrupt), with the ROM being served, text going to the PC, and matches in every cycle. Give the worst of at least a million. **Over 52 clocks fails.** The target is 45.
 4. **The Master,** once the timing of [its select](#in-the-master) has been measured. An ordinary ROM from this plugin first, then Inter-Word, then Inter-Base, then SpellMaster, until [it is proven](#when-it-is-proven).
 
@@ -415,11 +466,11 @@ Stop after each one, for its owner to see it.
 ## Not covered
 
 - **A Master in stage 2.** The leads and timings there are for a B only.
-- **Other makers' PALPROMs in MAME.** P.R.E.S.'s Advanced BASIC Editor switches at &3FF8 to &3FFF, so it would need only finer rules in the handler. Watford's switch 8 KB at &A000, with zones in the middle of the ROM. Each of their banks could be stored as a full 16 KB, but the match program would have to look for other pages.
+- **Other makers' PALPROMs in MAME.** P.R.E.S.'s Advanced BASIC Editor switches at &3FF8 to &3FFF, so it would need only finer rules in the handler. [Watford's](#a-board-that-does-this-already) switch 8 KB at &A000, with zones in the middle of the ROM, so the match program would have to look for other pages.
 - **Two PALPROMs at once.** Nothing rules it out but memory, and a second set of rules.
 
 ## Questions for the owner
 
-1. Do you have your own images of the three ROMs, and which versions?
+1. Images of all three came with [IntegraB V2](#a-board-that-does-this-already): Inter-Word 1.02, Inter-Base 2.0A and SpellMaster 1.69. They are copyright, and that project doesn't say by whose leave they are there. Do you have your own?
 2. Do you have a real PALPROM of any of them? It would settle the switching byte, writes to a zone and the bank at power-on.
 3. Is there a Fire 28 revision C or D to spare for it?
