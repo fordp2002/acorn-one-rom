@@ -28,6 +28,7 @@ from rfs_rom import build_rom
 TOP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join("plugin", "build", "trace_plugin.bin")	# from TOP, as its path goes in the file
 FOLDER = os.path.join(TOP, "trace-one-rom")
+FIRMWARE = "0.8.2"				# One ROM's, as tried in a real Master. Without it the tool takes the newest
 PADS = {"fire-28-c": ("x1", "x2"), "fire-28-d": ("x1", "x2")}
 
 
@@ -42,7 +43,7 @@ def firmware(board: str, pads: tuple, rom: bytes) -> bytes:
 		name, out = os.path.join(folder, "trace.rom"), os.path.join(folder, "out")
 		with open(name, "wb") as f:
 			f.write(rom)
-		command = [onerom_remote.ONEROM, "firmware", "build", "--board", board, "--plugin", "usb", "--plugin", "file=%s" % PLUGIN, "--slot", "file=%s,type=27128,label=Trace" % name, "--out", out]
+		command = [onerom_remote.ONEROM, "firmware", "build", "--board", board, "--version", FIRMWARE, "--plugin", "usb", "--plugin", "file=%s" % PLUGIN, "--slot", "file=%s,type=27128,label=Trace" % name, "--out", out]
 		for pad in pads:
 			command += ["--reserve-pin", pad]
 		p = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace", timeout=120, cwd=TOP)

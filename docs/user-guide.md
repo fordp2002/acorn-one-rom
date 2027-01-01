@@ -28,7 +28,7 @@ Loading files needs no wiring. The others need one extra wire.
 
 You should be happy using a command line, and opening the Master.
 
-> **About the revisions.** This guide is for revisions C and D, whose X pads take the Master's 5 V signals directly. They haven't been tried with this project on a real machine yet: everything here was proven with a revision A, because that was the one to hand. Revisions A and B aren't recommended, as they need extra parts to protect them. If that is what you have, [this page](revisions-a-and-b.md) says what is different.
+> **About the revisions.** This guide is for revisions C and D, whose X pads take the Master's 5 V signals directly. A revision C4 works in a real Master for tracing, remote control and reading files. The rest was proven with a revision A, because that was the one to hand, and a revision D hasn't been tried in one. Revisions A and B aren't recommended, as they need extra parts to protect them. If that is what you have, [this page](revisions-a-and-b.md) says what is different.
 
 ## 2. Set up the PC
 
@@ -101,7 +101,7 @@ For revision C, use `fire-28-c`, here and in section 4.
 
 ## 4. Program the One ROM and fit it
 
-> **Never use `onerom program` on a One ROM in a Master that is switched on.** The Master crashes as its ROM disappears. Do the first one on the desk. After that, `tools/onerom_remote.py program` can do it safely in place, with remote control on (section 9).
+> **Never use `onerom program` on a One ROM in a Master that is switched on.** The Master crashes as its ROM disappears. Do the first one on the desk. (A new One ROM that is already in the Master, and that `*ROMS` doesn't show, is [an exception](reference/roms.md#a-new-one-rom-that-is-already-fitted).) After that, `tools/onerom_remote.py program` can do it safely in place, with remote control on (section 9).
 
 **1.** With the One ROM **out of the Master**, connect it to the PC and check the revision:
 
@@ -187,7 +187,9 @@ PHI2 is the processor's clock. With it the One ROM can follow every instruction 
 
 It comes from **pin 39 of the processor**, a 40-pin chip marked 65C12 or similar. Pin 40 is at the notched end, opposite pin 1, and pin 39 is next to it. An ordinary clip lead won't hold on to it: use an SMD grabber. Keep the lead short, and fit it with the Master **off**.
 
-Connect pin 39 to the One ROM's pad marked **X2**. With the component side up and the header along the top edge, X1 and X2 are the two pads in the third row, and X1 is the one at the right-hand end. Don't use the SEL pads in the row above: they take only 3.3 V.
+![The blue lead on pin 39 of a real Master's processor, the second pin from the notched end. Pin 40, at the end, has nothing on it](images/master-phi2-pin-39.jpg)
+
+Connect pin 39 to the One ROM's pad **X2**. With the component side up and the header along the top edge, X1 and X2 are the two pads in the third row, and X1 is the one at the right-hand end. Don't use the SEL pads in the row above: they take only 3.3 V.
 
 ### Try it
 

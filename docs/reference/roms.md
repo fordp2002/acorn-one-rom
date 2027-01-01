@@ -89,7 +89,7 @@ To debug one, see [the debugger's page](../../vscode/README.md#a-sideways-rom).
 tools/onerom_remote.py program NEW.bin
 ```
 
-> **Never use `onerom program` on a One ROM in a computer that is switched on.** The computer crashes as its ROM disappears. This command is the safe way.
+> **Never use `onerom program` on a One ROM in a computer that is switched on.** The computer crashes as its ROM disappears. This command is the safe way. There is [one exception](#a-new-one-rom-that-is-already-fitted).
 
 - It needs [remote control](remote-control.md) on. It takes about 13 seconds, and **the Master is reset,** so save your work first.
 - `NEW.bin` is a complete image, as in [section 3 of the user guide](../user-guide.md#3-make-the-rom). Keep the trace plugin in it. Its ROM must be from `rfs_rom.py`, with or without remote control, or the Master stays parked until Ctrl-Break.
@@ -98,3 +98,17 @@ tools/onerom_remote.py program NEW.bin
 **If it fails,** the Master stays parked until the One ROM is programmed or you press Ctrl-Break. While it is parked, `onerom program` is safe.
 
 **How it works.** The Master is parked in a loop in its own RAM. Without that the MOS would go on polling a ROM that isn't there, and run whatever it found. When the new ROM is back, the Master is reset.
+
+### A new One ROM that is already fitted
+
+A factory-fresh One ROM has no remote control, so the command above can't program it. If it is in a sideways ROM socket and **`*ROMS` doesn't show a ROM there,** the MOS isn't using it, and `onerom program` can program it with the Master on:
+
+```
+onerom --serial SERIAL program --firmware NEW.bin --verify
+```
+
+- **Give the serial number** if another One ROM is connected, such as the MegaROM's. Programming that one would crash the Master.
+- **Never do this if `*ROMS` shows its ROM.** The MOS can call that ROM at any moment.
+- Then press Ctrl-Break, as the MOS looks for ROMs only at a reset.
+
+Done once, on a real Master with MOS 3.53, on 1 January 2027. The Master went on running.

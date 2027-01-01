@@ -411,7 +411,7 @@ What makes these tests worth having:
 Each of these was learnt by getting it wrong, or from the machine's owner.
 
 1. **Don't power cycle as routine.** It is hard on 40-year-old hardware. Use Ctrl-Break, or nothing if section 5 will do.
-2. **Never program a One ROM that a running machine is using** unless the machine is waiting in RAM with interrupts off. Otherwise the MOS runs whatever it finds on the bus. For the trace One ROM use `onerom_remote.py program`, and for the MegaROM's `program_megarom.py`.
+2. **Never program a One ROM that a running machine is using** unless the machine is waiting in RAM with interrupts off. Otherwise the MOS runs whatever it finds on the bus. For the trace One ROM use `onerom_remote.py program`, and for the MegaROM's `program_megarom.py`. A One ROM whose ROM the MOS didn't find at the last reset isn't in use: a factory-fresh C4 in IC27, serving random bytes, was programmed with plain `onerom program` while the Master ran.
 3. **Start and finish at a checked prompt.** Let a command finish. One that was cut short on the PC left the Master waiting for Shift, and the next step crashed it.
 4. **Make one small change at a time,** and check it before the next. When several went in together, a crash couldn't be traced to any of them.
 5. **Rehearse** anything risky with the dangerous step left out.
@@ -487,6 +487,7 @@ Take these, with their tests:
 
 | Date | What |
 | --- | --- |
+| 1 January 2027 | **The Trace One ROM is now a Fire 28 C4,** in IC27 of a real Master with MOS 3.53, with `trace-one-rom-c.bin` and both leads straight to X1 and X2. Live decoding passed for 30 seconds: 59,962,962 cycles, 1,891,418 written values checked, 0 wrong. Typing, the screen, memory, RFS files, listing a disc, a trigger, a recording from a reset (100,643 lines from `decode6502`, no failures) and `rescue` (twice, on a Master that hadn't crashed) all worked. RESET took 196 microseconds to rise, and the recorder still caught the CPU's first instruction. `run` said once in 19 `*ONEROM` commands that it had lost track. The likely cause is a reply that changes as it is read (see "A byte that changes as it is read makes it lose its place"), not proven. Not tried: writing to a disc, and `rescue --clean` |
 | 31 December 2026 | `mos_keys.py` presses keys through a table in the live MOS. The MegaROM's One ROM makes the change when the 6502 is at a safe place, and undoes it when the PC stops asking. On a real Master with MOS 3.53 it went in and out 44 times, 10 of them while a program looked for a key all the time, and the jumps were in at most 7.4 microseconds after the 6502 read the place. The first version took up to 141, as it worked out each byte while it wrote. The MOS was stock again 5 seconds after the tool was killed with a key down, twice. The real keyboard with the change in, MOS 3.50, and `rescue --clean` with it in were not tried on a real Master |
 | 1 January 2027 | `*ONEROM VERSION`, and Easter eggs: a ROM that `*ONEROM` serves for a secret phrase ([how they work](reference/easter-eggs.md)). Host Control 1.1.0. Emulated only, from adding an egg with the manager to typing its phrase |
 | 1 January 2027 | BeebASM 1.12 has a `TITLE` command, so a macro can't be called that: it says `Expression not found` |

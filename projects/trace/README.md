@@ -6,7 +6,7 @@
 
 **See what a BBC Master's processor is doing, without stopping it.** A One ROM in a ROM socket records the 6502 and sends it to a PC, which shows each instruction.
 
-**State: works on a real Master,** with a revision A One ROM. Revisions C and D are tried in an emulator only.
+**State: works on a real Master,** with a revision C4 One ROM, and before that a revision A. Revision D is tried in an emulator only.
 
 ## What it does
 

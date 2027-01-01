@@ -17,7 +17,7 @@ The Master in all these tests has MOS 3.50, in a 3.53 MegaROM.
 
 These are for revisions C and D, which haven't been tried on a real machine yet. Revisions A and B aren't recommended, as their pads take only 3.3 V: [this page](../docs/revisions-a-and-b.md) has their wiring.
 
-Fit both with the power off.
+Fit both with the power off. In our pictures PHI2 is blue and RESET is purple, but any colours will do.
 
 | One ROM pad | Goes to | 6502 pin |
 | --- | --- | --- |
@@ -33,7 +33,11 @@ Fit both with the power off.
 
 ## The RESET lead on a Master
 
-**Works, 28 December 2026, with the lead on PL7 pin 2, not on CPU pin 40.** That was with a revision A One ROM and a level shifter. On revisions C and D the lead goes from X1 straight to PL7 pin 2, which hasn't been tried yet.
+**Works, 28 December 2026, with the lead on PL7 pin 2, not on CPU pin 40.** That was with a revision A One ROM and a level shifter. **On a revision C4 the lead goes from X1 straight to PL7 pin 2, and works,** 1 January 2027: one `capture` from a reset and two of `rescue`. Revision D is wired the same way, and hasn't been tried.
+
+![Where PL7 is on the Master's board, and its pins: pin 2 is the first hole to the right of the printed line near the left end](../docs/images/master-reset-lead.svg)
+
+*PL7 is a row of 17 holes, just in front of the keyboard's two connectors, PL11 and PL24. Drawn from a photo of an issue 1 board and Acorn's pin numbers. Check yours with a meter, as below, before you connect anything.*
 
 - **Why not pin 40:** a 74LS02 with an ordinary output (IC39 pin 1) drives it, by the Master's circuit diagram (0143,000 issue C). One ROM can read it there, but `capture` says "RESET would not go low". Don't try it: the two outputs fight. PL5 pin 14, SK2 pin 7 and PL12 pin 2 are the same signal.
 - **PL7 pin 2** (KBD SW) is the Break key's line, which the key pulls to ground. It goes through R48 (100 ohms) to IC19 pin 13, and is also on PL24 pin 13. Pin 3 beside it is the 1 MHz clock: don't bridge them.

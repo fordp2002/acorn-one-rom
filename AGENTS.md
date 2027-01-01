@@ -22,7 +22,7 @@ They need a shell on the PC that the One ROM is plugged into. Without one you ca
 
 `docs/acorn-one-rom-guide.md` section 10 has the full list, with reasons. At the least:
 
-1. **Never use `onerom program` on a One ROM in a computer that is switched on.** The computer crashes. Use `tools/onerom_remote.py program`, or `tools/program_megarom.py` for the MegaROM's.
+1. **Never use `onerom program` on a One ROM in a computer that is switched on.** The computer crashes. Use `tools/onerom_remote.py program`, or `tools/program_megarom.py` for the MegaROM's. The one exception is a new One ROM in a sideways socket that `*ROMS` shows no ROM in: `docs/reference/roms.md`.
 2. **Ask the user before** you program a One ROM, reset the machine, or first write to a disc. Never format or delete without asking.
 3. **Look first:** `tools/onerom_remote.py state`. If a program is running that isn't yours, leave it alone.
 4. **One small change at a time,** checked before the next, and one tool at a time. Leave the Master at BASIC's prompt.

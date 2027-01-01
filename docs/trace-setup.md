@@ -4,7 +4,7 @@
 
 From a new One ROM to one that shows what your Master 128 is doing. **Program it with Chrome or Edge: Firefox and Safari can't do it.** The tools that you use with it afterwards are for Linux.
 
-> **Not tried on a real revision C or D yet.** The firmware and plugin run in a real Master on a revision A. The ROM in these files has been tried on emulated Masters, with MOS 3.20, 3.50 and 3.53.
+> **The revision C file works on a C4 in a real Master,** with MOS 3.53, both leads, and no extra parts (1 January 2027). It was programmed with the `onerom` tool, not from the browser. The revision D file has been tried only on emulated Masters, with MOS 3.20, 3.50 and 3.53.
 
 ## What you need
 
@@ -37,6 +37,16 @@ If the browser hasn't been used with a One ROM on this PC before, [give it permi
 **8.** Put the One ROM in the free ROM socket, the right way round: its pin 1 goes to the socket's pin 1, at the notched end. Backwards can destroy it.
 
 **9.** Connect the clock lead from the One ROM's pad **X2** to **pin 39** of the processor. [Section 6 of the user guide](user-guide.md#6-fit-the-phi2-lead) says how to find both.
+
+![X1 and X2 on a revision C4: the pair of pads below the two long rows, X1 on the right](images/fire-28-c4-leads.png)
+
+![The blue lead on pin 39 of a real Master's processor, the second pin from the notched end. Pin 40, at the end, has nothing on it](images/master-phi2-pin-39.jpg)
+
+**In our pictures the PHI2 lead is blue, and the RESET lead is purple.** Any colours will do. The pads have no labels. C and C2 have them in the same places. The RESET lead is optional, and goes from **X1** to **PL7 pin 2**: see [the diagram and checks](../plugin/README.md#the-reset-lead-on-a-master) first.
+
+![Two One ROMs in a Master 128: the MegaROM's on the left, and the Trace One ROM, a C4, in IC27 on the right, with its two leads](images/master-trace-c4-fitted.jpg)
+
+*A real Master 128. The Trace One ROM is on the right, in IC27, the middle one of the three sideways ROM sockets. Blue is PHI2 and purple is RESET. The One ROM on the left, in the MegaROM's socket, is a [OneMegaROM](onemegarom-manual.md), which you don't need for this.*
 
 **10.** Turn on the Master, then plug in the One ROM's USB lead.
 
