@@ -60,6 +60,7 @@ MEGAROM_SIZE = 8 * ROM_SIZE
 # Erased flash is &FF, and what is &FF can be written later without erasing it.
 MAGIC = b"ONEROMLB"
 VERSION = 1
+FIRMWARE = "0.8.2"	# One ROM's own, which our Host Control is made for. Without it the tool takes the newest
 HEADING = struct.Struct("<8sBBBBII9sHB")	# magic, version, places, collections, unused, number, where the places are, unused, check, mark
 ENTRY = struct.Struct("<I21sBHBHB")			# CRC-32, file name, kind, size, flags, check, mark
 COLLECTION = struct.Struct("<16s8sBHB")		# name, a place for each bank, kind, check, mark
@@ -501,7 +502,7 @@ def firmware(megarom: str, label: str, board: str) -> bytes:
 		raise LibraryError("the MegaROM's file name and label can't have a comma or = in them")
 	with tempfile.TemporaryDirectory() as folder:
 		out = os.path.join(folder, "base")
-		p = subprocess.run([onerom_remote.ONEROM, "firmware", "build", "--board", board, "--plugin", "file=%s" % USB_PLUGIN, "--plugin", "file=%s" % PLUGIN, "--slot", "file=%s,type=231024,cs1=active-low,label=%s,addr-mon-min-cs-act-ns=150" % (megarom, label), "--out", out], capture_output=True, encoding="utf-8", errors="replace", timeout=120, cwd=TOP)
+		p = subprocess.run([onerom_remote.ONEROM, "firmware", "build", "--version", FIRMWARE, "--board", board, "--plugin", "file=%s" % USB_PLUGIN, "--plugin", "file=%s" % PLUGIN, "--slot", "file=%s,type=231024,cs1=active-low,label=%s,addr-mon-min-cs-act-ns=150" % (megarom, label), "--out", out], capture_output=True, encoding="utf-8", errors="replace", timeout=120, cwd=TOP)
 		if p.returncode:
 			raise LibraryError("the onerom tool failed: %s" % (p.stderr or p.stdout).strip())
 		with open(out, "rb") as f:
