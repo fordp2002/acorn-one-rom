@@ -80,7 +80,7 @@ tools/onerom_library.py read OLD.bin
 tools/onerom_library.py build LIST.json NEW.bin --keep OLD.bin
 ```
 
-[Easter eggs](easter-eggs.md) are kept too, and `--egg` adds one. A ROM in the list replaces one of the same name. One that is damaged or not finished isn't kept, and `build` says so.
+[ROMs with a phrase](phrase-roms.md) in unused places are kept too, and `--unused` adds one. A ROM in the list replaces one of the same name. One that is damaged or not finished isn't kept, and `build` says so.
 
 ## What `show` says
 
@@ -100,7 +100,8 @@ Each ROM has its place, kind, name, size, CRC and title. A small letter for the 
 | --- | --- |
 | &000000 | One ROM's firmware, its tables, the USB plugin and Host Control |
 | &02F000 | The directory, in Host Control's 4 KB of settings |
-| &030000 | The stored MegaROM, in One ROM's own format: 128 KB, then 128 KB blank |
+| &030000 | The stored MegaROM, in One ROM's own format: 128 KB, or 256 KB on a revision A or B |
+| &050000 | On a revision C or D, the [built-in ROM](phrase-roms.md#built-in) (16 KB), then blank |
 | &070000 | The second copy of the directory |
 | &074000 | 99 places of 16 KB, up to the end at &200000 |
 

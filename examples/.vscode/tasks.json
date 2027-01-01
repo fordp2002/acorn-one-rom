@@ -27,10 +27,10 @@
 			"presentation": { "reveal": "always" }
 		},
 		{
-			"label": "assemble my_egg",
+			"label": "assemble my_phrase",
 			"type": "process",
 			"command": "beebasm",
-			"args": ["-i", "my_egg.6502", "-list", "my_egg.lst"],
+			"args": ["-i", "my_phrase.6502", "-list", "my_phrase.lst"],
 			"problemMatcher": [],
 			"presentation": { "reveal": "silent" }
 		},

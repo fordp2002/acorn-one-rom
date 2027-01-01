@@ -384,7 +384,7 @@
 </ul>
 
 <h3 id="zip" data-ix="zip file; release, what is in it; START-HERE.html; onemegarom.html; discs, ours">The zip file</h3>
-<p><b>A release of OneMegaROM is one zip file,</b> with its version in the name, such as <code>OneMegaROM-1.1.0-beta2.zip</code>. It has everything but your MegaROM image.</p>
+<p><b>A release of OneMegaROM is one zip file,</b> with its version in the name, such as <code>OneMegaROM-1.2.0-beta3.zip</code>. It has everything but your MegaROM image.</p>
 <ol>
 <li><b>Unzip it first.</b> In Windows, right-click it and choose <b>Extract All</b>. The pages don't work properly from inside the zip.</li>
 <li><b>Open <code>START-HERE.html</code> in Chrome or Edge,</b> from the new folder. It leads you through the steps in this chapter, and remembers how far you have got.</li>
@@ -397,7 +397,7 @@
 <tr><td><code>onemegarom.ssd</code></td><td>Our disc, for DFS</td></tr>
 <tr><td><code>onemegarom.adl</code></td><td>The same disc, for ADFS. You need only one of them</td></tr>
 <tr><td><code>OneMegaROM-manual.pdf</code></td><td>This manual</td></tr>
-<tr><td><code>my_egg.6502</code></td><td>The source of the example Easter egg, <code>MYEGG</code>, which is on the disc</td></tr>
+<tr><td><code>my_phrase.6502</code></td><td>The source of <code>PHRASE</code>, an example of a ROM with a phrase, which is on the disc</td></tr>
 <tr><td><code>licences</code>, <code>pictures</code></td><td>Whose work it is, and the pictures for <code>START-HERE.html</code></td></tr>
 <tr><td><code>SHA256.txt</code></td><td>A checksum of each file, to see that none is damaged</td></tr>
 </table>
@@ -637,23 +637,23 @@ sudo udevadm trigger</pre></li>
 <s-c n="m-inuse">LOGO1 can't go: the collection Logo uses it</s-c>
 </div>
 
-<h3 class="new" data-ix="Easter egg, making one; my_egg.6502">An Easter egg of your own</h3>
-<p>An Easter egg is a ROM that appears when someone types <code>*ONEROM</code> and a secret phrase. Yours goes in the library like any other ROM. It needs version 1.1.0 or later in the One ROM: type <code>*ONEROM VERSION</code>.</p>
+<h3 class="new" data-ix="phrase, ROM with a; my_phrase.6502">A ROM with a phrase</h3>
+<p>A ROM can have a phrase in it. <code>*ONEROM</code> and the phrase then serves that ROM, without a collection. It goes in the library like any other ROM. It needs version 1.2.0 or later in the One ROM: type <code>*ONEROM VERSION</code>.</p>
 <ol>
-<li>On a PC, change the phrase and the page in <code>my_egg.6502</code>, from the zip file. Assemble it with BeebASM: <code>beebasm -i my_egg.6502</code>. That makes <code>MYEGG</code>.</li>
-<li>Copy <code>MYEGG</code> to a disc, and add it to the library: <a href="#adding"></a>.</li>
+<li>On a PC, change the phrase and the page in <code>my_phrase.6502</code>, from the zip file. Assemble it with BeebASM: <code>beebasm -i my_phrase.6502</code>. That makes <code>PHRASE</code>.</li>
+<li>Copy <code>PHRASE</code> to a disc, and add it to the library: <a href="#adding"></a>.</li>
 <li>Type the phrase, and then the command that it tells you.</li>
 </ol>
 <div class="pair">
-<s-c n="m-egg">The phrase, and the egg's answer</s-c>
-<s-c n="m-eggpage">The example's page. The One ROM fills in the facts</s-c>
+<s-c n="m-phrase">The phrase, and the ROM's answer</s-c>
+<s-c n="m-phrasepage">The example's page. The One ROM fills in the facts</s-c>
 </div>
 <ul>
 <li><b>It isn't in the menu or the list,</b> but anyone can see the ROM in the manager. f3 there deletes it.</li>
 <li><b>It takes the place of one ROM that isn't in use,</b> until you switch to any collection. Your program is kept.</li>
 <li><b>The phrase can't be</b> the name of a collection, or start with the name of a command, such as <code>LIST</code>.</li>
 </ul>
-<p>How they work is in <code>docs/reference/easter-eggs.md</code> in the project.</p>
+<p>How it works is in <code>docs/reference/phrase-roms.md</code> in the project.</p>
 </section>
 
 <section class="chapter master">
@@ -1054,7 +1054,7 @@ python3 -m pip install pyserial pyusb libusb-package</pre>
 <li>Choosing another operating system from the <code>*ONEROM</code> menu, or a menu of more than 16 collections. Typing the name of another operating system has been tried, and works.</li>
 <li>Loading a ROM from a file while MOS 3.20 is running, and a second change that puts back a stored ROM.</li>
 <li>Losing power at every point of a save. One such point has been tried, and nothing was lost.</li>
-<li><code>*ONEROM VERSION</code>, and Easter eggs.</li>
+<li><code>*ONEROM VERSION</code>, and ROMs with a phrase.</li>
 <li>The PC tools on Windows or a Mac.</li>
 </ul>
 </section>

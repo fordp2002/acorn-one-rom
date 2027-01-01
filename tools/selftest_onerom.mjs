@@ -7,7 +7,8 @@
 //
 //   node tools/selftest_onerom.mjs [mos320|mos350|mos353|tube|waits|waitstube|menu320|menu350|
 //       menutube|others|file320|file350|file353|filetube|filewaits|filewaitstube|filemenu320|
-//       filemenu350|filemenutube|fileothers|egg320|egg350|egg353|eggtube|fileegg350|fileeggtube] ...
+//       filemenu350|filemenutube|fileothers|phrase320|phrase350|phrase353|phrasetube|filephrase350|filephrasetube|
+//       builtin320|builtin350|builtin353|builtintube|filebuiltin320] ...
 //
 // Build first, with ./build.sh. JSBEEB and OSROMS are as in selftest_manager_rom.mjs.
 
@@ -481,26 +482,26 @@ async function fileothers() {
 	}));
 }
 
-// The flash of a One ROM with examples/my_egg.6502 in this place of its library, and a ROM before it
-function flashWithEgg(place) {
-	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "egg"));
-	execFileSync("beebasm", ["-i", path.join(here, "../examples/my_egg.6502")], { cwd: folder });
-	const egg = Buffer.alloc(BANK, 0xff);
-	fs.readFileSync(path.join(folder, "MYEGG")).copy(egg);
+// The flash of a One ROM with examples/my_phrase.6502 in this place of its library, and a ROM before it
+function flashWithPhrase(place) {
+	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "phrase"));
+	execFileSync("beebasm", ["-i", path.join(here, "../examples/my_phrase.6502")], { cwd: folder });
+	const rom = Buffer.alloc(BANK, 0xff);
+	fs.readFileSync(path.join(folder, "PHRASE")).copy(rom);
 	fs.rmSync(folder, { recursive: true });
 	const flash = Buffer.alloc(0x200000, 0xff);
-	[[place - 1, madeUp("Other")], [place, egg]].forEach(([n, rom]) => {
+	[[place - 1, madeUp("Other")], [place, rom]].forEach(([n, one]) => {
 		const entry = flash.subarray(0x2f020 + 32 * n, 0x2f040 + 32 * n);
-		entry.writeUInt32LE(zlib.crc32(rom), 0);
+		entry.writeUInt32LE(zlib.crc32(one), 0);
 		entry[31] = 0x5a;
-		rom.copy(flash, 0x74000 + n * BANK);
+		one.copy(flash, 0x74000 + n * BANK);
 	});
 	return flash;
 }
 
-// The example Easter egg: its phrase, what it says, and going back
-async function egg(name, { os: system = "mos353", tube = false, file = false, place = 98, says } = {}) {
-	const t = await start(name, { os: system, tube, file, flash: flashWithEgg(place) });
+// The example of a ROM with a phrase: its phrase, what it says, and going back
+async function phrase(name, { os: system = "mos353", tube = false, file = false, place = 98, says } = {}) {
+	const t = await start(name, { os: system, tube, file, flash: flashWithPhrase(place) });
 	await t.type("10 PRINT \"kept\"", 1);
 	let got = await t.type("*CAVE");
 	t.check("its command isn't there before", /Bad command|not found/i.test(got), got);
@@ -509,7 +510,7 @@ async function egg(name, { os: system = "mos353", tube = false, file = false, pl
 	got = await t.type("*onerom open sesame", 3);
 	t.check("the phrase gives the answer", got.startsWith("\n\rThe cave opens. Type *CAVE\r\n") && got.endsWith(">"), got);
 	got = await t.type("*CAVE");
-	t.check("its page has the facts", ["You have found my Easter egg.", "You were in\x87Stored", "2 of 99, 32 KB", "Back: *ONEROM Stored"].every((text) => got.includes(text)), got);
+	t.check("its page has the facts", ["The One ROM served this page.", "You were in\x87Stored", "2 of 99, 32 KB", "Back: *ONEROM Stored"].every((text) => got.includes(text)), got);
 	t.check("the operating system is known", t.device.slots[t.device.active].toString("latin1", 2 * BANK + 0xa0, 2 * BANK + 0xa7) === says);
 	got = await t.type("RUN", 1);
 	t.check("the program is kept", got.includes("kept"), got);
@@ -518,6 +519,32 @@ async function egg(name, { os: system = "mos353", tube = false, file = false, pl
 	t.check("and it has gone after that", /Bad command|not found/i.test(got), got);
 	got = await t.type("*ONEROM VERSION");
 	t.check("the version", /OneMegaROM \d+\.\d+\.\d+\r\nHost Control \d+\.\d+\.\d+\r\n/.test(got), got);
+}
+
+// The ROM that is built in, which has a command and a page of its own
+async function builtIn(name, { os: system = "mos353", tube = false, file = false } = {}) {
+	const rom = zlib.gunzipSync(fs.readFileSync(path.join(here, "../rom/built_in.rom.gz")));
+	const flash = Buffer.alloc(0x200000, 0xff);
+	rom.copy(flash, 0x50000);
+	const t = await start(name, { os: system, tube, file, flash });
+	const textAt = (at) => rom.toString("latin1", at, rom.indexOf(0, at));
+	const answer = textAt(0x160);
+	const command = /\*\w+/.exec(answer)[0];
+	await t.type("10 PRINT \"kept\"", 1);
+	let got = await t.type(command);
+	t.check("its command isn't there before", /Bad command|not found/i.test(got), got);
+	got = await t.type(`*ONEROM ${textAt(0x140)}`, 3);
+	t.check("its phrase gives its answer", got.includes(answer.trimEnd()) && got.endsWith(">"), got);
+	got = await t.type("*ONEROM LIST");
+	t.check("it isn't in the list", got.includes("Stored") && !got.toUpperCase().includes(textAt(0x140)), got);
+	got = await t.type(command, 60);
+	t.check("its command ends at the prompt", got.endsWith(">"), got.slice(-80));
+	t.check("it was told the version", got.includes(/define ONEMEGAROM_VERSION +"(.*)"/.exec(fs.readFileSync(path.join(here, "../host_control_master/command.patch"), "latin1"))[1]), got.slice(0, 400));
+	got = await t.type("RUN", 1);
+	t.check("the program is kept", got.includes("kept"), got);
+	await t.type("*ONEROM STORED", 3);
+	got = await t.type(command);
+	t.check("and it has gone after that", /Bad command|not found/i.test(got), got);
 }
 
 const tests = {
@@ -541,12 +568,17 @@ const tests = {
 	filemenu350: () => menu("filemenu350", { file: true }),
 	filemenutube: () => menu("filemenutube", { os: "mos353", tube: true, file: true }),
 	fileothers,
-	egg320: () => egg("egg320", { os: "mos320", says: "OS 3.20" }),
-	egg350: () => egg("egg350", { os: "mos350", says: "OS 3.50" }),
-	egg353: () => egg("egg353", { says: "OS 3.53" }),
-	eggtube: () => egg("eggtube", { tube: true, says: "OS 3.53" }),
-	fileegg350: () => egg("fileegg350", { os: "mos350", file: true, says: "OS 3.50" }),
-	fileeggtube: () => egg("fileeggtube", { tube: true, file: true, says: "OS 3.53" }),
+	phrase320: () => phrase("phrase320", { os: "mos320", says: "OS 3.20" }),
+	phrase350: () => phrase("phrase350", { os: "mos350", says: "OS 3.50" }),
+	phrase353: () => phrase("phrase353", { says: "OS 3.53" }),
+	phrasetube: () => phrase("phrasetube", { tube: true, says: "OS 3.53" }),
+	filephrase350: () => phrase("filephrase350", { os: "mos350", file: true, says: "OS 3.50" }),
+	builtin320: () => builtIn("builtin320", { os: "mos320" }),
+	builtin350: () => builtIn("builtin350", { os: "mos350" }),
+	builtin353: () => builtIn("builtin353"),
+	builtintube: () => builtIn("builtintube", { tube: true }),
+	filebuiltin320: () => builtIn("filebuiltin320", { os: "mos320", file: true }),
+	filephrasetube: () => phrase("filephrasetube", { tube: true, file: true, says: "OS 3.53" }),
 };
 const wanted = process.argv.slice(2);
 await Promise.all((wanted.length ? wanted : Object.keys(tests)).map((name) => tests[name]()));

@@ -7,7 +7,7 @@
 //   node tools/manual_shots.mjs FLASH.bin MEGAROM.rom FOLDER [SCENE...]
 //
 // FLASH.bin and MEGAROM.rom are as in demo_record.mjs. FOLDER gets the PNG pictures. Build
-// first, with ./build.sh, and examples/MYEGG, with beebasm -i my_egg.6502 there. JSBEEB is a checkout of jsbeeb with its packages installed. The library
+// first, with ./build.sh, and examples/PHRASE, with beebasm -i my_phrase.6502 there. JSBEEB is a checkout of jsbeeb with its packages installed. The library
 // must have what the scenes use, in the places that romAt is given.
 
 import fs from "node:fs";
@@ -84,11 +84,11 @@ function empty(whole) {
 	return none;
 }
 
-// The library with the example Easter egg in its first free place
-function withEgg(whole) {
+// The library with the example of a ROM with a phrase in its first free place
+function withPhrase(whole) {
 	const all = Buffer.from(whole);
 	const rom = Buffer.alloc(BANK, 0xff);
-	read("examples/MYEGG").copy(rom);
+	read("examples/PHRASE").copy(rom);
 	const entry = (n) => all.subarray(DIRECTORY + 32 + 32 * n, DIRECTORY + 64 + 32 * n);
 	const place = [...Array(99).keys()].find((n) => entry(n).every((byte) => byte === 0xff));
 	entry(place).writeUInt32LE(zlib.crc32(rom), 0);
@@ -220,12 +220,12 @@ const scenes = {
 		await t.type("*ONEROM LGOO", 2);
 		await t.shot("m-help");
 	}],
-	egg: [{ from: withEgg(flash) }, async (t) => {
+	phrase: [{ from: withPhrase(flash) }, async (t) => {
 		await t.type("*ONEROM VERSION", 2);
 		await t.type("*ONEROM OPEN SESAME", 3);
-		await t.shot("m-egg");
+		await t.shot("m-phrase");
 		await t.type("*CAVE", 2);
-		await t.shot("m-eggpage");
+		await t.shot("m-phrasepage");
 	}],
 	systems: [{}, async (t) => {
 		await t.type("*ONEROM MOS 3.20");

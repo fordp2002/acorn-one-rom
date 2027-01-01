@@ -2,8 +2,8 @@
 // Review before relying on it.
 //
 // A stand-in for the MegaROM's One ROM that answers *ONEROM too, for demo_record.mjs and
-// manual_shots.mjs, and the tests of Easter eggs. It does in JavaScript what
-// host_control_master/command.patch does, but for eggs that aren't in the library.
+// manual_shots.mjs, and the tests of ROMs with a phrase. It does in JavaScript what
+// host_control_master/command.patch does, but for ROMs in unused places.
 
 import fs from "node:fs";
 import zlib from "node:zlib";
@@ -28,6 +28,7 @@ export class OneRom extends StandIn {
 	constructor(cpu, stored, flash) {
 		const library = { directory: Buffer.from(flash.subarray(0x2f000, 0x30000)), places: Buffer.from(flash.subarray(0x74000)) };
 		super(cpu, stored, { slots: 2 }, library);
+		this.builtIn = Buffer.from(flash.subarray(0x50000, 0x50000 + BANK));
 		this.running = STORED;
 		this.faults.line = (...args) => this.line(...args);
 	}
@@ -86,8 +87,8 @@ export class OneRom extends StandIn {
 		const [, restart, name] = /^(RESTART )?\s*(.*)$/i.exec(text);
 		const n = /^STORED$/i.test(name) ? STORED : all.findIndex((one) => one.name.toUpperCase() === name.toUpperCase());
 		if (n === -1 && !/^STORED$/i.test(name)) {
-			const egg = restart ? undefined : this.egg(name);
-			return egg ? this.serveEgg(egg, value, slot) : { kind: ERROR, text: "No such collection" };
+			const rom = restart ? undefined : this.withPhrase(name);
+			return rom ? this.serveRom(rom, value, slot) : { kind: ERROR, text: "No such collection" };
 		}
 		return this.choose(n, Boolean(restart), slot);
 	}
@@ -100,12 +101,18 @@ export class OneRom extends StandIn {
 			.map((n) => ({ crc: entry(n).readUInt32LE(0), rom: places.subarray(n * BANK, (n + 1) * BANK) }));
 	}
 
-	egg(phrase) {
-		const found = this.roms().find(({ rom }) => rom.toString("latin1", 0x40, 0x48) === "ONE EGG1" && textAt(rom, 0x140).toUpperCase() === phrase.toUpperCase());
-		return found && zlib.crc32(found.rom) === found.crc ? found.rom : undefined;
+	// In the library, or else the one that is built in
+	withPhrase(phrase) {
+		const is = (rom) => rom.toString("latin1", 0x40, 0x48) === "PHRASE 1" && textAt(rom, 0x140).toUpperCase() === phrase.toUpperCase();
+		const found = this.roms().find(({ rom }) => is(rom));
+		if (found && zlib.crc32(found.rom) === found.crc) {
+			return found.rom;
+		}
+		const { builtIn } = this;
+		return is(builtIn) && zlib.crc32(builtIn.subarray(0, BANK - 4)) === builtIn.readUInt32LE(BANK - 4) ? builtIn : undefined;
 	}
 
-	serveEgg(egg, inUse, slot) {
+	serveRom(rom, inUse, slot) {
 		const now = this.slots[this.active];
 		const title = (i) => now.toString("latin1", i * BANK + 9, i * BANK + 41).replace(/\0.*/s, "");
 		const bank = [2, 3, 5, 4].find((i) => !((inUse >> i) & 1) && !/[DNVM]FS/.test(title(i)));
@@ -118,12 +125,12 @@ export class OneRom extends StandIn {
 		const [, mos = "-"] = /\0\xf7M?(OS[^\0]*)\0/.exec(this.flash.toString("latin1", 0, BANK)) ?? [];
 		const to = this.slots[slot];
 		now.copy(to);
-		egg.copy(to, bank * BANK);
+		rom.copy(to, bank * BANK);
 		to[bank * BANK + 0x48] = Math.ceil(count / 3);
 		[VERSION, HOST_CONTROL, mos, name, `${all.length} of 32`, `${count} of ${PLACES}, ${count * 16} KB`, `Back: *ONEROM ${name === "No collection" ? "Stored" : name}`]
 			.forEach((fact, i) => to.write(`${fact}\0`, bank * BANK + 0x60 + 32 * i, "latin1"));
 		this.running = UNKNOWN;
-		return { kind: MORE, next: [NEXT_SWITCH, 1 << bank], text: textAt(egg, 0x160) };
+		return { kind: MORE, next: [NEXT_SWITCH, 1 << bank], text: textAt(rom, 0x160) };
 	}
 
 	choose(n, restart, slot) {

@@ -51,7 +51,7 @@ The patches go on in this order: `always-selected.patch`, `library.patch`, `comm
 
 Requests are 32 bytes written over PICOBOOT to &A0000000, and the status is 16 bytes read from there: see `usb_patch.h`. `make test-patch` tests it on the PC. `build/usb_patch_plugin.bin` goes in place of One ROM's own USB plugin, and `tools/onerom_library.py` does that.
 
-`command.patch` adds `DO_LINE` to group &81, with 12 tests. It writes nothing to flash. It uses no more of the plugin's working memory, which is all in use, and less of its stack than the deepest command. It works on a real Master.
+`command.patch` adds `DO_LINE` to group &81, with 13 tests. It writes nothing to flash. It uses no more of the plugin's working memory, which is all in use, and less of its stack than the deepest command. It works on a real Master.
 
 `library.patch` adds group &81 to the plugin, and 20 tests of it to One ROM's tester. Two of the commands write to flash: only to the library's 99 places and the two copies of its directory. They use no more stack than the plugin's own settings do, as it has almost none to spare.
 
@@ -62,9 +62,9 @@ Requests are 32 bytes written over PICOBOOT to &A0000000, and the status is 16 b
 
 `ORA_ID_GET_RUNTIME_INFO`, which would say which state machine it is, is in One ROM's documentation, but firmware 0.8.2 returns NULL for it.
 
-### Easter eggs
+### ROMs with a phrase
 
-If no collection has the name that was typed, `egg_find` looks for a ROM whose phrase it is, first in the library and then in the unused places, and `egg_serve` serves it. [A new one](../docs/reference/easter-eggs.md) needs no change here.
+If no collection has the name that was typed, `phrase_find` looks for a ROM whose phrase it is, first in the library, then in the unused places, and then at &50000, and `phrase_serve` serves it. [A new one](../docs/reference/phrase-roms.md) needs no change here.
 
 ### The version
 

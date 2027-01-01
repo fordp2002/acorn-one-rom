@@ -20,6 +20,6 @@ IF RFS
 	\ *ONEROM, for a Master that doesn't have the ROM with it. It loads in the Master, not in a
 	\ second processor
 	PUTFILE "../rom/onerom_file.bin", "ONEROM", &30900, &30900
-	\ The example Easter egg, to add to the library
-	PUTFILE "../examples/MYEGG", "MYEGG", &8000, &8000
+	\ The example of a ROM with a phrase, to add to the library
+	PUTFILE "../examples/PHRASE", "PHRASE", &8000, &8000
 ENDIF

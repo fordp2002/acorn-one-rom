@@ -61,7 +61,7 @@ def main():
 	tool("make_rfs_demo.py", "--remote", "rfs_demo_remote.rom")
 
 	os.chdir(os.path.join(TOP, "examples"))
-	assemble("my_egg.6502")
+	assemble("my_phrase.6502")
 	os.chdir(os.path.join(TOP, "manager"))
 	os.makedirs("build", exist_ok=True)
 	# As written, it is too big to leave memory for a ROM

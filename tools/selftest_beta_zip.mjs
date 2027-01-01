@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -179,7 +180,7 @@ async function inTheMaster(name, file) {
 	await t.key("F4", 1);
 	good("4: f4 shows the library", await t.until("places free"));
 	good("4: MANAGER is added", await add("MANAGER"));
-	good("4: MYEGG is added", await add("MYEGG"));
+	good("4: PHRASE is added", await add("PHRASE"));
 	await t.key("F10", 2);
 	await t.key("F10", 2);
 	got = await t.type("PRINT 6*7", 1);
@@ -191,6 +192,12 @@ async function inTheMaster(name, file) {
 	good("4: the page", got.includes("2 of 99"), got);
 	got = await t.type("*ONEROM STORED", 6) + await t.type("*CAVE");
 	good("4: and back", /Bad command|not found/i.test(got), got);
+	// The built-in ROM, which the page puts in the file
+	const rom = zlib.gunzipSync(fs.readFileSync(new URL("../rom/built_in.rom.gz", import.meta.url)));
+	const textAt = (at) => rom.toString("latin1", at, rom.indexOf(0, at));
+	got = await t.type(`*ONEROM ${textAt(0x140)}`, 6);
+	good("the built-in ROM", got.includes(textAt(0x160).trimEnd()), got);
+	await t.type("*ONEROM STORED", 6);
 
 	await t.type("MODE 7", 1);
 	good("5: the manager starts again", await manager());

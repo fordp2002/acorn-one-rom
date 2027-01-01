@@ -83,6 +83,8 @@ class Layout:
 			"second": library.SECOND,
 			"end": len(whole),
 			"directory": library.SETTINGS,
+			# The built-in ROM, if this board has room for it
+			"more": base64.b64encode(gzip.compress(whole[len(self.empty):][:library.ROM_SIZE], 9, mtime=0)).decode() if len(self.empty) == library.BUILT_IN_AT else "",
 			"firmware": base64.b64encode(gzip.compress(whole[:START], 9, mtime=0)).decode(),
 		}
 

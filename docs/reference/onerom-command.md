@@ -25,7 +25,7 @@ You type the same for both. If you have both, the ROM answers. `*RUN ONEROM LIST
 | `*ONEROM` | Shows a menu of the collections: press the letter of one to switch to it, or Escape to leave things as they are |
 | `*ONEROM HELP` | Lists the commands |
 | `*ONEROM LIST` | Lists the collections, with `*` beside the one that is running. `Stored` is what the One ROM starts with |
-| `*ONEROM` and an egg's phrase | Serves an [Easter egg](easter-eggs.md) of yours from the library |
+| `*ONEROM` and a ROM's phrase | Serves that ROM: see [ROMs with a phrase](phrase-roms.md) |
 | `*ONEROM VERSION` | Says which Host Control is in the One ROM: [its version](#the-version), and the one of One ROM's that it was made from |
 | `*ONEROM Music` | Switches to the collection called `Music`, until the power goes off. `*ONEROM STORED` goes back |
 | `*ONEROM COLLECT Music` | The same. Only needed if the collection has the name of a command, such as `List` |
@@ -56,7 +56,7 @@ You type the same for both. If you have both, the ROM answers. `*RUN ONEROM LIST
 ## The version
 
 ```
-OneMegaROM 1.1.0
+OneMegaROM 1.2.0
 Host Control 0.1.8
 ```
 

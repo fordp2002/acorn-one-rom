@@ -144,8 +144,8 @@ function look(data) {
 	return { wrong: "", version, titles };
 }
 
-async function firmwareOf(board) {
-	const packed = Uint8Array.from(atob(board.firmware), (c) => c.charCodeAt(0));
+async function unpacked(data) {
+	const packed = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
 	const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip"));
 	return new Uint8Array(await new Response(stream).arrayBuffer());
 }
@@ -153,7 +153,7 @@ async function firmwareOf(board) {
 // The whole file: the firmware, the MegaROM as this board has it, and an empty library
 async function join(name, data) {
 	const board = BOARDS[name];
-	const firmware = await firmwareOf(board);
+	const firmware = await unpacked(board.firmware);
 	const bytes = Uint8Array.from(atob(board.bytes), (c) => c.charCodeAt(0));
 	const out = new Uint8Array(board.end).fill(0xff);
 	out.set(firmware);
@@ -165,6 +165,9 @@ async function join(name, data) {
 			}
 		}
 		out[board.start + n] = bytes[data[from]];
+	}
+	if (board.more) {
+		out.set(await unpacked(board.more), board.start + board.length);
 	}
 	out.set(firmware.subarray(board.directory), board.second);
 	return out;

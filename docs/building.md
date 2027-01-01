@@ -135,7 +135,8 @@ It builds the ROMs and the discs, and needs `beebasm` on the PATH, or `BEEBASM=/
 | `.claude/skills/` | Instructions for an AI: how BBCs differ, driving a Master over USB, changing a Gotek's image, making RFS ROMs, and measuring with an oscilloscope |
 | `examples/clear.6502` | A program with a bug, to try the debugger on |
 | `examples/letters.6502` | The same for a sideways ROM |
-| `examples/my_egg.6502` | An [Easter egg](reference/easter-eggs.md) to start yours from |
+| `examples/my_phrase.6502` | A [ROM with a phrase](reference/phrase-roms.md) to start yours from |
+| `rom/built_in.rom.gz`, `tools/seal_rom.mjs` | The ROM that is [built in](reference/phrase-roms.md#built-in), and what puts the CRC in one |
 | `examples/BUG` | The BASIC program with a bug that the user guide finds |
 | `README.md`, `projects/` | The front page, and a page for each project |
 | `docs/building.md`, `docs/reference/test-rom.md` | This page, and the test ROM for a Model B |

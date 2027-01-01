@@ -39,5 +39,5 @@
 - [The manager](../../docs/reference/manager.md)
 - [Making a library on a PC](../../docs/reference/library.md), and [using Windows or a Mac](../../docs/windows-and-mac.md) for it
 - [Reading and changing the MegaROM](../../docs/reference/megarom.md)
-- [Easter eggs of your own](../../docs/reference/easter-eggs.md)
+- [ROMs with a phrase](../../docs/reference/phrase-roms.md)
 - [Our change to One ROM's Host Control](../../host_control_master/README.md)

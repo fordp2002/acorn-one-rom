@@ -26,10 +26,10 @@ FILES = {
 	"onemegarom.ssd": "onemegarom/onemegarom.ssd",
 	"onemegarom.adl": "onemegarom/onemegarom.adl",
 	"OneMegaROM-manual.pdf": "docs/onerom-manual.pdf",
-	"my_egg.6502": "examples/my_egg.6502",
+	"my_phrase.6502": "examples/my_phrase.6502",
 	"pictures/page.png": "docs/images/onemegarom/page.png",
-	"pictures/egg.png": "docs/manual/images/m-egg.png",
-	"pictures/eggpage.png": "docs/manual/images/m-eggpage.png",
+	"pictures/phrase.png": "docs/manual/images/m-phrase.png",
+	"pictures/phrasepage.png": "docs/manual/images/m-phrasepage.png",
 	"licences/GPL-3.txt": "LICENSE.txt",
 	"licences/TinyUSB.txt": "onemegarom/beta/TinyUSB.txt",
 }

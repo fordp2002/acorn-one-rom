@@ -23,7 +23,7 @@ const { discFor } = await load("fdc.js");
 const say = console.log;
 console.log = () => {};
 const read = (name) => fs.readFileSync(path.join(here, "..", name));
-const FILES = { MANAGER: "manager/build/manager.rom", MEGARFS: "manager/build/megarfs.rom", OSCODE: "rom/os_switch.bin", LIBCODE: "rom/library.bin", BACK: "rom/os120_back.bin", ONEROM: "rom/onerom_file.bin", MYEGG: "examples/MYEGG" };
+const FILES = { MANAGER: "manager/build/manager.rom", MEGARFS: "manager/build/megarfs.rom", OSCODE: "rom/os_switch.bin", LIBCODE: "rom/library.bin", BACK: "rom/os120_back.bin", ONEROM: "rom/onerom_file.bin", PHRASE: "examples/PHRASE" };
 const SECONDS = 2_000_000;
 let failed = 0;
 

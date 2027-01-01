@@ -1152,32 +1152,32 @@ async function designfaults() {
 	full32.check("it says so", await full32.until("There is no room for a collection"));
 }
 
-// The example Easter egg, from a disc to the library with the manager, and then its phrase
-async function egg() {
-	execFileSync("beebasm", ["-i", path.join(here, "../examples/my_egg.6502")], { cwd: folder });
+// The example of a ROM with a phrase, from a disc to the library with the manager, and then its phrase
+async function phrase() {
+	execFileSync("beebasm", ["-i", path.join(here, "../examples/my_phrase.6502")], { cwd: folder });
 	const rom = Buffer.alloc(BANK, 0xff);
-	const length = fs.readFileSync(path.join(folder, "MYEGG")).copy(rom);
+	const length = fs.readFileSync(path.join(folder, "PHRASE")).copy(rom);
 	const remote = read("rom/rfs_demo_remote.rom");
-	const t = await start("egg", { commands: true, prepare: (cpu) => cpu.ramRomOs.set(remote, cpu.romOffset + 8 * BANK) });
+	const t = await start("phrase", { commands: true, prepare: (cpu) => cpu.ramRomOs.set(remote, cpu.romOffset + 8 * BANK) });
 	const lib = t.device.library;
 	t.cpu.ramRomOs.set(rom.subarray(0, length), 0x3000);
-	await t.type(`*SAVE MYEGG 3000 +${length.toString(16)}`, 3);
+	await t.type(`*SAVE PHRASE 3000 +${length.toString(16)}`, 3);
 	const before = await t.type("*ONEROM OPEN SESAME");
 	t.check("the phrase means nothing before", before.includes("No such collection"), before);
 	await t.open("F4");
-	await addFile(t, "MYEGG");
+	await addFile(t, "PHRASE");
 	await t.until("Go on?");
 	await t.key("KeyY");
-	t.check("the manager saves it", await t.until("MYEGG is in the library"));
+	t.check("the manager saves it", await t.until("PHRASE is in the library"));
 	t.check("it is right in flash, and nothing else has changed", romOf(lib, USED).equals(rom) && others(lib, USED));
 	const pc = onPc(lib);
-	t.check("the PC shows its phrase", /MYEGG.*OPEN SESAME/.test(pc) && !/DAMAGED|NOT FIN/.test(pc), pc);
+	t.check("the PC shows its phrase", /PHRASE.*OPEN SESAME/.test(pc) && !/DAMAGED|NOT FIN/.test(pc), pc);
 	await t.key("F10", 1);
 	await t.key("F10", 2);
 	const answer = await t.type("*ONEROM OPEN SESAME", 3);
 	t.check("then the phrase gives the answer", answer.includes("The cave opens. Type *CAVE"), answer);
 	const page = await t.type("*CAVE", 2);
-	t.check("and its command works", page.includes("You have found my Easter egg.") && page.includes(`${USED + 1} of 99`), page);
+	t.check("and its command works", page.includes("The One ROM served this page.") && page.includes(`${USED + 1} of 99`), page);
 	t.check("with no mistakes to the One ROM", !t.device.errors.length, t.device.errors);
 }
 
@@ -1217,7 +1217,7 @@ const tests = {
 	designing,
 	designingos,
 	designfaults,
-	egg,
+	phrase,
 };
 await Promise.all((process.argv.length > 2 ? process.argv.slice(2) : Object.keys(tests)).map((name) => tests[name]()));
 say(failed ? `${failed} failed` : "All passed");

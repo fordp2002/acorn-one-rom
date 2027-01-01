@@ -1,8 +1,8 @@
 diff --git a/plugins/user/host-control/src/host_control_main.c b/plugins/user/host-control/src/host_control_main.c
-index 2e89c7e..0b372de 100644
+index 2e89c7e..6c071a2 100644
 --- a/plugins/user/host-control/src/host_control_main.c
 +++ b/plugins/user/host-control/src/host_control_main.c
-@@ -334,10 +334,73 @@ _Static_assert(NV_STORAGE_SIZE <= 32768u, "Max NV_STORAGE_SIZE is 32KB per the R
+@@ -334,10 +334,84 @@ _Static_assert(NV_STORAGE_SIZE <= 32768u, "Max NV_STORAGE_SIZE is 32KB per the R
  #define CMD_COPY_TO_BANK                0x03u
  #define CMD_SAVE_BANK                   0x04u
  #define CMD_WRITE_ENTRY                 0x05u
@@ -14,7 +14,7 @@ index 2e89c7e..0b372de 100644
 +// The version of this changed Host Control, for *ONEROM VERSION.  Raise it whenever a new
 +// one is built for anyone to use.  The Makefile's version is that of the stock Host
 +// Control it was made from, and is left alone.
-+#define ONEMEGAROM_VERSION              "1.1.0"
++#define ONEMEGAROM_VERSION              "1.2.0"
 +#define VERSION_TEXT_OF(number)         #number
 +#define VERSION_TEXT(number)            VERSION_TEXT_OF(number)
 +
@@ -58,25 +58,36 @@ index 2e89c7e..0b372de 100644
 +#define LIBRARY_REPLY_SIZE              264u
 +#define LIBRARY_REPLY_GAP               32u
 +
-+// An Easter egg: a ROM in a place that the directory says has never been used, so that the
-+// first ROM that needs the place replaces it.  It says for itself what to type for it and what
-+// to answer, and the last 4 bytes are the CRC-32 of the rest.  What is in it comes from
-+// docs/reference/easter-eggs.md, and its FACTS are filled in when it is served.
-+#define EGG_MAGIC_AT                    0x40u
-+#define EGG_MAGIC                       "ONE EGG1"
-+#define EGG_MAGIC_SIZE                  8u
-+#define EGG_BAR_AT                      0x48u
-+#define EGG_FACTS_AT                    0x60u
-+#define EGG_TEXT_SIZE                   32u  // of each fact, and what to type, with a 0 after it
-+#define EGG_TYPED_AT                    0x140u
-+#define EGG_ANSWER_AT                   0x160u
-+#define EGG_ANSWER_SIZE                 64u
-+#define EGG_BAR_ROMS                    3u   // ROMs to each part of the bar
++// A ROM with a phrase: *ONEROM and the phrase serves it.  It says for itself what to type for
++// it and what to answer, and its FACTS are filled in when it is served.  The layout comes from
++// docs/reference/phrase-roms.md.  It can be in the library, in a place that the directory says
++// has never been used, or built in.  The last 4 bytes of those two are the CRC-32 of the rest.
++#define PHRASE_MAGIC_AT                    0x40u
++#define PHRASE_MAGIC                       "PHRASE 1"
++#define PHRASE_MAGIC_SIZE                  8u
++#define PHRASE_BAR_AT                      0x48u
++#define PHRASE_FACTS_AT                    0x60u
++#define PHRASE_TEXT_SIZE                   32u  // of each fact, and what to type, with a 0 after it
++#define PHRASE_TYPED_AT                    0x140u
++#define PHRASE_ANSWER_AT                   0x160u
++#define PHRASE_ANSWER_SIZE                 64u
++#define PHRASE_BAR_ROMS                    3u   // ROMs to each part of the bar
++
++// The built-in ROM, in the room after a revision C or D's stored MegaROM.  Revisions A and B
++// have more of the MegaROM there.  It has a place number, but no entry in the directory.
++#define BUILT_IN_FLASH_OFFSET           0x50000u
++#define BUILT_IN_PLACE                  LIBRARY_PLACES
++#if defined(ORA_HOST_TEST)
++const uint8_t *rbcp_host_test_built_in(void);
++#define BUILT_IN_START rbcp_host_test_built_in()
++#else
++#define BUILT_IN_START ((const uint8_t *)(0x10000000u + BUILT_IN_FLASH_OFFSET))
++#endif
 +
  // Where the ROMs are.  It must match tools/onerom_library.py.
  #define LIBRARY_FLASH_OFFSET            0x74000u
  #define LIBRARY_PLACES                  99u
-@@ -364,6 +427,7 @@ _Static_assert(LIBRARY_FLASH_OFFSET + LIBRARY_PLACES * LIBRARY_ROM_SIZE == 0x200
+@@ -364,6 +438,7 @@ _Static_assert(LIBRARY_FLASH_OFFSET + LIBRARY_PLACES * LIBRARY_ROM_SIZE == 0x200
  #define LIBRARY_ENTRY_SIZE              32u
  #define LIBRARY_COLLECTIONS             32u
  #define LIBRARY_COLLECTION_SIZE         28u
@@ -84,7 +95,7 @@ index 2e89c7e..0b372de 100644
  #define LIBRARY_RECORDS                 (LIBRARY_PLACES + LIBRARY_COLLECTIONS)
  _Static_assert((1u + LIBRARY_PLACES) * LIBRARY_ENTRY_SIZE +
                 LIBRARY_COLLECTIONS * LIBRARY_COLLECTION_SIZE == NV_STORAGE_SIZE,
-@@ -448,14 +512,17 @@ typedef enum {
+@@ -448,14 +523,17 @@ typedef enum {
      NV_DEFER_NOSLOT = 2u,  // stage on the stack
      LIBRARY_DEFER_SAVE  = 3u,
      LIBRARY_DEFER_ENTRY = 4u,
@@ -104,7 +115,7 @@ index 2e89c7e..0b372de 100644
      uint8_t slot;    // LIBRARY: the RAM slot
  } nv_deferred_t;
  
-@@ -1233,6 +1300,7 @@ static bool __attribute__((noinline)) exec_slot_peek(void) {
+@@ -1233,6 +1311,7 @@ static bool __attribute__((noinline)) exec_slot_peek(void) {
  
  // Defined with the Modify group, whose LOAD_SLOT is the same copy.
  static bool load_slot_impl(const char *name);
@@ -112,7 +123,7 @@ index 2e89c7e..0b372de 100644
  
  // Reload a RAM slot and leave command-response mode without writing the
  // response header.  Where the slot named is the one being served, that puts
-@@ -1411,6 +1479,10 @@ static bool load_slot_impl(const char *name) {
+@@ -1411,6 +1490,10 @@ static bool load_slot_impl(const char *name) {
          return false;
      }
  
@@ -123,7 +134,7 @@ index 2e89c7e..0b372de 100644
      ora_check_flash_slot_fn_t check_flash_slot = s_lookup(ORA_ID_CHECK_FLASH_SLOT);
      ora_result_t rc = check_flash_slot(flash_slot, ORA_FLASH_SLOT_FLAG_EXCLUDE_PLUGINS);
      if (rc == ORA_RESULT_OK) {
-@@ -1928,6 +2000,7 @@ static bool __attribute__((noinline)) nv_deferred_run(void) {
+@@ -1928,6 +2011,7 @@ static bool __attribute__((noinline)) nv_deferred_run(void) {
      case NV_DEFER_NONE:
      case LIBRARY_DEFER_SAVE:
      case LIBRARY_DEFER_ENTRY:
@@ -131,7 +142,17 @@ index 2e89c7e..0b372de 100644
          // LCOV_UNREACHABLE_START - run_command calls this only for the kinds
          // above.
          return false;
-@@ -3599,6 +3672,684 @@ static bool __attribute__((noinline)) library_write_entry(void) {
+@@ -3166,6 +3250,9 @@ static bool __attribute__((noinline)) exec_get_metadata_array(void) {
+ // ---------------------------------------------------------------------------
+ 
+ static const uint8_t *library_place(uint8_t place) {
++    if (place == BUILT_IN_PLACE) {
++        return BUILT_IN_START;
++    }
+     return LIBRARY_START + ((uint32_t)place * LIBRARY_ROM_SIZE);
+ }
+ 
+@@ -3599,6 +3686,684 @@ static bool __attribute__((noinline)) library_write_entry(void) {
      return library_entry_done();
  }
  
@@ -459,31 +480,31 @@ index 2e89c7e..0b372de 100644
 +    return roms;
 +}
 +
-+// Whether there is an egg in this place, and what was typed is for it.  One that the user has
-+// put in the library is as any other ROM there.  If not, the directory must say that the place
-+// has never been used.
-+static bool __attribute__((noinline)) egg_is_for(uint8_t place, uint32_t at, bool in_library) {
++// Whether the ROM in this place has a phrase, and it is what was typed.  One in the library is
++// as any other ROM there.  If not, the directory must say that the place has never been used,
++// but it has nothing about the built-in one.
++static bool __attribute__((noinline)) phrase_is_for(uint8_t place, uint32_t at, bool in_library) {
 +    const uint8_t *entry = &__nv_storage_start[(1u + place) * LIBRARY_ENTRY_SIZE];
 +    const uint8_t *rom = library_place(place);
 +    if (in_library && (entry[LIBRARY_ENTRY_SIZE - 1u] != LIBRARY_MARK_FINISHED)) {
 +        return false;
 +    }
-+    for (uint32_t i = 0u; !in_library && (i < LIBRARY_ENTRY_SIZE); i++) {
++    for (uint32_t i = 0u; !in_library && (place != BUILT_IN_PLACE) && (i < LIBRARY_ENTRY_SIZE); i++) {
 +        if (entry[i] != 0xFFu) {
 +            return false;
 +        }
 +    }
-+    for (uint32_t i = 0u; i < EGG_MAGIC_SIZE; i++) {
-+        if (rom[EGG_MAGIC_AT + i] != (uint8_t)EGG_MAGIC[i]) {
++    for (uint32_t i = 0u; i < PHRASE_MAGIC_SIZE; i++) {
++        if (rom[PHRASE_MAGIC_AT + i] != (uint8_t)PHRASE_MAGIC[i]) {
 +            return false;
 +        }
 +    }
 +    uint32_t i = 0u;
-+    while ((i < EGG_TEXT_SIZE) && (rom[EGG_TYPED_AT + i] != 0u) &&
-+           (capital(rom[EGG_TYPED_AT + i]) == line_typed(at + i))) {
++    while ((i < PHRASE_TEXT_SIZE) && (rom[PHRASE_TYPED_AT + i] != 0u) &&
++           (capital(rom[PHRASE_TYPED_AT + i]) == line_typed(at + i))) {
 +        i++;
 +    }
-+    if ((i == 0u) || (i == EGG_TEXT_SIZE) || (rom[EGG_TYPED_AT + i] != 0u) ||
++    if ((i == 0u) || (i == PHRASE_TEXT_SIZE) || (rom[PHRASE_TYPED_AT + i] != 0u) ||
 +        (line_typed(line_skip_spaces(at + i)) != '\r')) {
 +        return false;
 +    }
@@ -499,23 +520,23 @@ index 2e89c7e..0b372de 100644
 +                    ((uint32_t)rom[i + 3u] << 24u));
 +}
 +
-+// The place of the egg for what was typed.  The user's own come first, and then those in unused
-+// places, which are put in from the last place down.
-+static uint8_t __attribute__((noinline)) egg_find(uint32_t at) {
++// The place of the ROM whose phrase was typed.  Those in the library come first, then those in
++// unused places, which are put in from the last place down, and then the built-in one.
++static uint8_t __attribute__((noinline)) phrase_find(uint32_t at) {
 +    for (uint8_t i = 0u; i < 2u * LIBRARY_PLACES; i++) {
 +        bool in_library = i < LIBRARY_PLACES;
 +        uint8_t place = in_library ? i : (uint8_t)(2u * LIBRARY_PLACES - 1u - i);
-+        if (egg_is_for(place, at, in_library)) {
++        if (phrase_is_for(place, at, in_library)) {
 +            return place;
 +        }
 +    }
-+    return LIBRARY_UNKNOWN;
++    return phrase_is_for(BUILT_IN_PLACE, at, false) ? BUILT_IN_PLACE : LIBRARY_UNKNOWN;
 +}
 +
 +// Add to a fact in the slot, and return how long it is then.  It always has a 0 after it.
-+static uint32_t __attribute__((noinline)) egg_say(uint32_t start, uint32_t length, const char *text, uint32_t max) {
++static uint32_t __attribute__((noinline)) phrase_say(uint32_t start, uint32_t length, const char *text, uint32_t max) {
 +    const uint8_t end = 0u;
-+    for (uint32_t i = 0u; (i < max) && (text[i] != '\0') && (length < EGG_TEXT_SIZE - 1u); i++) {
++    for (uint32_t i = 0u; (i < max) && (text[i] != '\0') && (length < PHRASE_TEXT_SIZE - 1u); i++) {
 +        (void)s_reprogram(s_nv_deferred.slot, start + length, (const uint8_t *)&text[i], 1u, 0u);
 +        length++;
 +    }
@@ -523,7 +544,7 @@ index 2e89c7e..0b372de 100644
 +    return length;
 +}
 +
-+static uint32_t __attribute__((noinline)) egg_say_number(uint32_t start, uint32_t length, uint32_t number) {
++static uint32_t __attribute__((noinline)) phrase_say_number(uint32_t start, uint32_t length, uint32_t number) {
 +    char digits[5];
 +    uint32_t i = sizeof(digits) - 1u;
 +    digits[i] = '\0';
@@ -531,11 +552,11 @@ index 2e89c7e..0b372de 100644
 +        digits[--i] = (char)('0' + number % 10u);
 +        number /= 10u;
 +    } while ((number != 0u) && (i != 0u));
-+    return egg_say(start, length, &digits[i], sizeof(digits));
++    return phrase_say(start, length, &digits[i], sizeof(digits));
 +}
 +
 +// The MOS says what it is in error 247, which *FX0 gives: a 0, 247, perhaps an M, OS 3.20 and a 0.
-+static void __attribute__((noinline)) egg_say_mos(uint32_t start) {
++static void __attribute__((noinline)) phrase_say_mos(uint32_t start) {
 +    const uint8_t *image = library_image();
 +    uint32_t last = 0u;  // the last three characters
 +    for (uint32_t i = 0u; i < LIBRARY_ROM_SIZE - 16u; i++) {
@@ -555,47 +576,47 @@ index 2e89c7e..0b372de 100644
 +                    continue;
 +                }
 +                text[0] = (char)c;
-+                length = egg_say(start, length, text, 1u);
++                length = phrase_say(start, length, text, 1u);
 +            }
 +            return;
 +        }
 +    }
 +}
 +
-+// Fill in what the egg says about this One ROM.
-+static void __attribute__((noinline)) egg_facts(uint32_t rom, uint8_t running) {
-+    uint32_t at = rom + EGG_FACTS_AT;
-+    (void)egg_say(at, 0u, ONEMEGAROM_VERSION, EGG_TEXT_SIZE);
-+    at += EGG_TEXT_SIZE;
-+    (void)egg_say(at, 0u, VERSION_TEXT(MAJOR_VERSION) "." VERSION_TEXT(MINOR_VERSION) "."
-+                          VERSION_TEXT(PATCH_VERSION), EGG_TEXT_SIZE);
-+    at += EGG_TEXT_SIZE;
-+    egg_say_mos(at);
-+    at += EGG_TEXT_SIZE;
++// Fill in what the ROM says about this One ROM.
++static void __attribute__((noinline)) phrase_facts(uint32_t rom, uint8_t running) {
++    uint32_t at = rom + PHRASE_FACTS_AT;
++    (void)phrase_say(at, 0u, ONEMEGAROM_VERSION, PHRASE_TEXT_SIZE);
++    at += PHRASE_TEXT_SIZE;
++    (void)phrase_say(at, 0u, VERSION_TEXT(MAJOR_VERSION) "." VERSION_TEXT(MINOR_VERSION) "."
++                          VERSION_TEXT(PATCH_VERSION), PHRASE_TEXT_SIZE);
++    at += PHRASE_TEXT_SIZE;
++    phrase_say_mos(at);
++    at += PHRASE_TEXT_SIZE;
 +    const char *name = (running < LIBRARY_COLLECTIONS) ? (const char *)library_collection(running)
 +                                                       : "Stored";
-+    (void)egg_say(at, 0u, (running == LIBRARY_UNKNOWN) ? "No collection" : name, LIBRARY_NAME_SIZE);
-+    at += EGG_TEXT_SIZE;
-+    uint32_t length = egg_say_number(at, 0u, library_finished(LIBRARY_COLLECTIONS));
-+    length = egg_say(at, length, " of ", EGG_TEXT_SIZE);
-+    (void)egg_say_number(at, length, LIBRARY_COLLECTIONS);
-+    at += EGG_TEXT_SIZE;
++    (void)phrase_say(at, 0u, (running == LIBRARY_UNKNOWN) ? "No collection" : name, LIBRARY_NAME_SIZE);
++    at += PHRASE_TEXT_SIZE;
++    uint32_t length = phrase_say_number(at, 0u, library_finished(LIBRARY_COLLECTIONS));
++    length = phrase_say(at, length, " of ", PHRASE_TEXT_SIZE);
++    (void)phrase_say_number(at, length, LIBRARY_COLLECTIONS);
++    at += PHRASE_TEXT_SIZE;
 +    uint32_t roms = library_roms();
-+    length = egg_say_number(at, 0u, roms);
-+    length = egg_say(at, length, " of ", EGG_TEXT_SIZE);
-+    length = egg_say_number(at, length, LIBRARY_PLACES);
-+    length = egg_say(at, length, ", ", EGG_TEXT_SIZE);
-+    length = egg_say_number(at, length, roms * (LIBRARY_ROM_SIZE / 1024u));
-+    (void)egg_say(at, length, " KB", EGG_TEXT_SIZE);
-+    at += EGG_TEXT_SIZE;
-+    length = egg_say(at, 0u, "Back: *ONEROM ", EGG_TEXT_SIZE);
-+    (void)egg_say(at, length, name, LIBRARY_NAME_SIZE);
-+    const uint8_t bar = (uint8_t)((roms + EGG_BAR_ROMS - 1u) / EGG_BAR_ROMS);
-+    (void)s_reprogram(s_nv_deferred.slot, rom + EGG_BAR_AT, &bar, 1u, 0u);
++    length = phrase_say_number(at, 0u, roms);
++    length = phrase_say(at, length, " of ", PHRASE_TEXT_SIZE);
++    length = phrase_say_number(at, length, LIBRARY_PLACES);
++    length = phrase_say(at, length, ", ", PHRASE_TEXT_SIZE);
++    length = phrase_say_number(at, length, roms * (LIBRARY_ROM_SIZE / 1024u));
++    (void)phrase_say(at, length, " KB", PHRASE_TEXT_SIZE);
++    at += PHRASE_TEXT_SIZE;
++    length = phrase_say(at, 0u, "Back: *ONEROM ", PHRASE_TEXT_SIZE);
++    (void)phrase_say(at, length, name, LIBRARY_NAME_SIZE);
++    const uint8_t bar = (uint8_t)((roms + PHRASE_BAR_ROMS - 1u) / PHRASE_BAR_ROMS);
++    (void)s_reprogram(s_nv_deferred.slot, rom + PHRASE_BAR_AT, &bar, 1u, 0u);
 +}
 +
-+// Serve an egg with the ROMs that are in now, in place of one that the host can do without.
-+static bool __attribute__((noinline)) egg_serve(uint8_t place) {
++// Serve a ROM that has a phrase with the ROMs that are in now, in place of one that the host can do without.
++static bool __attribute__((noinline)) phrase_serve(uint8_t place) {
 +    // Not ROM 14, as well as 9 and 15: MOS 3.20 has code of its own there.
 +    static const uint8_t banks[] = { 2u, 3u, 5u, 4u };
 +    const uint8_t *served = library_served_image();
@@ -629,7 +650,7 @@ index 2e89c7e..0b372de 100644
 +        !library_bank_crc(bank, image, &crc) || (crc != library_place_crc(place))) {
 +        return line_error("It didn't copy right");
 +    }
-+    egg_facts(start, running);
++    phrase_facts(start, running);
 +    if (!library_can_reply()) {
 +        return line_error("No room for replies in it");
 +    }
@@ -637,7 +658,7 @@ index 2e89c7e..0b372de 100644
 +    (void)line_answer(LINE_MORE, 0u, "");
 +    line_reply(LINE_REPLY_NEXT, LINE_NEXT_SWITCH);
 +    line_reply(LINE_REPLY_NEXT + 1u, (uint8_t)(1u << bank));
-+    (void)line_say(0u, (const char *)&library_place(place)[EGG_ANSWER_AT], EGG_ANSWER_SIZE);
++    (void)line_say(0u, (const char *)&library_place(place)[PHRASE_ANSWER_AT], PHRASE_ANSWER_SIZE);
 +    return true;
 +}
 +
@@ -647,9 +668,9 @@ index 2e89c7e..0b372de 100644
 +    }
 +    uint8_t collection = line_collection(at);
 +    if (collection == LIBRARY_UNKNOWN) {
-+        uint8_t place = restart ? LIBRARY_UNKNOWN : egg_find(at);
++        uint8_t place = restart ? LIBRARY_UNKNOWN : phrase_find(at);
 +        if (place != LIBRARY_UNKNOWN) {
-+            return egg_serve(place);
++            return phrase_serve(place);
 +        }
 +        return line_error("No such collection");
 +    }
@@ -816,7 +837,7 @@ index 2e89c7e..0b372de 100644
  // ---------------------------------------------------------------------------
  // Command dispatch
  // ---------------------------------------------------------------------------
-@@ -3675,7 +4426,8 @@ static uint8_t cmd_arg_count(uint8_t group, uint8_t cmd) {
+@@ -3675,7 +4440,8 @@ static uint8_t cmd_arg_count(uint8_t group, uint8_t cmd) {
              case CMD_GET_BANK_CRC:  return 2u;
              case CMD_COPY_TO_BANK:
              case CMD_SAVE_BANK:
@@ -826,7 +847,7 @@ index 2e89c7e..0b372de 100644
              default:                return 0u;
          }
      }
-@@ -4039,6 +4791,9 @@ static bool dispatch(
+@@ -4039,6 +4805,9 @@ static bool dispatch(
                  case CMD_WRITE_ENTRY:
                      ok = library_defer(LIBRARY_DEFER_ENTRY, LIBRARY_RECORDS);
                      break;
@@ -836,7 +857,7 @@ index 2e89c7e..0b372de 100644
                  default:
                      ok = false;
                      break;
-@@ -4115,6 +4870,9 @@ static bool run_command(uint8_t group, uint8_t cmd) {
+@@ -4115,6 +4884,9 @@ static bool run_command(uint8_t group, uint8_t cmd) {
      } else if (s_nv_deferred.kind == LIBRARY_DEFER_ENTRY) {
          s_nv_deferred.kind = NV_DEFER_NONE;
          ok = library_write_entry();
@@ -846,8 +867,38 @@ index 2e89c7e..0b372de 100644
      } else if (s_nv_deferred.kind != NV_DEFER_NONE) {
          ok = nv_deferred_run();
      }
+diff --git a/rust/rbcp-tester/csrc/host_shim.c b/rust/rbcp-tester/csrc/host_shim.c
+index 995d584..8a6b4e3 100644
+--- a/rust/rbcp-tester/csrc/host_shim.c
++++ b/rust/rbcp-tester/csrc/host_shim.c
+@@ -529,6 +529,17 @@ uint32_t ora_host_test_nv_storage_size(void) {
+     return SHIM_NV_STORAGE_SIZE;
+ }
+ 
++// The built-in ROM, which no command writes to.
++static uint8_t s_built_in[0x4000u];
++
++const uint8_t *rbcp_host_test_built_in(void) {
++    return s_built_in;
++}
++
++void rbcp_host_test_seed_built_in(const uint8_t *data) {
++    memcpy(s_built_in, data, sizeof(s_built_in));
++}
++
+ const uint8_t *rbcp_host_test_library(void) {
+     return &s_library[SHIM_LIBRARY_PLACES];
+ }
+@@ -539,6 +550,7 @@ const uint8_t *rbcp_host_test_library_flash(void) {
+ 
+ void rbcp_host_test_erase_library(void) {
+     memset(s_library, 0xFF, sizeof(s_library));
++    memset(s_built_in, 0xFF, sizeof(s_built_in));
+     s_flash_power = -1;
+ }
+ 
 diff --git a/rust/rbcp-tester/src/suites/extensions/library.rs b/rust/rbcp-tester/src/suites/extensions/library.rs
-index f9d80df..9946482 100644
+index f9d80df..78832c3 100644
 --- a/rust/rbcp-tester/src/suites/extensions/library.rs
 +++ b/rust/rbcp-tester/src/suites/extensions/library.rs
 @@ -14,6 +14,7 @@ const GET_BANK_CRC: u8 = 0x02;
@@ -858,7 +909,15 @@ index f9d80df..9946482 100644
  
  const PLACES: u8 = 99;
  const NO_ROM: u8 = 0xFE;
-@@ -317,7 +318,7 @@ pub fn crcs_fail_without_room_for_the_response(
+@@ -38,6 +39,7 @@ const BLANK_CRC: u32 = 0x690B37D3;
+ 
+ unsafe extern "C" {
+     fn rbcp_host_test_erase_library();
++    fn rbcp_host_test_seed_built_in(data: *const u8);
+     fn rbcp_host_test_library_flash() -> *const u8;
+     fn rbcp_host_test_flash_power(changes: i32);
+     fn rbcp_host_test_seed_library(offset: u32, data: *const u8, len: u32);
+@@ -317,7 +319,7 @@ pub fn crcs_fail_without_room_for_the_response(
      Ok(Outcome::Pass)
  }
  
@@ -867,7 +926,7 @@ index f9d80df..9946482 100644
      [
          (GET_LIBRARY_INFO, vec![]),
          (GET_PLACE_CRC, vec![0]),
-@@ -325,6 +326,7 @@ fn every_command(spare: u8) -> [(u8, Vec<u8>); 6] {
+@@ -325,6 +327,7 @@ fn every_command(spare: u8) -> [(u8, Vec<u8>); 6] {
          (COPY_TO_BANK, vec![0, 5, spare]),
          (WRITE_ENTRY, vec![1, 1, spare]),
          (SAVE_BANK, vec![1, 0, spare]),
@@ -875,7 +934,7 @@ index f9d80df..9946482 100644
      ]
  }
  
-@@ -798,3 +800,691 @@ fn power_cuts(bus: &mut Bus, s: &Session, spare: u8, place: u8) -> Result<(), St
+@@ -798,3 +801,737 @@ fn power_cuts(bus: &mut Bus, s: &Session, spare: u8, place: u8) -> Result<(), St
      }
      expect_no_bad_flash_calls(bus)
  }
@@ -1154,10 +1213,10 @@ index f9d80df..9946482 100644
 +    Ok(Outcome::Pass)
 +}
 +
-+/// A ROM that is an Easter egg, as docs/reference/easter-eggs.md says.
-+fn egg(typed: &str, answer: &str, seed: u8) -> Vec<u8> {
++/// A ROM with a phrase, as docs/reference/phrase-roms.md says.
++fn phrase_rom(typed: &str, answer: &str, seed: u8) -> Vec<u8> {
 +    let mut r: Vec<u8> = (0..ROM_SIZE).map(|i| (i * 11 + (i >> 7)) as u8 ^ seed).collect();
-+    r[0x40..0x48].copy_from_slice(b"ONE EGG1");
++    r[0x40..0x48].copy_from_slice(b"PHRASE 1");
 +    r[0x48] = 0xFF;
 +    r[0x60..0x1A0].fill(0);
 +    r[0x140..0x140 + typed.len()].copy_from_slice(typed.as_bytes());
@@ -1184,11 +1243,11 @@ index f9d80df..9946482 100644
 +    image[at..at + 32].iter().take_while(|c| **c != 0).map(|c| *c as char).collect()
 +}
 +
-+/// Eggs are in places that the directory says are free, and a ROM that is saved there
++/// They can be in places that the directory says are free, and a ROM that is saved there
 +/// replaces one.
-+pub fn an_egg_is_served_until_its_place_is_wanted(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++pub fn a_phrase_is_served_until_its_place_is_wanted(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
 +    let mut named = some_collections();
-+    named.push(collection("Second egg", with(&[(5, 7), (3, NO_ROM)]), FINISHED));
++    named.push(collection("Second phrase", with(&[(5, 7), (3, NO_ROM)]), FINISHED));
 +    let (s, first_spare) = prepare_line!(bus, ctx, &named);
 +    // Music hides bank 3, so there is room for replies
 +    expect_line(bus, &s, first_spare, "COLLECT Music", 0, SWITCH, 0x0C)?;
@@ -1197,8 +1256,8 @@ index f9d80df..9946482 100644
 +    let served = image(bus, first_spare);
 +    let spare = ctx.active_ram_slot;
 +    // Place 98 has a ROM in these tests
-+    let (first, second) = (egg("TO TEST THEM ALL", "Type *PAGE\r\n", 0), egg("SECOND EGG", "Two", 0x55));
-+    let third = egg("A LONGER ONE THAN ANY NAME HERE", "Three", 0xAA);
++    let (first, second) = (phrase_rom("TO TEST THEM ALL", "Type *PAGE\r\n", 0), phrase_rom("SECOND PHRASE", "Two", 0x55));
++    let third = phrase_rom("A LONGER ONE THAN ANY NAME HERE", "Three", 0xAA);
 +    put_in_place(97, &first);
 +    put_in_place(96, &second);
 +    put_in_place(95, &third);
@@ -1220,8 +1279,8 @@ index f9d80df..9946482 100644
 +        for b in 0..BANKS {
 +            if b == bank {
 +                let range = bank_range(b);
-+                expect_image(&now[range.clone()][..0x48], &rom[..0x48], "the egg")?;
-+                expect_image(&now[range][0x140..], &rom[0x140..], "the egg")?;
++                expect_image(&now[range.clone()][..0x48], &rom[..0x48], "the ROM")?;
++                expect_image(&now[range][0x140..], &rom[0x140..], "the ROM")?;
 +            } else {
 +                let mut range = bank_range(b);
 +                if b == TALK {
@@ -1241,13 +1300,13 @@ index f9d80df..9946482 100644
 +            return Err(format!("with 0x{in_use:02X} in use it gave {got:?}"));
 +        }
 +    }
-+    // A collection of that name comes first, and nothing else starts an egg
-+    expect_line(bus, &s, spare, "second egg", 0, SWITCH, 0x24)?;
++    // A collection of that name comes first, and nothing else serves one
++    expect_line(bus, &s, spare, "second phrase", 0, SWITCH, 0x24)?;
 +    for typed in ["TO TEST THEM", "TO TEST THEM ALL x", "TO.", "TOTESTTHEMALL", "RESTART TO TEST THEM ALL"] {
 +        expect_line(bus, &s, spare, typed, 0, ERROR, 0)?;
 +    }
 +    let listed = expect_line(bus, &s, spare, "LIST", 0, DONE, 0)?;
-+    if listed.to_uppercase().contains("RULE") {
++    if listed.to_uppercase().contains("TEST") {
 +        return Err(format!("LIST gave it away: {listed:?}"));
 +    }
 +
@@ -1268,16 +1327,16 @@ index f9d80df..9946482 100644
 +
 +/// One that the user has put in the library is a ROM there as any other.  It needs no CRC of its
 +/// own, and comes before one in an unused place.
-+pub fn an_egg_can_be_in_the_library(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++pub fn a_phrase_can_be_in_the_library(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
 +    let (s, first_spare) = prepare_line!(bus, ctx, &some_collections());
 +    expect_line(bus, &s, first_spare, "COLLECT Music", 0, SWITCH, 0x0C)?;
 +    bus.issue_cmd(&s, group::MODIFY, modify::SWITCH_SLOT, &[first_spare])
 +        .map_err(|e| format!("SWITCH_SLOT: {e}"))?;
 +    let spare = ctx.active_ram_slot;
-+    let mut own = egg("MY OWN", "Mine", 0x33);
++    let mut own = phrase_rom("MY OWN", "Mine", 0x33);
 +    own[ROM_SIZE - 4..].fill(0xFF);
 +    put_in_place(50, &own);
-+    put_in_place(97, &egg("MY OWN", "Hidden", 0));
++    put_in_place(97, &phrase_rom("MY OWN", "Hidden", 0));
 +    let seed = |bus: &mut Bus, crc: u32, mark: u8| {
 +        let mut d = line_directory(&some_collections());
 +        d[record_range(50)].copy_from_slice(&entry(50, crc, mark));
@@ -1296,7 +1355,7 @@ index f9d80df..9946482 100644
 +        }
 +    }
 +    let now = image(bus, spare);
-+    expect_image(&now[bank_range(2)][0x140..], &own[0x140..], "the user's egg")?;
++    expect_image(&now[bank_range(2)][0x140..], &own[0x140..], "the user's ROM")?;
 +    // It is counted, as a ROM
 +    if fact(&now, 2, 5) != "4 of 99, 64 KB" {
 +        return Err(format!("the ROMs were {:?}", fact(&now, 2, 5)));
@@ -1304,11 +1363,57 @@ index f9d80df..9946482 100644
 +    Ok(Outcome::Pass)
 +}
 +
-+/// What an egg is told about the One ROM.  The stored image has nowhere for replies but bank
++/// The one that is built in has no entry in the directory. Its phrase is looked for last.
++pub fn a_phrase_rom_can_be_built_in(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++    let (s, first_spare) = prepare_line!(bus, ctx, &some_collections());
++    expect_line(bus, &s, first_spare, "COLLECT Music", 0, SWITCH, 0x0C)?;
++    bus.issue_cmd(&s, group::MODIFY, modify::SWITCH_SLOT, &[first_spare])
++        .map_err(|e| format!("SWITCH_SLOT: {e}"))?;
++    let spare = ctx.active_ram_slot;
++    // SAFETY: the shim copies one ROM, and `data` is that long.
++    let build_in = |data: &[u8]| unsafe { rbcp_host_test_seed_built_in(data[..ROM_SIZE].as_ptr()) };
++    expect_line(bus, &s, spare, "BUILT IN", 0, ERROR, 0)?;
++    let good = phrase_rom("BUILT IN", "Inside", 0x0F);
++    build_in(&good);
++    let (flash, nv) = (library_flash(), directory(bus));
++    let got = line(bus, &s, spare, "built in", 0)?;
++    if (got.kind, got.banks, got.text.as_str()) != (SWITCH, 0x04, "Inside") {
++        return Err(format!("it gave {got:?}"));
++    }
++    let now = image(bus, spare);
++    expect_image(&now[bank_range(2)][0x140..], &good[0x140..], "the built-in ROM")?;
++    // It isn't counted or listed, as it isn't in the library
++    if fact(&now, 2, 5) != "4 of 99, 64 KB" {
++        return Err(format!("the ROMs were {:?}", fact(&now, 2, 5)));
++    }
++    let listed = expect_line(bus, &s, spare, "LIST", 0, DONE, 0)?;
++    if listed.to_uppercase().contains("BUILT") {
++        return Err(format!("LIST had it: {listed:?}"));
++    }
++    expect_image(&library_flash(), &flash, "the library's flash")?;
++    expect_image(&directory(bus), &nv, "the directory")?;
++    // One in an unused place comes before it
++    put_in_place(97, &phrase_rom("BUILT IN", "Place 97", 0));
++    let got = line(bus, &s, spare, "BUILT IN", 0)?;
++    if (got.kind, got.text.as_str()) != (SWITCH, "Place 97") {
++        return Err(format!("with one in place 97 it gave {got:?}"));
++    }
++    put_in_place(97, &[0xFF; ROM_SIZE]);
++    // Damaged, or a stored MegaROM's second half
++    let mut bad = good.clone();
++    bad[0x3000] ^= 1;
++    build_in(&bad);
++    expect_line(bus, &s, spare, "BUILT IN", 0, ERROR, 0)?;
++    build_in(&rom(3));
++    expect_line(bus, &s, spare, "BUILT IN", 0, ERROR, 0)?;
++    Ok(Outcome::Pass)
++}
++
++/// What the ROM is told about the One ROM.  The stored image has nowhere for replies but bank
 +/// 3, and no MOS, so these are put in first and served.
-+pub fn an_egg_is_told_about_the_one_rom(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
++pub fn a_phrase_rom_is_told_about_the_one_rom(bus: &mut Bus, ctx: &Ctx) -> Result<Outcome, String> {
 +    let (s, spare) = prepare_line!(bus, ctx, &some_collections());
-+    put_in_place(97, &egg("TO TEST THEM ALL", "Type *PAGE", 0));
++    put_in_place(97, &phrase_rom("TO TEST THEM ALL", "Type *PAGE", 0));
 +    let want = |bus: &mut Bus, slot: u8, facts: [&str; 7]| -> Result<(), String> {
 +        let got = line(bus, &s, slot, "TO TEST THEM ALL", 0)?;
 +        if (got.kind, got.banks) != (SWITCH, 0x04) {
@@ -1568,10 +1673,10 @@ index f9d80df..9946482 100644
 +    Ok(Outcome::Pass)
 +}
 diff --git a/rust/rbcp-tester/src/suites/extensions/mod.rs b/rust/rbcp-tester/src/suites/extensions/mod.rs
-index 8e03003..f0716d0 100644
+index 8e03003..54b08b7 100644
 --- a/rust/rbcp-tester/src/suites/extensions/mod.rs
 +++ b/rust/rbcp-tester/src/suites/extensions/mod.rs
-@@ -224,4 +224,64 @@ pub static SCENARIOS: &[Scenario] = &[
+@@ -224,4 +224,69 @@ pub static SCENARIOS: &[Scenario] = &[
          spec_ref: "library.md: Commands",
          run: library::a_save_can_be_completed_after_a_power_cut,
      },
@@ -1591,19 +1696,24 @@ index 8e03003..f0716d0 100644
 +        run: library::the_version_needs_no_library,
 +    },
 +    Scenario {
-+        name: "extensions.library.an_egg_is_served_until_its_place_is_wanted",
-+        spec_ref: "easter-eggs.md",
-+        run: library::an_egg_is_served_until_its_place_is_wanted,
++        name: "extensions.library.a_phrase_is_served_until_its_place_is_wanted",
++        spec_ref: "phrase-roms.md",
++        run: library::a_phrase_is_served_until_its_place_is_wanted,
 +    },
 +    Scenario {
-+        name: "extensions.library.an_egg_can_be_in_the_library",
-+        spec_ref: "easter-eggs.md",
-+        run: library::an_egg_can_be_in_the_library,
++        name: "extensions.library.a_phrase_can_be_in_the_library",
++        spec_ref: "phrase-roms.md",
++        run: library::a_phrase_can_be_in_the_library,
 +    },
 +    Scenario {
-+        name: "extensions.library.an_egg_is_told_about_the_one_rom",
-+        spec_ref: "easter-eggs.md",
-+        run: library::an_egg_is_told_about_the_one_rom,
++        name: "extensions.library.a_phrase_rom_can_be_built_in",
++        spec_ref: "phrase-roms.md",
++        run: library::a_phrase_rom_can_be_built_in,
++    },
++    Scenario {
++        name: "extensions.library.a_phrase_rom_is_told_about_the_one_rom",
++        spec_ref: "phrase-roms.md",
++        run: library::a_phrase_rom_is_told_about_the_one_rom,
 +    },
 +    Scenario {
 +        name: "extensions.library.a_key_of_the_menu_chooses",
