@@ -241,7 +241,33 @@ They are written over without asking.
 
 **For a recording that begins with a reset, add the `--skip` and `--vecrst` that `capture` prints.** The One ROM sees RESET go high before the CPU does, so the recording begins with some cycles of a still bus: 42 to 69 on a real Master. Without `--skip`, `decode6502` takes those for instructions, and can report false errors. Without `--vecrst`, it looks for a MOS that starts at &E364, and others start elsewhere. `NAME.txt` has them too, as `cpu_start_sample`, `cpu_start_vector` and `cpu_start_opcode`. They are wrong in the rare case that the first byte on the stack is the same as the one on the still bus: then the list makes no sense from its first line.
 
-A recording has parts of the machine's ROMs in it, which are copyright, so take care where you put one. [`vdu_text.py`](../../README.md#show-the-vdu-output-in-a-capture) shows the text that was printed in one.
+A recording has parts of the machine's ROMs in it, which are copyright, so take care where you put one. [`vdu_text.py`](#the-text-in-a-recording) shows the text that was printed in one.
+
+## The text in a recording
+
+```
+python3 tools/vdu_text.py capture.bin                  # Master 128
+python3 tools/vdu_text.py --machine=beeb capture.bin   # Model B
+```
+
+This prints the text the machine sent to its screen, worked out from the data bus alone. OSWRCH jumps through its vector with `JMP (&020E)` and the character in A, and the decoder follows A. Nothing is changed or slowed down on the machine. From hoglet67's Master 128 reset capture (blank lines left out):
+
+```
+Acorn MOS
+Acorn ADFS
+BASIC
+>
+```
+
+- `--codes` shows VDU codes as numbers, e.g. `[22,7]`. Without it, codes and their parameters are left out.
+- `--raw` writes the VDU bytes themselves, for a VDU emulator.
+- `--trace` reads an existing `decode6502 -h -i -s` trace; `-` reads it from standard input.
+- `--words` reads hoglet67's 16-bit captures, such as those in 6502Decoder's `test`.
+- `--vecrst` gives the first opcode and reset vector if your MOS differs from the decoder's default. The tool usually recovers without it.
+
+It does not see text drawn straight into screen memory, or code that calls the output routine without using the vector.
+
+`decode6502 --byte --machine=master` reported false failures until [a fix](https://github.com/hoglet67/6502Decoder/pull/21) on 26 December 2026, because byte mode assumed a RDY signal and so ignored the Master's extra 1 MHz cycles. This tool avoids that by passing the bytes to the decoder in its 16-bit format.
 
 ## Messages
 

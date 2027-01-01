@@ -148,11 +148,35 @@ class Rom:
 		self.fault = ""
 
 	def row(self, place: int) -> str:
-		return "%2d  %s  %-21s %5d  %08X  %s%s" % (place, self.kind.lower() if self.flags & HAS_MOS else self.kind, self.name, self.size, self.crc, title_of(self.data) or "(not a sideways ROM)", "  " + self.fault if self.fault else "")
+		return "%2d  %s  %-21s %5d  %08X  %s%s" % (place, self.kind.lower() if self.flags & HAS_MOS else self.kind, self.name, self.size, self.crc, title_of(self.data) or "(not a sideways ROM)", "  " + self.fault if self.fault else "  *ONEROM " + egg_phrase(self.data) if egg_phrase(self.data) else "")
+
+
+# An Easter egg: docs/reference/easter-eggs.md. It must match host_control_master/command.patch.
+EGG_MAGIC_AT, EGG_MAGIC = 0x40, b"ONE EGG1"
+EGG_TYPED_AT, EGG_TYPED_SIZE = 0x140, 32
+
+
+EGG_WORDS = ("HELP", "LIST", "VERSION", "COLLECT", "RESTART", "STORED")	# these are *ONEROM's own
+
+
+def egg_phrase(data: bytes) -> str:
+	"""What to type after *ONEROM for this egg, or "" if it isn't one. It needs no CRC in the library."""
+	if data[EGG_MAGIC_AT:EGG_MAGIC_AT + len(EGG_MAGIC)] != EGG_MAGIC:
+		return ""
+	typed, end, _ = data[EGG_TYPED_AT:EGG_TYPED_AT + EGG_TYPED_SIZE].partition(b"\0")
+	return typed.decode("latin-1").upper() if end else ""
+
+
+def egg_typed(data: bytes) -> str:
+	"""The same for one in an unused place. It must be whole, and have its CRC."""
+	if len(data) != ROM_SIZE or zlib.crc32(data[:-4]) != int.from_bytes(data[-4:], "little"):
+		return ""
+	return egg_phrase(data)
 
 
 class Library:
 	def __init__(self):
+		self.eggs = {}			# by place. The directory says that these places are free
 		self.roms = {}			# by place
 		self.kept = set()		# places that came from --keep
 		self.kept_names = set()	# and collections
@@ -183,6 +207,37 @@ class Library:
 		self.roms[free[0]] = rom
 		return free[0]
 
+	def add_egg(self, name: str, data: bytes):
+		"""In the last place that is free, so that it is the last to be replaced by a ROM."""
+		typed = egg_typed(data)
+		if not typed:
+			raise LibraryError("%s isn't an Easter egg, or its CRC is wrong" % name)
+		same = [place for place, there in self.eggs.items() if egg_typed(there) == typed and place not in self.roms]
+		free = [place for place in range(PLACES) if place not in self.roms and place not in self.eggs]
+		if not same and not free:
+			raise LibraryError("there is no place left for %s" % name)
+		self.eggs[same[0] if same else free[-1]] = data
+
+	def check_eggs(self):
+		"""Say so if the phrase of an egg that is a ROM in the library can't work."""
+		names, seen = {name.upper() for name, _ in self.collections}, {}
+		for _, rom in sorted(self.roms.items()):
+			if rom.data[EGG_MAGIC_AT:EGG_MAGIC_AT + len(EGG_MAGIC)] != EGG_MAGIC:
+				continue
+			phrase = egg_phrase(rom.data)
+			why = ""
+			if not phrase or phrase[0] == " " or any(not " " <= c <= "~" for c in phrase):
+				why = "it can't be typed"
+			elif phrase.split()[0] in EGG_WORDS:
+				why = "*ONEROM %s is a command" % phrase.split()[0]
+			elif phrase in names:
+				why = "a collection has that name"
+			elif phrase in seen:
+				why = "%s has the same one" % seen[phrase]
+			if why:
+				self.notes.append("The phrase of the egg %s won't work: %s" % (rom.name, why))
+			seen.setdefault(phrase, rom.name)
+
 	def collect(self, name: str, banks: list):
 		"""Add a collection. The Master finds it by its name, in capitals or not."""
 		ascii_name(name, 16, "a collection")
@@ -205,17 +260,18 @@ class Library:
 			data += sealed(COLLECTION, ascii_name(name, 16, "a collection"), bytes(banks), ord(ROMS_ONLY if banks[0] == STORED else WITH_MOS))
 		return data.ljust(SECTOR, b"\xFF")
 
-	def flash(self, base: bytes) -> bytes:
-		"""The whole file, from one with only the MegaROM."""
+	def flash(self, base: bytes, new_eggs: bool = False) -> bytes:
+		"""The whole file, from one with only the MegaROM. It is full size if there are new eggs."""
 		if len(base) not in MEGAROM_ENDS:
 			raise LibraryError("the firmware with only the MegaROM is %d bytes, not %s: this tool only knows a Fire 28 with one slot" % (len(base), " or ".join(map(str, MEGAROM_ENDS))))
 		if set(base[SETTINGS:MEGAROM_AT]) != {0xFF}:
 			raise LibraryError("the plugin has something where its settings should be")
 		directory = self.directory()
 		data = base[:SETTINGS] + directory + base[MEGAROM_AT:].ljust(SECOND - MEGAROM_AT, b"\xFF") + directory.ljust(PLACES_AT - SECOND, b"\xFF")
-		# What comes after the last one doesn't have to be programmed.
-		for place in range(max(self.roms, default=-1) + 1):
-			data += self.roms[place].data if place in self.roms else b"\xFF" * ROM_SIZE
+		# What comes after the last one doesn't have to be programmed, and eggs there are left alone.
+		last = max([*self.roms, *(self.eggs if new_eggs else ())], default=-1)
+		for place in range(last + 1):
+			data += self.roms[place].data if place in self.roms else self.eggs.get(place, b"\xFF" * ROM_SIZE)
 		return data
 
 
@@ -247,7 +303,14 @@ def parse(read) -> Library:
 	library.number = number
 	for place, entry in enumerate(entries):
 		crc, name, kind, size, flags, _, mark = ENTRY.unpack(entry)
-		if mark == DELETED or entry == b"\xFF" * ENTRY.size:
+		if entry == b"\xFF" * ENTRY.size:
+			at = PLACES_AT + place * ROM_SIZE
+			if read(at + EGG_MAGIC_AT, len(EGG_MAGIC)) == EGG_MAGIC:
+				data = read(at, ROM_SIZE)
+				if egg_typed(data):
+					library.eggs[place] = data
+			continue
+		if mark == DELETED:
 			continue
 		data = read(PLACES_AT + place * ROM_SIZE, ROM_SIZE)
 		good = zlib.crc32(data) == crc
@@ -471,7 +534,11 @@ def build(args):
 		library.kept_names = {name.upper() for name, _ in library.collections}
 		library.number += 1
 	builder = Builder(args.list, library)
-	data = library.flash(firmware(builder.megarom_file, builder.label, args.board))
+	library.check_eggs()
+	for name in args.egg:
+		with open(name, "rb") as f:
+			library.add_egg(name, f.read(ROM_SIZE + 1))
+	data = library.flash(firmware(builder.megarom_file, builder.label, args.board), bool(args.egg))
 	# Read it back as anything else would.
 	again = parse(in_bytes(data))
 	if again.directory() != library.directory() or any(rom.fault for rom in again.roms.values()):
@@ -520,6 +587,7 @@ def main() -> int:
 	building.add_argument("list", metavar="LIST.json", help="what goes in it")
 	building.add_argument("out", metavar="OUT.bin", help="the file to make")
 	building.add_argument("--keep", metavar="FILE.bin", help="start with the library in this file, from \"read\"")
+	building.add_argument("--egg", metavar="FILE.rom", action="append", default=[], help="put this Easter egg in the last free place. The file is then 2 MB, so only do it once for each")
 	building.add_argument("--board", default="fire-28-d", help="the One ROM's board, as onerom scan shows it (default: fire-28-d)")
 	showing = sub.add_parser("show", help="what is in a library")
 	showing.add_argument("file", metavar="FILE.bin", nargs="?", help="a file from \"build\" or \"read\" (default: ask the One ROM)")

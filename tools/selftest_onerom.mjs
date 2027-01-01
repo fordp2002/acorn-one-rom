@@ -7,13 +7,17 @@
 //
 //   node tools/selftest_onerom.mjs [mos320|mos350|mos353|tube|waits|waitstube|menu320|menu350|
 //       menutube|others|file320|file350|file353|filetube|filewaits|filewaitstube|filemenu320|
-//       filemenu350|filemenutube|fileothers] ...
+//       filemenu350|filemenutube|fileothers|egg320|egg350|egg353|eggtube|fileegg350|fileeggtube] ...
 //
 // Build first, with ./build.sh. JSBEEB and OSROMS are as in selftest_manager_rom.mjs.
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { execFileSync } from "node:child_process";
+import os from "node:os";
+import zlib from "node:zlib";
+import { OneRom } from "./command_standin.mjs";
 import { StandIn } from "./host_control_standin.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -49,7 +53,7 @@ function madeUp(title) {
 	return rom;
 }
 
-async function start(name, { os = "mos350", model = "Master", tube = false, device = true, file = false, faults = {} } = {}) {
+async function start(name, { os = "mos350", model = "Master", tube = false, device = true, file = false, faults = {}, flash } = {}) {
 	const m = new TestMachine(model, { tube });
 	await m.initialise();
 	const cpu = m.processor;
@@ -57,7 +61,7 @@ async function start(name, { os = "mos350", model = "Master", tube = false, devi
 	const stock = os && image(os);
 	const own = model === "Master" ? OWN : 3;
 	if (device) {
-		t.device = new StandIn(cpu, stock, { line: (...args) => t.line(...args), ...faults }, null);
+		t.device = flash ? new OneRom(cpu, stock, flash) : new StandIn(cpu, stock, { line: (...args) => t.line(...args), ...faults }, null);
 		t.asked = [];
 		t.line = () => ({ kind: DONE });
 		const { line } = t.device.faults;
@@ -477,6 +481,45 @@ async function fileothers() {
 	}));
 }
 
+// The flash of a One ROM with examples/my_egg.6502 in this place of its library, and a ROM before it
+function flashWithEgg(place) {
+	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "egg"));
+	execFileSync("beebasm", ["-i", path.join(here, "../examples/my_egg.6502")], { cwd: folder });
+	const egg = Buffer.alloc(BANK, 0xff);
+	fs.readFileSync(path.join(folder, "MYEGG")).copy(egg);
+	fs.rmSync(folder, { recursive: true });
+	const flash = Buffer.alloc(0x200000, 0xff);
+	[[place - 1, madeUp("Other")], [place, egg]].forEach(([n, rom]) => {
+		const entry = flash.subarray(0x2f020 + 32 * n, 0x2f040 + 32 * n);
+		entry.writeUInt32LE(zlib.crc32(rom), 0);
+		entry[31] = 0x5a;
+		rom.copy(flash, 0x74000 + n * BANK);
+	});
+	return flash;
+}
+
+// The example Easter egg: its phrase, what it says, and going back
+async function egg(name, { os: system = "mos353", tube = false, file = false, place = 98, says } = {}) {
+	const t = await start(name, { os: system, tube, file, flash: flashWithEgg(place) });
+	await t.type("10 PRINT \"kept\"", 1);
+	let got = await t.type("*CAVE");
+	t.check("its command isn't there before", /Bad command|not found/i.test(got), got);
+	got = await t.type("*ONEROM OPEN SESAM");
+	t.check("not with half of the phrase", got.includes("No such collection"), got);
+	got = await t.type("*onerom open sesame", 3);
+	t.check("the phrase gives the answer", got.startsWith("\n\rThe cave opens. Type *CAVE\r\n") && got.endsWith(">"), got);
+	got = await t.type("*CAVE");
+	t.check("its page has the facts", ["You have found my Easter egg.", "You were in\x87Stored", "2 of 99, 32 KB", "Back: *ONEROM Stored"].every((text) => got.includes(text)), got);
+	t.check("the operating system is known", t.device.slots[t.device.active].toString("latin1", 2 * BANK + 0xa0, 2 * BANK + 0xa7) === says);
+	got = await t.type("RUN", 1);
+	t.check("the program is kept", got.includes("kept"), got);
+	await t.type("*ONEROM STORED", 3);
+	got = await t.type("*CAVE");
+	t.check("and it has gone after that", /Bad command|not found/i.test(got), got);
+	got = await t.type("*ONEROM VERSION");
+	t.check("the version", /OneMegaROM \d+\.\d+\.\d+\r\nHost Control \d+\.\d+\.\d+\r\n/.test(got), got);
+}
+
 const tests = {
 	mos320: () => commands("mos320"),
 	mos350: () => commands("mos350"),
@@ -498,6 +541,12 @@ const tests = {
 	filemenu350: () => menu("filemenu350", { file: true }),
 	filemenutube: () => menu("filemenutube", { os: "mos353", tube: true, file: true }),
 	fileothers,
+	egg320: () => egg("egg320", { os: "mos320", says: "OS 3.20" }),
+	egg350: () => egg("egg350", { os: "mos350", says: "OS 3.50" }),
+	egg353: () => egg("egg353", { says: "OS 3.53" }),
+	eggtube: () => egg("eggtube", { tube: true, says: "OS 3.53" }),
+	fileegg350: () => egg("fileegg350", { os: "mos350", file: true, says: "OS 3.50" }),
+	fileeggtube: () => egg("fileeggtube", { tube: true, file: true, says: "OS 3.53" }),
 };
 const wanted = process.argv.slice(2);
 await Promise.all((wanted.length ? wanted : Object.keys(tests)).map((name) => tests[name]()));

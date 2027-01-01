@@ -290,10 +290,62 @@ def plugin(f: Folder):
 		assert int(defined["LIBRARY_" + name], 0) == want, name
 
 
+def egg(typed: str, seed: int = 0) -> bytes:
+	data = bytearray(rom("Egg", seed))
+	data[0x40:0x48] = b"ONE EGG1"
+	data[0x140:0x160] = typed.encode().ljust(32, b"\0")
+	return bytes(data[:-4]) + zlib.crc32(data[:-4]).to_bytes(4, "little")
+
+
+def eggs(f):
+	"""Easter eggs go in the last free places, and ROMs replace them"""
+	where = lambda data, place: data[tool.PLACES_AT + place * 0x4000:][:0x4000]
+	one, two, newer = egg("ONE"), egg("TWO"), egg("ONE", 1)
+	for name, data in (("one.rom", one), ("two.rom", two), ("newer.rom", newer), ("bad.rom", one[:-1] + b"\0")):
+		f.write(name, data)
+	f.build("--egg", f.path("one.rom"), roms=["view.rom"])
+	data = f.read("out.bin")
+	assert len(data) == tool.FLASH_SIZE and where(data, 98) == one
+	code, said = f.run("show", f.path("out.bin"))
+	assert code == 0 and "1 of 99" in said and "Egg" not in said, said
+	# The next version's goes below it, and a new one of the same name replaces the old one
+	f.build("--keep", f.path("out.bin"), "--egg", f.path("two.rom"), out="next.bin", roms=["dfs.rom"])
+	data = f.read("next.bin")
+	assert where(data, 98) == one and where(data, 97) == two
+	f.build("--keep", f.path("next.bin"), "--egg", f.path("newer.rom"), out="third.bin")
+	data = f.read("third.bin")
+	assert where(data, 98) == newer and where(data, 97) == two
+	# With no new one the file is short, and so leaves them where they are
+	f.build("--keep", f.path("third.bin"), out="short.bin")
+	assert len(f.read("short.bin")) == tool.PLACES_AT + 2 * 0x4000
+	# ROMs replace them, the last one last
+	for n in range(97):
+		f.write("r%d.rom" % n, rom("R%d" % n, n))
+	f.build("--keep", f.path("third.bin"), out="full.bin", roms=["r%d.rom" % n for n in range(96)])
+	data = f.read("full.bin")
+	assert len(data) == tool.PLACES_AT + 98 * 0x4000 and where(data, 97)[9:12] == b"R95"
+	f.build("--keep", f.path("third.bin"), "--egg", f.path("one.rom"), out="full.bin", roms=["r%d.rom" % n for n in range(96)])
+	assert where(f.read("full.bin"), 98) == one
+	f.refused("no place left", "--keep", f.path("third.bin"), "--egg", f.path("one.rom"), roms=["r%d.rom" % n for n in range(97)])
+	f.refused("isn't an Easter egg", "--egg", f.path("bad.rom"))
+	f.refused("isn't an Easter egg", "--egg", f.path("view.rom"))
+	# One that is a ROM in the library, which needs no CRC of its own
+	own = lambda typed, n: egg(typed, n)[:0x2000]
+	for n, typed in enumerate(("OPEN SESAME", "HELP ME", "MUSIC", "OPEN SESAME", " SPACE", "")):
+		f.write("own%d.rom" % n, own(typed, n))
+	said = f.build("--egg", f.path("one.rom"), out="own.bin", roms=["own0.rom"])
+	assert "*ONEROM OPEN SESAME" in said and "won't work" not in said and "*ONEROM ONE" not in said, said
+	assert where(f.read("own.bin"), 0) == own("OPEN SESAME", 0).ljust(0x4000, b"\xFF")
+	said = f.build(out="own.bin", roms=["own%d.rom" % n for n in range(6)], collections=[{"name": "Music", "banks": {"10": "dfs.rom"}}])
+	for n, why in ((1, "*ONEROM HELP is a command"), (2, "a collection has that name"), (3, "OWN0 has the same one"), (4, "it can't be typed"), (5, "it can't be typed")):
+		assert "OWN%d won't work: %s" % (n, why) in said, said
+	assert said.count("won't work") == 5, said
+
+
 def main() -> int:
 	tool.firmware = lambda megarom, label, board: BASE
 	failed = 0
-	for case in (layout, collections, refusals, power_cuts, keeping, one_rom, plugin):
+	for case in (layout, collections, refusals, power_cuts, keeping, eggs, one_rom, plugin):
 		with tempfile.TemporaryDirectory() as folder:
 			try:
 				case(Folder(folder))

@@ -16,6 +16,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { OneRom } from "./command_standin.mjs";
 import { StandIn } from "./host_control_standin.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -113,14 +114,14 @@ function fitted(cpu, where) {
 }
 
 // A Master with this MegaROM, served by a One ROM unless device is false
-async function start(name, { from = stock, faults, lib = library(), device = true, model = "Master", tube = false, install = true, prepare = () => {} } = {}) {
+async function start(name, { from = stock, faults, lib = library(), device = true, model = "Master", tube = false, install = true, commands = false, prepare = () => {} } = {}) {
 	const m = new TestMachine(model, { tube });
 	const t = { m };
 	await m.initialise();
 	const cpu = m.processor;
 	t.cpu = cpu;
 	if (device) {
-		t.device = new StandIn(cpu, from, { slots: RAM_SLOTS, ...faults }, lib);
+		t.device = commands ? new OneRom(cpu, from, flash) : new StandIn(cpu, from, { slots: RAM_SLOTS, ...faults }, lib);
 	} else if (model === "Master") {
 		cpu.ramRomOs.set(from.subarray(0, BANK), cpu.osOffset);
 		cpu.ramRomOs.set(from.subarray(BANK), cpu.romOffset + 9 * BANK);
@@ -1151,6 +1152,35 @@ async function designfaults() {
 	full32.check("it says so", await full32.until("There is no room for a collection"));
 }
 
+// The example Easter egg, from a disc to the library with the manager, and then its phrase
+async function egg() {
+	execFileSync("beebasm", ["-i", path.join(here, "../examples/my_egg.6502")], { cwd: folder });
+	const rom = Buffer.alloc(BANK, 0xff);
+	const length = fs.readFileSync(path.join(folder, "MYEGG")).copy(rom);
+	const remote = read("rom/rfs_demo_remote.rom");
+	const t = await start("egg", { commands: true, prepare: (cpu) => cpu.ramRomOs.set(remote, cpu.romOffset + 8 * BANK) });
+	const lib = t.device.library;
+	t.cpu.ramRomOs.set(rom.subarray(0, length), 0x3000);
+	await t.type(`*SAVE MYEGG 3000 +${length.toString(16)}`, 3);
+	const before = await t.type("*ONEROM OPEN SESAME");
+	t.check("the phrase means nothing before", before.includes("No such collection"), before);
+	await t.open("F4");
+	await addFile(t, "MYEGG");
+	await t.until("Go on?");
+	await t.key("KeyY");
+	t.check("the manager saves it", await t.until("MYEGG is in the library"));
+	t.check("it is right in flash, and nothing else has changed", romOf(lib, USED).equals(rom) && others(lib, USED));
+	const pc = onPc(lib);
+	t.check("the PC shows its phrase", /MYEGG.*OPEN SESAME/.test(pc) && !/DAMAGED|NOT FIN/.test(pc), pc);
+	await t.key("F10", 1);
+	await t.key("F10", 2);
+	const answer = await t.type("*ONEROM OPEN SESAME", 3);
+	t.check("then the phrase gives the answer", answer.includes("The cave opens. Type *CAVE"), answer);
+	const page = await t.type("*CAVE", 2);
+	t.check("and its command works", page.includes("You have found my Easter egg.") && page.includes(`${USED + 1} of 99`), page);
+	t.check("with no mistakes to the One ROM", !t.device.errors.length, t.device.errors);
+}
+
 const tests = {
 	mos320: () => slots("mos320"),
 	mos350: () => slots("mos350"),
@@ -1187,6 +1217,7 @@ const tests = {
 	designing,
 	designingos,
 	designfaults,
+	egg,
 };
 await Promise.all((process.argv.length > 2 ? process.argv.slice(2) : Object.keys(tests)).map((name) => tests[name]()));
 say(failed ? `${failed} failed` : "All passed");

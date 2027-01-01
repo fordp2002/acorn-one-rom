@@ -83,6 +83,8 @@ The library is empty to begin with. These are typed on the Master, with our disc
 | 3.50 or 3.53 | `*SRLOAD MANAGER 8000 4 I`, then `*MEGAROM` |
 | 3.20 | `*SRLOAD MANAGER 8000 4`, press Ctrl-Break, then `*DISC` or `*ADFS` again, then `*MEGAROM` |
 
+**Wait for the `>` to come back after `*SRLOAD`.** Pressing Ctrl-Break sooner leaves half of it, and the manager then starts over and over. If so, press Ctrl-Break and load it again.
+
 This uses sideways RAM bank 4. If you keep something there, use 5 in place of 4.
 
 **17.** [Add a ROM](onemegarom-manual.md#adding-a-rom), then [make a collection](onemegarom-manual.md#making-a-collection) with it. Both stay when the power goes off.

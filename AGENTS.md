@@ -41,7 +41,8 @@ They need a shell on the PC that the One ROM is plugged into. Without one you ca
 - `docs/vscode-guide.md`: assembling, testing, loading and debugging a program from VS Code.
 - `docs/acorn-one-rom-guide.md`: hardware facts, how each part works, and what went wrong. Read the part you are changing.
 - Finding faults on a broken or new 6502 board is in [vintage-diagnostic](https://github.com/fordp2002/vintage-diagnostic). It has copies of 11 files of `tools/`: after a change to `onerom_*.py`, `check_capture.py`, `clock_check.py`, `clean_start.py`, `vdu_text.py`, `trace_model.py`, `bbc_names.py` or `mos_keys.py`, run its `onerom/update.py` and tests.
-- `README.md`: what each file is, and what else must be installed.
+- `README.md`, `projects/`: the front page, and a page for each project: what it does, its state, and where to start. Keep them short, and change the state there when it changes.
+- `docs/building.md`: what each file is, and what else must be installed.
 - `plugin/README.md`, `vscode/README.md`: the trace plugin and the debugger.
 
 Every tool in `tools/` that is run from the command line has `--help`.
@@ -49,7 +50,7 @@ Every tool in `tools/` that is run from the command line has `--help`.
 ## Changing this repository
 
 - Keep what depends on the system in `tools/onerom_system.py`. `tools/onerom_library.py` must work on Windows and a Mac.
-- The built ROMs and Host Control that users need are committed, though `.gitignore` names them. After changing their source, build and commit them too. After a change to `host_control_master/`, run `tools/make_loader_page.py` as well: the page has Host Control in it. After a change to `plugin/` or `rom/rfs_header.6502`, build, then run `tools/make_trace_firmware.py`.
+- The built ROMs and Host Control that users need are committed, though `.gitignore` names them. After changing their source, build and commit them too. After a change to `host_control_master/`, raise `ONEMEGAROM_VERSION` in `command.patch`, and run `tools/make_loader_page.py` as well: the page has Host Control in it. After a change to `plugin/` or `rom/rfs_header.6502`, build, then run `tools/make_trace_firmware.py`.
 - Try it without the real machine first. These need no hardware: `tools/selftest_system.py`, `tools/selftest_remote.py`, `tools/selftest_files.py`, `tools/selftest_gotek.py`, `tools/selftest_change_megarom.py`, `tools/selftest_program_megarom.py`, `tools/selftest_library.py`, and `make -C plugin test`. Code that runs on the Acorn is tested in jsbeeb with `tools/selftest_*.mjs`, and the MegaROM's One ROM's with `make -C host_control_master test`.
 - **Never commit** Acorn's ROMs, recordings of a machine (they contain parts of them), or One ROM serial numbers. This repository is public.
 - Say what was tested on a real machine and what only in an emulator.

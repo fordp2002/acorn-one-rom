@@ -25,6 +25,8 @@ You type the same for both. If you have both, the ROM answers. `*RUN ONEROM LIST
 | `*ONEROM` | Shows a menu of the collections: press the letter of one to switch to it, or Escape to leave things as they are |
 | `*ONEROM HELP` | Lists the commands |
 | `*ONEROM LIST` | Lists the collections, with `*` beside the one that is running. `Stored` is what the One ROM starts with |
+| `*ONEROM` and an egg's phrase | Serves an [Easter egg](easter-eggs.md) of yours from the library |
+| `*ONEROM VERSION` | Says which Host Control is in the One ROM: [its version](#the-version), and the one of One ROM's that it was made from |
 | `*ONEROM Music` | Switches to the collection called `Music`, until the power goes off. `*ONEROM STORED` goes back |
 | `*ONEROM COLLECT Music` | The same. Only needed if the collection has the name of a command, such as `List` |
 | `*ONEROM MOS 3.20` | Another OS needs a restart, so this asks you to press Ctrl-Break to start it, or Escape to stay where you are |
@@ -50,6 +52,21 @@ You type the same for both. If you have both, the ROM answers. `*RUN ONEROM LIST
 - **The Master does nothing else meanwhile,** for about 1.5 seconds: keys are missed, and `TIME` loses that long.
 - **Not with OS 1.20,** where it isn't a command. `*MASTER` comes back from that.
 - **From the PC:** `tools/onerom_remote.py run '*ONEROM LIST'`. For another OS use `type '*ONEROM RESTART MOS 3.20'`: remote control can't press Escape or Ctrl-Break while the Master waits. If it is waiting, `rescue --anyway` starts the other OS, with the RESET lead.
+
+## The version
+
+```
+OneMegaROM 1.1.0
+Host Control 0.1.8
+```
+
+- **The first is ours.** It goes up whenever a new Host Control is built for anyone to use.
+- **The second is One ROM's own Host Control** that ours was made from.
+- **It works with no library,** as it is for finding out what is wrong.
+- **`No such collection` means a Host Control from before 1.0.0,** which took `VERSION` for a name.
+- **It isn't the version of the ROM or file that `*ONEROM` itself is in.** They only pass on what you type.
+
+**Tried in One ROM's emulator only,** not on a real Master.
 
 ## As a file on a disc
 
@@ -115,7 +132,7 @@ Source: `rom/onerom_command.6502` in the ROM, `rom/onerom_ram.6502` and `rom/one
 
 ## Tests
 
-- `make -C host_control_master test` runs the real plugin and One ROM's firmware in its emulator. Eight of its tests are of this.
+- `make -C host_control_master test` runs the real plugin and One ROM's firmware in its emulator. Twelve of its tests are of this.
 - `node tools/selftest_onerom.mjs` runs 158 checks of the ROM and 161 of the file, on emulated Masters with MOS 3.20, 3.50 and 3.53, and with a second processor on. The file was on a DFS disc there. A stand-in gives the One ROM's replies.
 
 **The file** did all of this on a real Master with MOS 3.53, from a DFS disc in a Gotek: `LIST`, three collections and back, `RESTART` with MOS 3.50 and back, and waiting for MOS 3.20, with Escape and with a plain Break. It then went back from MOS 3.20. Every byte served was right each time, and the program was kept. A command took about 2 seconds longer than with the ROM. With ADFS 2.03, on an ADFS L disc in the Gotek, `LIST`, three collections and back, and `RESTART` with MOS 3.20 and back were right too, and so was running it from the library with another directory selected. Waiting for Ctrl-Break or Escape from there has only been tried in an emulator.

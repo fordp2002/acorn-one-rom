@@ -23,7 +23,7 @@ const { discFor } = await load("fdc.js");
 const say = console.log;
 console.log = () => {};
 const read = (name) => fs.readFileSync(path.join(here, "..", name));
-const FILES = { MANAGER: "manager/build/manager.rom", MEGARFS: "manager/build/megarfs.rom", OSCODE: "rom/os_switch.bin", LIBCODE: "rom/library.bin", BACK: "rom/os120_back.bin", ONEROM: "rom/onerom_file.bin" };
+const FILES = { MANAGER: "manager/build/manager.rom", MEGARFS: "manager/build/megarfs.rom", OSCODE: "rom/os_switch.bin", LIBCODE: "rom/library.bin", BACK: "rom/os120_back.bin", ONEROM: "rom/onerom_file.bin", MYEGG: "examples/MYEGG" };
 const SECONDS = 2_000_000;
 let failed = 0;
 
@@ -82,7 +82,6 @@ async function test(name) {
 		await m.runFor(SECONDS);
 		m.keyUp("ControlLeft");
 		await m.runFor(3 * SECONDS);
-		device.listen();
 	}
 	await type("*MEGAROM", 8);
 	const shown = (a) => cpu.ramRomOs[a + (cpu.acccon & 1 ? 0x8000 : 0)];
@@ -94,7 +93,7 @@ async function test(name) {
 	m.keyUp("F4");
 	await m.runFor(3 * SECONDS);
 	const list = screen();
-	check("it shows the empty library", /library/i.test(list.join("|")) && !/no library|damaged/i.test(list.join("|")), list);
+	check("it shows the empty library", /99 places free/.test(list.join("|")) && !/damaged/i.test(list.join("|")), list);
 	check("the One ROM had no wrong commands", !device.errors.length, device.errors.slice(0, 3));
 }
 

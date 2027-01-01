@@ -6,7 +6,7 @@ OneMegaROM turns the system ROM of a BBC Master 128 into a library. A [One ROM](
 
 ![The menu that *ONEROM shows, with twelve collections](images/onemegarom/menu.png)
 
-**Contents:** [In a minute](#in-a-minute) · [What you need](#what-you-need) · [Setting it up](#setting-it-up) · [Switching ROMs](#switching-roms) · [Switching the operating system](#switching-the-operating-system) · [The manager](#the-manager) · [Making a collection](#making-a-collection) · [Adding a ROM](#adding-a-rom) · [When it goes wrong](#when-it-goes-wrong)
+**Contents:** [In a minute](#in-a-minute) · [What you need](#what-you-need) · [Setting it up](#setting-it-up) · [Switching ROMs](#switching-roms) · [Switching the operating system](#switching-the-operating-system) · [The manager](#the-manager) · [Making a collection](#making-a-collection) · [Adding a ROM](#adding-a-rom) · [An Easter egg of your own](#an-easter-egg-of-your-own) · [When it goes wrong](#when-it-goes-wrong)
 
 > **It has been tried on one real Master,** with a Fire 28 revision A. Revisions C and D are tested in an emulator only. The pictures here are from an emulated Master.
 
@@ -75,6 +75,7 @@ If you know the name, there is no need for the menu:
 | `*ONEROM STORED` | Goes back to what the Master started with |
 | `*ONEROM LIST` | Lists the collections |
 | `*ONEROM HELP` | Lists the commands |
+| `*ONEROM VERSION` | Says which version is in the One ROM. Give it when you ask for help |
 
 They work in a program or a `!BOOT` file too.
 
@@ -143,6 +144,22 @@ Making one doesn't switch to it. Press RETURN on it for that.
 If the power does fail, nothing else is harmed. The ROM is shown as `Unfinished`: press RETURN on it to try again.
 
 f3 deletes a ROM, if no collection uses it. **That can't be undone.**
+
+## An Easter egg of your own
+
+An Easter egg is a ROM that `*ONEROM` serves when someone types a secret phrase. Yours goes in the library like any other ROM.
+
+**1.** Change the phrase and the page in `examples/my_egg.6502`, and assemble it with [BeebASM](https://github.com/stardot/beebasm): `beebasm -i my_egg.6502`.
+**2.** Add `MYEGG` to the library, as in [Adding a ROM](#adding-a-rom).
+**3.** Type the phrase, and then the command that it tells you:
+
+```
+*ONEROM OPEN SESAME
+The cave opens. Type *CAVE
+*CAVE
+```
+
+It isn't in the menu or `*ONEROM LIST`, but anyone can see the ROM in the manager. f3 there deletes it. [How they work](reference/easter-eggs.md) has the rest.
 
 ## Changing the library from the PC
 

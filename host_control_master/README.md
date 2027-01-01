@@ -51,7 +51,7 @@ The patches go on in this order: `always-selected.patch`, `library.patch`, `comm
 
 Requests are 32 bytes written over PICOBOOT to &A0000000, and the status is 16 bytes read from there: see `usb_patch.h`. `make test-patch` tests it on the PC. `build/usb_patch_plugin.bin` goes in place of One ROM's own USB plugin, and `tools/onerom_library.py` does that.
 
-`command.patch` adds `DO_LINE` to group &81, with 8 tests. It writes nothing to flash. It uses no more of the plugin's working memory, which is all in use, and less of its stack than the deepest command. It works on a real Master.
+`command.patch` adds `DO_LINE` to group &81, with 12 tests. It writes nothing to flash. It uses no more of the plugin's working memory, which is all in use, and less of its stack than the deepest command. It works on a real Master.
 
 `library.patch` adds group &81 to the plugin, and 20 tests of it to One ROM's tester. Two of the commands write to flash: only to the library's 99 places and the two copies of its directory. They use no more stack than the plugin's own settings do, as it has almost none to spare.
 
@@ -62,6 +62,14 @@ Requests are 32 bytes written over PICOBOOT to &A0000000, and the status is 16 b
 
 `ORA_ID_GET_RUNTIME_INFO`, which would say which state machine it is, is in One ROM's documentation, but firmware 0.8.2 returns NULL for it.
 
+### Easter eggs
+
+If no collection has the name that was typed, `egg_find` looks for a ROM whose phrase it is, first in the library and then in the unused places, and `egg_serve` serves it. [A new one](../docs/reference/easter-eggs.md) needs no change here.
+
+### The version
+
+`*ONEROM VERSION` says `ONEMEGAROM_VERSION`, which is in `command.patch`. **Raise it whenever a build is committed:** the last number for a correction, the middle one for something new, and the first if an older `*ONEROM` ROM or library won't work with it. The version in the plugin's own `Makefile` is the stock Host Control's, and is left alone.
+
 ## Results on the PC
 
 These run the real plugin and firmware code against an emulated chip.
@@ -71,7 +79,7 @@ These run the real plugin and firmware code against an emulated chip.
 | Ordinary bus | 228 passed | Not for use there |
 | Always selected | 5 passed, 233 failed | 226 passed, 2 failed |
 
-That was before the library commands. With all three patches, on the always-selected bus with some skew and noise, it is 253 passed and the same 2 failed as a Fire 28 A. As a Fire 28 D it is 258 passed and 1 failed. The library commands save by a different way on each, so run both if you change them.
+That was before the library commands. With all three patches, on the always-selected bus with some skew and noise, it is 257 passed and the same 2 failed as a Fire 28 A. As a Fire 28 D it is 262 passed and 1 failed. The library commands save by a different way on each, so run both if you change them.
 
 Those can't pass: they put commands where A16 is high, or drive the chip select in a way of their own.
 

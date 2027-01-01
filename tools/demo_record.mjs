@@ -18,7 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
-import { StandIn } from "./host_control_standin.mjs";
+import { OneRom } from "./command_standin.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const jsbeeb = process.env.JSBEEB ?? path.resolve(here, "../../jsbeeb");
@@ -41,100 +41,10 @@ const flash = Buffer.concat([fs.readFileSync(flashName), Buffer.alloc(0x200000, 
 const stored = fs.readFileSync(megaromName);
 const read = (name) => fs.readFileSync(path.join(here, "..", name));
 const BANK = 0x4000;
-const PLACES = 99;
-const TYPES = 0x2a1;
 const OWN = 8; // where *ONEROM is: MOS 3.5 clears 4 to 7 at power-on
 const [WIDTH, HEIGHT] = [1024, 625];
 const FRAME = 40_000; // cycles
 const CROP = { left: 168, top: 42, width: 736, height: 544 };
-const [DONE, MORE, ERROR, SWITCH, RESTART, WAIT, KEY] = [0, 1, 2, 3, 4, 5, 6];
-const STORED = -1;
-
-// The One ROM, with what its ARM does for *ONEROM
-class OneRom extends StandIn {
-	constructor(cpu) {
-		const library = { directory: Buffer.from(flash.subarray(0x2f000, 0x30000)), places: Buffer.from(flash.subarray(0x74000)) };
-		super(cpu, stored, { slots: 2 }, library);
-		this.running = STORED;
-		this.faults.line = (...args) => this.line(...args);
-	}
-
-	// The real one takes about a second to copy and check the ROMs of a collection
-	reply(name, action, delay) {
-		const slow = name === "129,6" && this.isChoice();
-		super.reply(name, action, slow ? 45_000 : delay);
-	}
-
-	isChoice() {
-		const typed = this.slots[1 - this.active];
-		const line = typed.toString("latin1", 0, typed.indexOf(13)).trim();
-		return line !== "" && !/^(LIST|HELP)$/i.test(line);
-	}
-
-	collections() {
-		const { directory } = this.library;
-		const all = [];
-		for (let i = 0; i < 32; i++) {
-			const at = 3200 + 28 * i;
-			if (directory[at + 27] === 0x5a) {
-				all.push({ name: directory.toString("latin1", at, at + 16).replace(/\0.*/s, ""), banks: [...directory.subarray(at + 16, at + 24)] });
-			}
-		}
-		return all;
-	}
-
-	line(typed, next, value, slot) {
-		const all = this.collections();
-		const mark = (n) => (n === this.running ? "*" : " ");
-		if (next === 0xff) {
-			return { kind: WAIT, banks: 0xff };
-		}
-		const text = (typed ?? "").trim();
-		if (text === "") {
-			const rows = ["Stored", ...all.map(({ name }) => name)].map((name, i) => `${String.fromCharCode(65 + i)}${mark(i - 1)} ${name}\r\n`);
-			return { kind: KEY, text: `${rows.join("")}Press a letter, or Escape: ` };
-		}
-		if (text.startsWith("\x01")) {
-			const n = text.toUpperCase().charCodeAt(1) - 66;
-			return n >= STORED && n < all.length ? this.choose(n, false, slot) : { kind: KEY, text: "\x0bPress a letter, or Escape: " };
-		}
-		if (/^LIST$/i.test(text)) {
-			return { kind: DONE, text: `${mark(STORED)} Stored\r\n${all.map(({ name }, i) => `${mark(i)} ${name}\r\n`).join("")}` };
-		}
-		const [, restart, name] = /^(RESTART )?\s*(.*)$/i.exec(text);
-		const n = /^STORED$/i.test(name) ? STORED : all.findIndex((one) => one.name.toUpperCase() === name.toUpperCase());
-		return n === -1 && !/^STORED$/i.test(name) ? { kind: ERROR, text: "No such collection" } : this.choose(n, Boolean(restart), slot);
-	}
-
-	choose(n, restart, slot) {
-		if (n === this.running) {
-			return { kind: DONE };
-		}
-		const to = this.slots[slot];
-		to.set(this.flash);
-		const chosen = this.collections()[n];
-		chosen?.banks.forEach((place, i) => {
-			if (place !== 0xff) {
-				const rom = place < PLACES ? this.library.places.subarray(place * BANK, (place + 1) * BANK) : Buffer.alloc(BANK, 0xff);
-				to.set(rom, i * BANK);
-			}
-		});
-		let banks = 0;
-		for (let i = 0; i < 8; i++) {
-			// The replies are in the end of a ROM
-			const [a, b] = [to, this.slots[this.active]].map((one) => one.subarray(i * BANK, (i + 1) * BANK - 264));
-			banks |= a.equals(b) ? 0 : 1 << i;
-		}
-		this.running = n;
-		if (restart) {
-			return { kind: RESTART, banks };
-		}
-		if (banks & 0x83) {
-			return { kind: MORE, next: [0xff, 0], text: `Press Ctrl-Break for ${chosen?.name ?? "Stored"}, or Escape\r\n` };
-		}
-		return { kind: SWITCH, banks };
-	}
-}
 
 async function start(name) {
 	const picture = Buffer.alloc(WIDTH * HEIGHT * 4);
@@ -147,7 +57,7 @@ async function start(name) {
 	const m = new TestMachine("Master", { video, soundChip: chip });
 	await m.initialise();
 	const cpu = m.processor;
-	const device = new OneRom(cpu);
+	const device = new OneRom(cpu, stored, flash);
 	cpu.ramRomOs.set(read("rom/rfs_demo_remote.rom"), cpu.romOffset + OWN * BANK);
 	const disc = Buffer.alloc(200 * 1024);
 	read("manager/build/megaman.ssd").copy(disc);

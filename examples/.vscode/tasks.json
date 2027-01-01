@@ -27,6 +27,14 @@
 			"presentation": { "reveal": "always" }
 		},
 		{
+			"label": "assemble my_egg",
+			"type": "process",
+			"command": "beebasm",
+			"args": ["-i", "my_egg.6502", "-list", "my_egg.lst"],
+			"problemMatcher": [],
+			"presentation": { "reveal": "silent" }
+		},
+		{
 			"label": "assemble letters",
 			"type": "process",
 			"command": "beebasm",
