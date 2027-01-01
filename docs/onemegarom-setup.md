@@ -38,7 +38,7 @@ sudo udevadm trigger
 
 ![The page, with a MegaROM image chosen](images/onemegarom/page.png)
 
-**1.** Open `onemegarom.html` in Chrome or Edge.
+**1.** Open `onemegarom.html` in Chrome or Edge. If your usual browser is another one, such as Firefox, don't double-click the file: right-click it and choose **Open with**.
 
 **2.** Choose the letter that is on your One ROM.
 

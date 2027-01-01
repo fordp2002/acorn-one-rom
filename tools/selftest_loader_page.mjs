@@ -76,6 +76,10 @@ try {
 		}
 	}
 	if (process.argv[2]) {
+		// A picture with revision C, as that is the one on sale
+		await page.check("input[value=fire-28-c]");
+		await Promise.all([page.waitForEvent("download"), page.click("#save")]);
+		await page.waitForFunction(() => document.getElementById("saved").textContent.includes("mymegarom-c.bin"));
 		await page.screenshot({ path: process.argv[2], fullPage: true });
 	}
 	const good = fs.readFileSync(path.join(osroms, "mos353.rom"));

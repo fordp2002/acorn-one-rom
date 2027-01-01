@@ -40,6 +40,8 @@ If the browser hasn't been used with a One ROM on this PC before, [give it permi
 
 ![X1 and X2 on a revision C4: the pair of pads below the two long rows, X1 on the right](images/fire-28-c4-leads.png)
 
+*Made from One ROM's board design, copyright Piers Finlayson 2026, from [onerom.org](https://onerom.org), under the [CERN Open Hardware Licence, version 2, weakly reciprocal](https://ohwr.org/cern_ohl_w_v2.txt). We added the labels.*
+
 ![The blue lead on pin 39 of a real Master's processor, the second pin from the notched end. Pin 40, at the end, has nothing on it](images/master-phi2-pin-39.jpg)
 
 **In our pictures the PHI2 lead is blue, and the RESET lead is purple.** Any colours will do. The pads have no labels. C and C2 have them in the same places. The RESET lead is optional, and goes from **X1** to **PL7 pin 2**: see [the diagram and checks](../plugin/README.md#the-reset-lead-on-a-master) first.

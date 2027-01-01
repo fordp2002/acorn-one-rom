@@ -36,6 +36,11 @@ button { font: inherit; padding: 8px 18px; background: var(--main); color: #fff;
 <body>
 <main>
 <h1>OneMegaROM</h1>
+<div id="wrong-browser" class="stop" role="alert" hidden><b>This browser can't program a One ROM.</b> Firefox and Safari can't do it. Close this page. Then right-click the file <code>START-HERE.html</code>, choose <b>Open with</b>, and choose <b>Chrome</b> or <b>Edge</b>. Your usual browser can stay as it is.</div>
+<script>
+// Only a browser with WebUSB can reach a One ROM, and Firefox and Safari have none
+document.getElementById("wrong-browser").hidden = "usb" in navigator;
+</script>
 <p><b>{{VERSION}}.</b> For a BBC Master 128, with a One ROM Fire 28.</p>
 
 <div class="note"><b>This is a beta.</b> It has run in one real Master, on an older One ROM. Revisions C and D, which includes the C4, have only been tried in an emulator. Setting it up with a web browser has never been tried on a real One ROM. <b>Keep your old MegaROM chip:</b> putting it back undoes everything.</div>
@@ -43,7 +48,7 @@ button { font: inherit; padding: 8px 18px; background: var(--main); color: #fff;
 <h2>What you need</h2>
 <ul>
 <li>A BBC Master 128, and a One ROM Fire 28. <b>A C2 or C4 is a revision C.</b></li>
-<li>A PC with <b>Chrome or Edge</b>, on the internet, and a USB lead that carries data. Windows needs no driver.</li>
+<li>A PC with <b>Chrome or Edge</b> (not Firefox or Safari), on the internet, and a USB lead that carries data. Windows needs no driver.</li>
 <li><b>Your own MegaROM image:</b> a 128 KB file, with MOS 3.20, 3.50 or 3.53. It is Acorn's copyright, so it isn't in this zip.</li>
 <li>A way to use a disc image on the Master, such as a Gotek.</li>
 </ul>
@@ -57,7 +62,7 @@ button { font: inherit; padding: 8px 18px; background: var(--main); color: #fff;
 <tr><td><code>licences</code></td><td>Whose work this is, and what you may do with it</td></tr>
 </table>
 
-<div class="stop"><b>Unzip it first.</b> In Windows, right-click the zip and choose <b>Extract All</b>. Then open <code>START-HERE.html</code> from the new folder, in Chrome.</div>
+<div class="stop"><b>Unzip it first.</b> In Windows, right-click the zip and choose <b>Extract All</b>. Then open <code>START-HERE.html</code> from the new folder <b>in Chrome or Edge</b>. If your usual browser is another one, such as Firefox, right-click the file and choose <b>Open with</b>.</div>
 
 <p>Work down the page. Say how each step went: it is remembered on this PC, and <a href="#report">the end of the page</a> makes a report of it.</p>
 

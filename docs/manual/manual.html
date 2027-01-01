@@ -377,13 +377,34 @@
 <ul>
 <li>A BBC Master 128.</li>
 <li>A <b>One ROM Fire 28, revision C or D,</b> and a USB lead for it: <a href="#revision"></a>.</li>
-<li>A PC or a Mac with <b>Chrome, Edge or Chromium</b>. Firefox and Safari can't do it.</li>
+<li>A PC or a Mac with <b>Chrome, Edge or Chromium</b>. Firefox and Safari can't do it. It needn't be your usual browser.</li>
 <li><b>A MegaROM image:</b> a 128 KB file, with MOS 3.20, 3.50 or 3.53. It is copyright, so it isn't supplied.</li>
-<li><b><code>onemegarom.html</code> and one disc,</b> from the <code>onemegarom</code> folder of <a href="https://github.com/fordp2002/acorn-one-rom">github.com/fordp2002/acorn-one-rom</a>. The disc is <code>onemegarom.ssd</code> for DFS, or <code>onemegarom.adl</code> for ADFS.</li>
+<li><b>The OneMegaROM zip file,</b> below.</li>
+<li>A way to use a disc image on the Master, such as a Gotek.</li>
 </ul>
 
+<h3 id="zip" data-ix="zip file; release, what is in it; START-HERE.html; onemegarom.html; discs, ours">The zip file</h3>
+<p><b>A release of OneMegaROM is one zip file,</b> with its version in the name, such as <code>OneMegaROM-1.1.0-beta2.zip</code>. It has everything but your MegaROM image.</p>
+<ol>
+<li><b>Unzip it first.</b> In Windows, right-click it and choose <b>Extract All</b>. The pages don't work properly from inside the zip.</li>
+<li><b>Open <code>START-HERE.html</code> in Chrome or Edge,</b> from the new folder. It leads you through the steps in this chapter, and remembers how far you have got.</li>
+</ol>
+<div class="warning"><b>Don't double-click the pages if your usual browser is Firefox or Safari.</b> They would open there, and it can't program a One ROM. In Windows, right-click the file, choose <b>Open with</b>, then <b>Google Chrome</b> or <b>Microsoft Edge</b>. On a Mac, Control-click it and choose <b>Open With</b>. Or drag the file into a Chrome or Edge window.</div>
+<table title="What is in the zip file">
+<tr><th>File</th><th>What it is</th></tr>
+<tr><td><code>START-HERE.html</code></td><td>The steps, one by one. In a beta it also makes a report for you to send back</td></tr>
+<tr><td><code>onemegarom.html</code></td><td>The page that makes the file for your One ROM</td></tr>
+<tr><td><code>onemegarom.ssd</code></td><td>Our disc, for DFS</td></tr>
+<tr><td><code>onemegarom.adl</code></td><td>The same disc, for ADFS. You need only one of them</td></tr>
+<tr><td><code>OneMegaROM-manual.pdf</code></td><td>This manual</td></tr>
+<tr><td><code>my_egg.6502</code></td><td>The source of the example Easter egg, <code>MYEGG</code>, which is on the disc</td></tr>
+<tr><td><code>licences</code>, <code>pictures</code></td><td>Whose work it is, and the pictures for <code>START-HERE.html</code></td></tr>
+<tr><td><code>SHA256.txt</code></td><td>A checksum of each file, to see that none is damaged</td></tr>
+</table>
+<p><b>Not in the zip:</b> the PC tools in <a href="#pc"></a>, and the files for a Trace One ROM in <a href="#trace"></a>. They, and every file that this manual says is "in the project", are at <a href="https://github.com/fordp2002/acorn-one-rom">github.com/fordp2002/acorn-one-rom</a>.</p>
+
 <h3 data-ix="Linux, permission for USB">On Linux only, once</h3>
-<p>Without this the browser can't open the One ROM. Windows and a Mac don't need it.</p>
+<p>Without this, Chrome or Chromium can't open the One ROM. Windows and a Mac don't need it.</p>
 <ol>
 <li>Type this in a terminal:
 <pre>sudo tee /etc/udev/rules.d/51-one-rom.rules &lt;&lt;'END'
@@ -403,22 +424,22 @@ sudo udevadm trigger</pre></li>
 <div>
 <h4>Make the file</h4>
 <ol>
-<li>Open <code>onemegarom.html</code> in the browser.</li>
-<li>Choose the letter that is on your One ROM.</li>
+<li>Open <code>onemegarom.html</code>, from the folder that you unzipped, <b>in Chrome or Edge</b>.</li>
+<li>Choose the letter that is on your One ROM. A C2 or C4 is a C.</li>
 <li>Choose your MegaROM image. The page says which MOS it found.</li>
 <li>Click <b>Save</b>. Nothing is sent anywhere.</li>
 </ol>
 <h4>Put it in the One ROM</h4>
 <ol>
 <li>Plug the One ROM into USB.</li>
-<li>Go to <a href="https://onerom.org/web/">onerom.org/web</a>, and click <b>Connect</b>. Choose <b>One ROM</b>, <b>One ROM Bootloader</b> or <b>RP2350 Boot</b>, whichever is there.</li>
+<li>In Chrome or Edge, go to <a href="https://onerom.org/web/">onerom.org/web</a>, and click <b>Connect</b>. Choose <b>One ROM</b>, <b>One ROM Bootloader</b> or <b>RP2350 Boot</b>, whichever is there.</li>
 <li>Choose the <b>Local Firmware Image</b> tab, and set <b>MCU Variant</b> to <b>RP2350</b>.</li>
 <li>Click <b>Choose Firmware File</b>, and choose the file that you saved.</li>
 <li>Click <b>Program</b>. If it asks about the board, click <b>OK</b> only if the letter is yours.</li>
 <li>Wait for <b>Complete!</b> Then unplug the One ROM.</li>
 </ol>
 </div>
-<div class="page"><s-c n="page">Our page, which makes the file</s-c></div>
+<div class="page"><s-c n="page">Our page, which makes the file, here for a One ROM C4</s-c></div>
 </div>
 
 <h3 data-ix="fitting the One ROM; IC24">Fit it</h3>
@@ -429,9 +450,10 @@ sudo udevadm trigger</pre></li>
 <li>Turn on. The Master starts as usual, with the MOS that you chose.</li>
 </ol>
 <p>If it doesn't start, turn it off, and check that the One ROM is the right way round and pushed home. You can always put the old MegaROM back.</p>
+<div class="one"><s-c n="master-fitted.jpg">The ROM sockets of a real Master 128. The OneMegaROM is in IC24, which is nearest the back. The One ROM in IC27 is an extra, and you don't need it: see <a href="#trace"></a>. The OneMegaROM here is an older board than the one we recommend</s-c></div>
 
 <h3 id="first" data-ix="manager, first time; *SRLOAD; sideways RAM, manager in">Start the manager for the first time</h3>
-<p>The library is empty, so this time the manager comes from the disc. Put our disc in the drive, and type <code>*DISC</code>, or <code>*ADFS</code> for the ADFS disc. Then:</p>
+<p>The library is empty, so this time the manager comes from the disc. Put our disc in the drive: it is <code>onemegarom.ssd</code> or <code>onemegarom.adl</code> from the zip file. Then type <code>*DISC</code>, or <code>*ADFS</code> for the ADFS disc. After that:</p>
 <table title="Loading the manager from the disc">
 <tr><th>Your MOS</th><th>Type</th></tr>
 <tr><td>3.50 or 3.53</td><td><code>*SRLOAD MANAGER 8000 4 I</code>, then <code>*MEGAROM</code></td></tr>
@@ -513,7 +535,7 @@ sudo udevadm trigger</pre></li>
 <table title="Two forms of *ONEROM">
 <tr><th>Form</th><th>Notes</th></tr>
 <tr><td>A file called <code>ONEROM</code></td><td>On our disc. Have it on each disc you use, in the current directory or the library. It loads at &amp;0900 to &amp;0CFF, so it loses sound envelopes 5 to 16. Don't use it while the serial port or a cassette is in use</td></tr>
-<tr><td>A ROM</td><td>Needs no disc. It goes in a slot that isn't part of the MegaROM, such as a second One ROM in socket IC27. See <code>docs/reference/onerom-command.md</code> in the project</td></tr>
+<tr><td>A ROM</td><td>Needs no disc. It goes in a slot that isn't part of the MegaROM, such as <a href="#trace">a second One ROM in socket IC27</a>. See <code>docs/reference/onerom-command.md</code> in the project</td></tr>
 </table>
 </section>
 
@@ -618,7 +640,7 @@ sudo udevadm trigger</pre></li>
 <h3 class="new" data-ix="Easter egg, making one; my_egg.6502">An Easter egg of your own</h3>
 <p>An Easter egg is a ROM that appears when someone types <code>*ONEROM</code> and a secret phrase. Yours goes in the library like any other ROM. It needs version 1.1.0 or later in the One ROM: type <code>*ONEROM VERSION</code>.</p>
 <ol>
-<li>On a PC, change the phrase and the page in <code>examples/my_egg.6502</code> in the project. Assemble it with BeebASM: <code>beebasm -i my_egg.6502</code>. That makes <code>MYEGG</code>.</li>
+<li>On a PC, change the phrase and the page in <code>my_egg.6502</code>, from the zip file. Assemble it with BeebASM: <code>beebasm -i my_egg.6502</code>. That makes <code>MYEGG</code>.</li>
 <li>Copy <code>MYEGG</code> to a disc, and add it to the library: <a href="#adding"></a>.</li>
 <li>Type the phrase, and then the command that it tells you.</li>
 </ol>
@@ -631,7 +653,7 @@ sudo udevadm trigger</pre></li>
 <li><b>It takes the place of one ROM that isn't in use,</b> until you switch to any collection. Your program is kept.</li>
 <li><b>The phrase can't be</b> the name of a collection, or start with the name of a command, such as <code>LIST</code>.</li>
 </ul>
-<p>How they work is in <code>docs/reference/easter-eggs.md</code>.</p>
+<p>How they work is in <code>docs/reference/easter-eggs.md</code> in the project.</p>
 </section>
 
 <section class="chapter master">
@@ -696,7 +718,7 @@ sudo udevadm trigger</pre></li>
 <h2 id="pc">Changing the library from a PC</h2>
 <p>Use this to add many ROMs at once, to change the stored MegaROM, to add another operating system, or to get back the space of what you deleted.</p>
 <h3 data-ix="PC tools, installing; Windows; Mac; Python">Setting up the PC</h3>
-<p>You need Python 3, this project (on its GitHub page, <b>Code</b>, then <b>Download ZIP</b>), and the <code>onerom</code> tool from <a href="https://onerom.org/cli">onerom.org/cli</a>. Put the tool in the project's folder, and open a terminal there. Then:</p>
+<p>You need Python 3, the whole project, which isn't the OneMegaROM zip file (on <a href="https://github.com/fordp2002/acorn-one-rom">its GitHub page</a>, <b>Code</b>, then <b>Download ZIP</b>), and the <code>onerom</code> tool from <a href="https://onerom.org/cli">onerom.org/cli</a>. Put the tool in the project's folder, and open a terminal there. Then:</p>
 <h4>Windows, in PowerShell</h4>
 <pre>$env:ONEROM = "$PWD\onerom.exe"
 $env:PATH += ";$PWD"
@@ -741,6 +763,44 @@ python3 -m pip install pyserial pyusb libusb-package</pre>
 <tr><td><code>banks</code></td><td><code>mos</code>, and <code>9</code> to <code>15</code>. Each is a ROM, <code>"stored"</code> or <code>"hidden"</code></td></tr>
 </table>
 <p>The names of files start from the folder that the list is in. <code>docs/reference/library.md</code> in the project has the rest, with how to make a collection for OS 1.20. <code>python3 tools/onerom_library.py show FILE.bin</code> lists what is in a file.</p>
+</section>
+
+<section class="chapter master">
+<h2 id="trace">Adding a Trace One ROM</h2>
+<p><b>You don't need this to use OneMegaROM.</b> It is a second One ROM, for people who write or mend programs, and it is a project of its own. This chapter shows how it is fitted. The project's <code>docs/user-guide.md</code> says how to use it.</p>
+
+<h3 data-ix="Trace One ROM, what it does; tracing; remote control">What it adds</h3>
+<ul>
+<li><b>Tracing:</b> a PC shows each instruction that the Master runs, and what led up to a fault.</li>
+<li><b>Remote control:</b> the PC types on the Master, and reads its screen, memory and files.</li>
+<li><b><code>*ONEROM</code> with no disc,</b> as it has the command in its ROM.</li>
+</ul>
+<p>Its tools need a PC with Linux. <b>It works in a real Master 128 with MOS 3.53, on a One ROM Fire 28 C4.</b> A revision D hasn't been tried.</p>
+
+<h3 data-ix="Trace One ROM, fitting; IC27">Program and fit it</h3>
+<ol>
+<li>Program the One ROM as in <a href="#program"></a>, but with <code>trace-one-rom-c.bin</code> or <code>trace-one-rom-d.bin</code>, from the project's <code>trace-one-rom</code> folder. There is no file to make first.</li>
+<li>Turn off the Master, and unplug it. Unplug any One ROM's USB lead too.</li>
+<li>Put the One ROM in <b>IC27</b>, the middle one of the three sideways ROM sockets. Pin 1 goes to the notched end.</li>
+<li>Fit the leads, as below.</li>
+<li>Turn on, then plug in USB. <code>*ROMS</code> shows <code>RFS files</code> in ROM 8.</li>
+</ol>
+
+<h3 id="leads" data-ix="leads, Trace One ROM; PHI2, lead; RESET, lead; X1 and X2">The two leads</h3>
+<p>Fit them with the power off. Ours are blue and purple, but any colours will do.</p>
+<table title="Leads of a Trace One ROM">
+<tr><th>Lead</th><th>From</th><th>To</th><th>What it is for</th></tr>
+<tr><td><b>PHI2</b>, blue</td><td>X2</td><td>Processor pin 39</td><td>The processor's clock. All tracing needs it</td></tr>
+<tr><td><b>RESET</b>, purple</td><td>X1</td><td>PL7 pin 2</td><td>Optional. The PC can then reset a Master that has crashed, and trace from a reset</td></tr>
+</table>
+<div class="warning"><b>Don't connect a lead to processor pin 40.</b> Another chip drives it, and the two would fight.</div>
+<div class="pair">
+<s-c n="fire-28-c4-leads.png">The pads on a One ROM C4. They have no labels</s-c>
+<s-c n="master-phi2-pin-39.jpg">PHI2 on a real Master: the second pin from the notched end of the processor</s-c>
+</div>
+<p>PL7 is a row of 17 holes, in front of the keyboard's two connectors. Pin 1 has a small printed box of its own, so <b>pin 2 is the first hole to the right of the printed line</b>. With the power off, check it with a meter: pin 2 joins 0 V only while Break is held.</p>
+<div class="one wide"><s-c n="master-reset-lead.svg">Where both leads go, and the pins of PL7. Drawn from a photo of an issue 1 board</s-c></div>
+<p>To try them, type <code>tools/onerom_trace.py decode --seconds 2</code> on the PC. It should end with <code>Result: PASS</code>.</p>
 </section>
 
 <section class="chapter master">
@@ -1029,6 +1089,8 @@ python3 -m pip install pyserial pyusb libusb-package</pre>
 <ul>
 <li><b>One ROM,</b> its firmware, plugins and the ROM Bus Control Protocol are by Piers Finlayson: <a href="https://onerom.org">onerom.org</a> and <a href="https://github.com/piersfinlayson/one-rom">github.com/piersfinlayson/one-rom</a>.</li>
 <li><b>OneMegaROM and OneBeebSideways</b> are by fordp2002: <a href="https://github.com/fordp2002/acorn-one-rom">github.com/fordp2002/acorn-one-rom</a>. Their licence is the GNU General Public License, version 3.</li>
+<li><b>The picture of a One ROM C4's pads</b> is made from One ROM's board design, copyright Piers Finlayson 2026, from <a href="https://onerom.org">onerom.org</a>. That design is under the CERN Open Hardware Licence, version 2, weakly reciprocal: <a href="https://ohwr.org/cern_ohl_w_v2.txt">ohwr.org/cern_ohl_w_v2.txt</a>. We added the labels.</li>
+<li><b>The photographs of a Master</b> are this project's own.</li>
 <li><b>The ROMs in the pictures</b> belong to Acorn and others. None is supplied.</li>
 </ul>
 <h3>One ROM's licence</h3>

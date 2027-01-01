@@ -48,6 +48,11 @@ code { font-size: 0.95em; }
 <body>
 <main>
 <h1>OneMegaROM</h1>
+<div id="wrong-browser" class="bad" role="alert" hidden><p>This browser can't program a One ROM. Firefox and Safari can't do it. Close this page. Then right-click the file <code>onemegarom.html</code>, choose <b>Open with</b>, and choose <b>Chrome</b> or <b>Edge</b>. Your usual browser can stay as it is.</p></div>
+<script>
+// Only a browser with WebUSB can reach a One ROM, and Firefox and Safari have none
+document.getElementById("wrong-browser").hidden = "usb" in navigator;
+</script>
 <p>Makes the file that turns a One ROM Fire 28 into the MegaROM of your BBC Master 128. Your files stay on this computer.</p>
 
 <section>
