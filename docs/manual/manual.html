@@ -384,7 +384,7 @@
 </ul>
 
 <h3 id="zip" data-ix="zip file; release, what is in it; START-HERE.html; onemegarom.html; discs, ours">The zip file</h3>
-<p><b>A release of OneMegaROM is one zip file,</b> with its version in the name, such as <code>OneMegaROM-1.2.0-beta3.zip</code>. It has everything but your MegaROM image.</p>
+<p><b>A release of OneMegaROM is one zip file,</b> with its version in the name, such as <code>OneMegaROM-1.2.0-beta4.zip</code>. It has everything but your MegaROM image.</p>
 <ol>
 <li><b>Unzip it first.</b> In Windows, right-click it and choose <b>Extract All</b>. The pages don't work properly from inside the zip.</li>
 <li><b>Open <code>START-HERE.html</code> in Chrome or Edge,</b> from the new folder. It leads you through the steps in this chapter, and remembers how far you have got.</li>
@@ -394,7 +394,7 @@
 <tr><th>File</th><th>What it is</th></tr>
 <tr><td><code>START-HERE.html</code></td><td>The steps, one by one. In a beta it also makes a report for you to send back</td></tr>
 <tr><td><code>onemegarom.html</code></td><td>The page that makes the file for your One ROM</td></tr>
-<tr><td><code>onemegarom.ssd</code></td><td>Our disc, for DFS</td></tr>
+<tr><td><code>onemegarom.ssd</code></td><td>Our disc, for DFS: <a href="#disc"></a></td></tr>
 <tr><td><code>onemegarom.adl</code></td><td>The same disc, for ADFS. You need only one of them</td></tr>
 <tr><td><code>OneMegaROM-manual.pdf</code></td><td>This manual</td></tr>
 <tr><td><code>my_phrase.6502</code></td><td>The source of <code>PHRASE</code>, an example of a ROM with a phrase, which is on the disc</td></tr>
@@ -452,7 +452,33 @@ sudo udevadm trigger</pre></li>
 <p>If it doesn't start, turn it off, and check that the One ROM is the right way round and pushed home. You can always put the old MegaROM back.</p>
 <div class="one"><s-c n="master-fitted.jpg">The ROM sockets of a real Master 128. The OneMegaROM is in IC24, which is nearest the back. The One ROM in IC27 is an extra, and you don't need it: see <a href="#trace"></a>. The OneMegaROM here is an older board than the one we recommend</s-c></div>
 
-<h3 id="first" data-ix="manager, first time; *SRLOAD; sideways RAM, manager in">Start the manager for the first time</h3>
+<h3 class="new" id="disc" data-ix="discs, ours; MANAGER file; ONEROM file; GO120; onemegarom.ssd; onemegarom.adl">Our disc</h3>
+<p>The zip file has one disc in two forms. Use <code>onemegarom.ssd</code> if you use DFS, or <code>onemegarom.adl</code> if you use ADFS. The files on them are the same. For a Gotek, copy the image to its USB stick.</p>
+<table title="The files on our disc">
+<tr><th>File</th><th>Size</th><th>What it is</th></tr>
+<tr><td><code>MANAGER</code></td><td>16&nbsp;KB</td><td><b>The ROM manager.</b> You need this one</td></tr>
+<tr><td><code>ONEROM</code></td><td>1&nbsp;KB</td><td><b>The <code>*ONEROM</code> command.</b> You need this one too</td></tr>
+<tr><td><code>PHRASE</code></td><td>1&nbsp;KB</td><td>An example to add to the library: <a href="#phrase"></a></td></tr>
+<tr><td><code>GO120</code></td><td>4&nbsp;KB</td><td rowspan="3">For f1 in the manager, which starts OS 1.20. They need your own copies of OS 1.20 and BASIC 2 on the disc, as <code>OS120</code> and <code>BASIC2</code>. Most people can leave these three alone</td></tr>
+<tr><td><code>OSCODE</code></td><td>1&nbsp;KB</td></tr>
+<tr><td><code>BACK</code></td><td>16&nbsp;KB</td></tr>
+</table>
+<p><b><code>MANAGER</code> is a sideways ROM,</b> not a program, so <code>*RUN</code> and <code>CHAIN</code> don't work on it. It shows the slots, saves and loads ROMs, and looks after the library and collections.</p>
+<ul>
+<li><b>The first time,</b> load it into sideways RAM with <code>*SRLOAD</code>, and type <code>*MEGAROM</code>: <a href="#first"></a>.</li>
+<li><b>After that,</b> keep it in the library, in a collection of its own. Then <code>*ONEROM Manager</code> and <code>*MEGAROM</code> start it with no disc: <a href="#finish"></a>.</li>
+</ul>
+<p><b><code>ONEROM</code> is a machine code program</b> that the Master runs when you type <code>*ONEROM</code>. It switches ROMs, without the manager: <a href="#onerom"></a>.</p>
+<ul>
+<li><b>It has to be on the disc that is in the drive.</b> Without it, <code>*ONEROM</code> gives <code>Bad command</code>. So copy it to each disc that you use. <b>Save your program first,</b> as copying uses its memory. With our disc in drive 0 and yours in drive 1, in DFS:
+<pre>*COPY 0 1 ONEROM</pre>
+With one drive, load it, change to your disc, and save it:
+<pre>*LOAD ONEROM 3000
+*SAVE ONEROM 3000 +3FF FFFF0900 FFFF0900</pre></li>
+<li><b>It needs no slot, and keeps your BASIC program when you use it.</b> <a href="#where"></a> says what memory it uses.</li>
+<li><b>Use the one from the same zip file</b> as what you programmed. If they don't match, it says <code>Wrong version</code>.</li>
+</ul>
+<h3 class="new" id="first" data-ix="manager, first time; *SRLOAD; sideways RAM, manager in">Start the manager for the first time</h3>
 <p>The library is empty, so this time the manager comes from the disc. Put our disc in the drive: it is <code>onemegarom.ssd</code> or <code>onemegarom.adl</code> from the zip file. Then type <code>*DISC</code>, or <code>*ADFS</code> for the ADFS disc. After that:</p>
 <table title="Loading the manager from the disc">
 <tr><th>Your MOS</th><th>Type</th></tr>
@@ -467,7 +493,7 @@ sudo udevadm trigger</pre></li>
 <s-c n="m-emptycoll">f5: no collections yet</s-c>
 </div>
 
-<h3 data-ix="ONEROM file; MMFS">Finish setting up</h3>
+<h3 id="finish" data-ix="ONEROM file, copying; MMFS">Finish setting up</h3>
 <ol>
 <li><b>Add the manager to the library.</b> Its file is <code>MANAGER</code> on our disc: <a href="#adding"></a>.</li>
 <li><b>Make a collection</b> with the manager in slot A. Call it <code>Manager</code>: <a href="#making"></a>. You don't need the disc to start the manager after that.</li>
@@ -531,7 +557,7 @@ sudo udevadm trigger</pre></li>
 <s-c n="m-os120">OS 1.20 on a Master, with DFS 2.26</s-c>
 </div>
 
-<h3 data-ix="*ONEROM, as a file or a ROM">Where the command is</h3>
+<h3 id="where" data-ix="*ONEROM, as a file or a ROM">Where the command is</h3>
 <table title="Two forms of *ONEROM">
 <tr><th>Form</th><th>Notes</th></tr>
 <tr><td>A file called <code>ONEROM</code></td><td>On our disc. Have it on each disc you use, in the current directory or the library. It loads at &amp;0900 to &amp;0CFF, so it loses sound envelopes 5 to 16. Don't use it while the serial port or a cassette is in use</td></tr>
@@ -637,7 +663,7 @@ sudo udevadm trigger</pre></li>
 <s-c n="m-inuse">LOGO1 can't go: the collection Logo uses it</s-c>
 </div>
 
-<h3 class="new" data-ix="phrase, ROM with a; my_phrase.6502">A ROM with a phrase</h3>
+<h3 class="new" id="phrase" data-ix="phrase, ROM with a; my_phrase.6502">A ROM with a phrase</h3>
 <p>A ROM can have a phrase in it. <code>*ONEROM</code> and the phrase then serves that ROM, without a collection. It goes in the library like any other ROM. It needs version 1.2.0 or later in the One ROM: type <code>*ONEROM VERSION</code>.</p>
 <ol>
 <li>On a PC, change the phrase and the page in <code>my_phrase.6502</code>, from the zip file. Assemble it with BeebASM: <code>beebasm -i my_phrase.6502</code>. That makes <code>PHRASE</code>.</li>

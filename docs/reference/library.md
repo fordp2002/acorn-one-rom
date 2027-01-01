@@ -25,7 +25,7 @@ tools/onerom_library.py extract FILE.bin FOLDER   take the ROMs out again
 
 **Use the [manager as a ROM](manager.md).** It does all this and more. To switch only, [`*ONEROM`](onerom-command.md) is quicker. The rest of this section is about `MEGALIB`, the older version in BASIC.
 
-Press f4 in [`MEGAMAN`](megarom.md#the-manager), or `CHAIN "MEGALIB"`. It needs `LIBCODE` too, which is on the same disc from `./build.sh`. Like `MEGAMAN`, it needs MOS 3 and won't run in a second processor.
+Press f4 in [`MEGAMAN`](megarom.md#the-manager), or `CHAIN "MEGALIB"`. It needs `LIBCODE` too. Both are on `manager/build/older.ssd`, which `./build.sh` makes, and not on our other discs. Like `MEGAMAN`, it needs MOS 3 and won't run in a second processor.
 
 | Key | Does |
 | --- | --- |

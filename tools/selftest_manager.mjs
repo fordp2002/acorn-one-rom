@@ -26,7 +26,7 @@ const { discFor } = await load("fdc.js");
 const say = console.log;
 console.log = () => {};
 const BANK = 0x4000;
-const disc = fs.readFileSync(path.join(here, "../manager/build/megaman.ssd"));
+const disc = fs.readFileSync(path.join(here, "../manager/build/older.ssd"));
 let failed = 0;
 
 function check(what, good, detail = "") {

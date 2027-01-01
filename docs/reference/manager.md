@@ -8,11 +8,11 @@
 
 It shows what is in the MegaROM, saves its ROMs as files, and puts other ROMs in: from files, or from the [library](library.md) in the One ROM's flash. Those changes last until the power goes off. It can also [add a ROM to the library](#adding-a-rom-to-the-library) and [make a collection](#making-a-collection), which stay.
 
-One 16 KB sideways ROM does what [`MEGAMAN`](megarom.md#the-manager) and [`MEGALIB`](library.md#on-the-master) do in BASIC. Use this one, unless there is no slot for it.
+One 16 KB sideways ROM does what [`MEGAMAN`](megarom.md#the-manager) and [`MEGALIB`](library.md#on-the-master) do in BASIC. Those are older, and aren't on our discs any more.
 
 ## Starting it
 
-`./build.sh` makes `manager/build/manager.rom`, and puts it on the disc `manager/build/megaman.ssd` as `MANAGER`.
+`./build.sh` makes `manager/build/manager.rom`, and puts it on the disc as `MANAGER`: `onemegarom/onemegarom.ssd` for DFS, or `onemegarom.adl` for ADFS.
 
     *SRLOAD MANAGER 8000 4
     (press Ctrl-Break)

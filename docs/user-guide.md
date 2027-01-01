@@ -438,7 +438,7 @@ For a Master 128 with a second One ROM in its MegaROM socket. It has been tried 
    ```
 
    **If it fails, don't press Break.** Program it again: see [the reference](reference/megarom.md#programming-its-one-rom).
-5. Load the manager on the Master, from the disc `manager/build/megaman.ssd`:
+5. Load the manager on the Master, from the disc `onemegarom/onemegarom.ssd`:
 
    ```
    *SRLOAD MANAGER 8000 4

@@ -10,7 +10,7 @@ The MegaROM is a Master's 128 KB system ROM: the MOS, then ROMs 9 to 15. The ima
 | --- | --- | --- |
 | Read it | `read_megarom.py` | The trace One ROM |
 | Change one ROM until the power goes off | `change_megarom.py` | A second One ROM serving the MegaROM, with the changed Host Control |
-| Look at it, save a ROM as a file, or change one, from the Master | `MEGAMAN`, below | To change one, the same second One ROM |
+| Look at it, save a ROM as a file, or change one, from the Master | The [manager](manager.md) | To change one, the same second One ROM |
 | Change it for good | `program_megarom.py` | A second One ROM serving the MegaROM |
 
 The tools need the Master at BASIC's prompt with [remote control](remote-control.md) on, and every One ROM on USB.
@@ -81,9 +81,9 @@ It then puts the ROM's type byte in the MOS's table of ROMs, at &2A1 + bank, as 
 
 ## The manager
 
-**A [ROM](manager.md) does the same and more.** Use that, unless there is no slot for it.
+**This is the older manager. Use the [ROM](manager.md), which does the same and more.** `MEGAMAN` isn't on our discs any more, but the source is still here.
 
-`MEGAMAN` runs on the Master, needs no PC, and works in BASIC 2 or 4. It won't run in a second processor, and says so: `*CONFIGURE NOTUBE` and Ctrl-Break switch that off. `./build.sh` makes `manager/build/megaman.ssd`, with:
+`MEGAMAN` runs on the Master, needs no PC, and works in BASIC 2 or 4. It won't run in a second processor, and says so: `*CONFIGURE NOTUBE` and Ctrl-Break switch that off. `./build.sh` makes `manager/build/older.ssd`, with:
 
 | File | What |
 | --- | --- |

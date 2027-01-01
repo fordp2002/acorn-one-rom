@@ -72,12 +72,13 @@ def main():
 		lines = [line for line in f if not re.match(r"REM|\\|$", line)]
 	with open("build/os120.bas", "w", encoding="latin-1", newline="\n") as f:
 		f.writelines(lines)
-	# The ROM is made from the files on the first disc, and goes on the second with them
-	assemble("disc.6502", "-D", "RFS=0", "-do", "build/files.ssd")
+	# The older manager in BASIC goes in a ROM too. It is on a disc for its tests, and no other
+	assemble("disc.6502", "-D", "RFS=0", "-D", "OLD=1", "-do", "build/files.ssd")
 	tool("make_manager_rom.py", "build/files.ssd", "build/megarfs.rom")
 	assemble("manager.6502")
 	assemble("manager_b.6502")
-	assemble("disc.6502", "-D", "RFS=1", "-do", "build/megaman.ssd", "-title", "MEGAROM")
+	assemble("disc.6502", "-D", "RFS=1", "-D", "OLD=1", "-do", "build/older.ssd", "-title", "MEGAROM")
+	assemble("disc.6502", "-D", "RFS=1", "-D", "OLD=0", "-do", "build/megaman.ssd", "-title", "MEGAROM")
 	built("manager/build/manager.rom", "manager/build/manager_b.rom", "manager/build/megarfs.rom", "manager/build/megaman.ssd")
 	# The discs for someone setting up a OneMegaROM. tools/make_loader_page.py makes the page
 	tool("make_discs.py", "build/megaman.ssd", "../onemegarom/onemegarom.ssd", "../onemegarom/onemegarom.adl")

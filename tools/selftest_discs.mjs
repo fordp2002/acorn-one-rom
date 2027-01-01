@@ -23,7 +23,7 @@ const { discFor } = await load("fdc.js");
 const say = console.log;
 console.log = () => {};
 const read = (name) => fs.readFileSync(path.join(here, "..", name));
-const FILES = { MANAGER: "manager/build/manager.rom", MEGARFS: "manager/build/megarfs.rom", OSCODE: "rom/os_switch.bin", LIBCODE: "rom/library.bin", BACK: "rom/os120_back.bin", ONEROM: "rom/onerom_file.bin", PHRASE: "examples/PHRASE" };
+const FILES = { MANAGER: "manager/build/manager.rom", OSCODE: "rom/os_switch.bin", BACK: "rom/os120_back.bin", ONEROM: "rom/onerom_file.bin", PHRASE: "examples/PHRASE" };
 const SECONDS = 2_000_000;
 let failed = 0;
 
@@ -55,7 +55,7 @@ async function test(name) {
 	};
 	await type(disc === "adl" ? "*ADFS" : "*DISC");
 	const catalogue = await type("*CAT");
-	check("the catalogue", [...Object.keys(FILES), "MEGAMAN", "MEGAPUT", "MEGALIB", "GO120"].every((f) => catalogue.includes(f)), catalogue);
+	check("the catalogue", [...Object.keys(FILES), "GO120"].every((f) => catalogue.includes(f)) && !/MEGAMAN|MEGAPUT|MEGALIB|LIBCODE|MEGARFS/.test(catalogue), catalogue);
 	for (const [file, source] of Object.entries(FILES)) {
 		await type(`*LOAD ${file} FFFF3000`, 5);
 		const want = read(source);
@@ -66,6 +66,31 @@ async function test(name) {
 	check("it can be written to", /TEST +.*\n?/.test(written) && !/full|error|Bad|Broken/i.test(written), written);
 	const text = await type("*ONEROM");
 	check("*ONEROM is there, and talks to the One ROM", text.includes("Hello") && asked.length === 1 && asked[0].trim() === "", [text, asked]);
+
+	if (disc === "ssd") {
+		// Copying ONEROM to another disc as the manual says, with two drives and with one
+		const blank = () => {
+			const image = Buffer.alloc(200 * 1024);
+			image.set([800 >> 8, 800 & 255], 0x106);
+			return discFor("blank.ssd", image);
+		};
+		const works = async (what, said) => {
+			asked.length = 0;
+			const got = await type("*ONEROM");
+			check(what, got.includes("Hello") && asked.length === 1, [said, got]);
+		};
+		cpu.fdc.loadDisc(1, blank());
+		const copied = await type("*COPY 0 1 ONEROM", 6);
+		await type("*DRIVE 1");
+		await works("ONEROM copied from drive 0 to 1", copied);
+		await type("*DRIVE 0");
+		await type("*LOAD ONEROM 3000");
+		cpu.fdc.loadDisc(0, blank());
+		const saved = await type("*SAVE ONEROM 3000 +3FF FFFF0900 FFFF0900", 5);
+		await works("ONEROM copied with one drive", saved);
+		cpu.fdc.loadDisc(0, discFor("onemegarom.ssd", read("onemegarom/onemegarom.ssd")));
+		await type("*DISC");
+	}
 
 	// The manager, in sideways RAM, with nothing in the library
 	await type(mos === "mos320" ? "*SRLOAD MANAGER 8000 4" : "*SRLOAD MANAGER 8000 4 I");

@@ -131,7 +131,7 @@ async function start(name, { from = stock, faults, lib = library(), device = tru
 	}
 	prepare(cpu);
 	const disc = Buffer.alloc(200 * 1024);
-	read("manager/build/megaman.ssd").copy(disc);
+	read("manager/build/older.ssd").copy(disc);
 	cpu.fdc.loadDisc(0, discFor("a.ssd", disc));
 	m.reset(true);
 	await m.runFor(8_000_000);

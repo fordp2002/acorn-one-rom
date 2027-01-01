@@ -70,7 +70,7 @@ Host Control 0.1.8
 
 ## As a file on a disc
 
-It is `rom/onerom_file.bin`, 1 KB. `./build.sh` puts it on `manager/build/megaman.ssd` as `ONEROM`. To put it on another disc, copy it from there, or from the PC:
+It is `rom/onerom_file.bin`, 1 KB. `./build.sh` puts it on `onemegarom/onemegarom.ssd` and `onemegarom.adl` as `ONEROM`. To put it on another disc, copy it from there, or from the PC:
 
 ```
 tools/onerom_files.py put rom/onerom_file.bin ONEROM --load FFFF0900 --exec FFFF0900

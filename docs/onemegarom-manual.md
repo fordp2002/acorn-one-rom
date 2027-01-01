@@ -56,7 +56,7 @@ onerom program --board BOARD --firmware NEW.bin
 
 **5. Fit it.** Turn off the Master and unplug it. The MegaROM is IC24. Take it out, note which way round it goes, and keep it safe. Put the One ROM in the same way round. One ROM's own instructions say more.
 
-**6. Put `ONEROM` on a disc.** `manager/build/megaman.ssd` is a disc image with it on, and with the manager. Copy `ONEROM` to each disc that you use, or to your library directory. With a second One ROM in an ordinary ROM slot, `*ONEROM` can be [in a ROM](reference/onerom-command.md) instead, with no disc.
+**6. Put `ONEROM` on a disc.** `onemegarom/onemegarom.ssd`, or `onemegarom.adl` for ADFS, is a disc image with it on, and with the manager. Copy `ONEROM` to each disc that you use, or to your library directory. With a second One ROM in an ordinary ROM slot, `*ONEROM` can be [in a ROM](reference/onerom-command.md) instead, with no disc.
 
 ## Switching ROMs
 

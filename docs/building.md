@@ -81,7 +81,8 @@ It builds the ROMs and the discs, and needs `beebasm` on the PATH, or `BEEBASM=/
 | `rom/mega_put.6502`, `rom/check_mos.6502` | Puts a ROM in a bank of a One ROM's MegaROM, from the Master, using its Host Control plugin |
 | `rom/hello_rom.6502` | A small sideways ROM to try that with: `*MEGA` |
 | `tools/selftest_mega_put.mjs` | Tests both on an emulated Master |
-| `manager/megaman.bas` | A program for the Master that shows what is in the MegaROM, saves its ROMs as files, and changes them until the power goes off: see the [reference](reference/megarom.md#the-manager). `./build.sh` puts it on `manager/build/megaman.ssd`, with `manager/disc.6502` |
+| `manager/megaman.bas` | The older manager, in BASIC. It shows what is in the MegaROM, saves its ROMs as files, and changes them until the power goes off: see the [reference](reference/megarom.md#the-manager). `./build.sh` puts it on `manager/build/older.ssd`, for its tests, and not on our other discs |
+| `manager/disc.6502`, `tools/make_discs.py` | Make the disc images: `manager/build/megaman.ssd`, and `onemegarom/onemegarom.ssd` and `.adl`, which have the same files |
 | `manager/megacode.6502` | Its machine code, with `mega_put` after it |
 | `manager/os120.bas` | Starts OS 1.20 on a Master: see the [reference](reference/megarom.md#os-120-on-a-master) |
 | `rom/os_switch.6502`, `rom/restart.6502`, `rom/os120_back.6502` | Its machine code, and the ROM with `*MASTER` to come back |
@@ -96,7 +97,7 @@ It builds the ROMs and the discs, and needs `beebasm` on the PATH, or `BEEBASM=/
 | `rom/onerom_file.6502`, `rom/onerom_file.bin` | `*ONEROM` as a file on a disc, for a Master with nowhere to put that ROM |
 | `tools/selftest_onerom.mjs` | Tests it on emulated Masters |
 | `tools/dfs_for_master.py` | Changes DFS 2.26 for OS 1.20 on a Master, for the library |
-| `manager/megalib.bas`, `rom/library.6502` | The manager's library screens, and their machine code: see the [reference](reference/library.md#on-the-master). Not tried on a real Master |
+| `manager/megalib.bas`, `rom/library.6502` | The older manager's library screens, and their machine code: see the [reference](reference/library.md#on-the-master). Not tried on a real Master |
 | `tools/selftest_megalib.mjs` | Tests them on emulated Masters. `make_test_library.py` makes the library for it |
 | `tools/host_control_standin.mjs` | A stand-in for the MegaROM's One ROM, for the tests |
 | `host_control_master/` | One ROM's Host Control changed for the MegaROM socket. A real Master has changed a ROM with it |
