@@ -19,3 +19,5 @@ examples/clear.ssd
 *.lst
 # Zip files to give to people: tools/make_beta_zip.py
 /dist/
+# Anything else that must stay out of Git: handovers, private things, loose files
+/not-for-git/
